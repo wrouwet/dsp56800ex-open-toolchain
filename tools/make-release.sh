@@ -21,7 +21,8 @@ for lib in $(ldd "$BUILD/bin/clang-23" "$BUILD/bin/llc" | awk '/=>/ {print $3}' 
 done
 mkdir -p "$OUT/lib/clang"
 cp -r "$BUILD/lib/clang/23" "$OUT/lib/clang/"
-strip --strip-unneeded "$OUT/bin/clang" "$OUT/bin/llc" "$OUT/lib/"*.so* 2>/dev/null || true
+strip --strip-unneeded "$OUT/bin/clang" "$OUT/bin/llc" 2>/dev/null || true
+strip --strip-unneeded "$OUT/lib/"*.so* 2>/dev/null || true
 # The build directory is baked into RUNPATH; replace it (same length) with
 # a path relative to the binary.
 python3 - "$BUILD/lib" "$OUT/bin/clang" "$OUT/bin/llc" "$OUT"/lib/*.so* <<'EOF'
@@ -29,7 +30,10 @@ import sys
 old = sys.argv[1].encode()
 new = b"$ORIGIN/../lib"
 new = new + b"/" * (len(old) - len(new))
+import os
 for path in sys.argv[2:]:
+    if not os.path.exists(path):        # static build: no shared libraries
+        continue
     data = open(path, "rb").read()
     if old in data:
         open(path, "wb").write(data.replace(old, new))

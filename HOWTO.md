@@ -130,8 +130,7 @@ something they define (here: `printf` and the integer helpers it needs):
 ## 5. Flash and run
 
     make flash
-    # programming 1550/1550 phrases
-    # programmed 6200 words at P:000000 in 5.6 s
+    # programmed 3104 words at P:000000 in 3.8 s
     # verified
     # running
 
