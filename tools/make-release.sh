@@ -2,11 +2,11 @@
 # Package a self-contained Linux x86-64 toolchain for the MC56F83000-EVK:
 # clang/llc with the DSC backend, dsc-as, dsc-objdump, dsc-probe, the
 # runtime, a blink + printf example and udev rules.
-#   tools/make-release.sh [LLVM_BUILD_DIR]      -> dist/dsc-toolchain-<date>-linux-x86_64.tar.xz
+#   [VERSION=...] tools/make-release.sh [LLVM_BUILD_DIR]  -> dist/dsc-toolchain-<VERSION or date>-linux-x86_64.tar.xz
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=${1:-$(dirname "$REPO")/llvm-build}
-NAME=dsc-toolchain-$(date +%Y%m%d)-linux-x86_64
+NAME=dsc-toolchain-${VERSION:-$(date +%Y%m%d)}-linux-x86_64
 OUT=$REPO/dist/$NAME
 rm -rf "$OUT"
 mkdir -p "$OUT/bin" "$OUT/lib" "$OUT/tools"
