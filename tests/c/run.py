@@ -18,9 +18,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
-LLVM = os.environ.get("LLVM", os.path.expanduser("~/mc56f83000-workspace/llvm-build/bin"))
+LLVM = os.environ.get("LLVM", os.path.join(os.path.dirname(TOP), "llvm-build", "bin"))
 BUILD = os.path.join(HERE, "build")
-CFLAGS = ["-O2", "-fwrapv", "-I" + HERE, "-I" + os.path.expanduser("~/mc56f83000-workspace/llvm-project/compiler-rt/lib/builtins")]
+CFLAGS = ["-O2", "-fwrapv", "-I" + HERE, "-I" + os.path.join(os.path.dirname(TOP), "llvm-project", "compiler-rt", "lib", "builtins")]
 
 
 def load_probe():
@@ -49,7 +49,7 @@ def host_results(test, name):
 
 
 # compiler-rt builtins (soft float, 64-bit integer helpers), built once.
-CRT_DIR = os.path.expanduser("~/mc56f83000-workspace/llvm-project/compiler-rt/lib/builtins")
+CRT_DIR = os.path.join(os.path.dirname(TOP), "llvm-project", "compiler-rt", "lib", "builtins")
 CRT_FILES = ["addsf3", "subsf3", "mulsf3", "divsf3", "negsf2", "comparesf2", "floatsisf",
              "floatunsisf", "fixsfsi", "fixunssfsi", "ashldi3", "lshrdi3", "ashrdi3", "muldi3",
              "udivmoddi4", "divdi3", "udivdi3", "moddi3", "umoddi3", "fp_mode"]

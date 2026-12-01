@@ -5,8 +5,9 @@
 #   make            build build/*.s
 #   make list       print the assembly files (for other Makefiles)
 
-LLVM    ?= $(HOME)/mc56f83000-workspace/llvm-build/bin
-CRT     ?= $(HOME)/mc56f83000-workspace/llvm-project/compiler-rt/lib/builtins
+TOP     := ..
+LLVM    ?= $(firstword $(wildcard $(abspath $(TOP)/bin)) $(abspath $(TOP)/../llvm-build/bin))
+CRT     ?= $(abspath $(TOP)/../llvm-project/compiler-rt/lib/builtins)
 CC      := $(LLVM)/clang --target=dsc -O2 -ffreestanding -fno-builtin
 
 OURS    := libgcc string printf
@@ -20,8 +21,10 @@ all: $(ASM)
 build/%.s: %.c | build
 	$(CC) -S $< -o $@
 
-build/crt_%.s: $(CRT)/%.c | build
-	$(CC) -I$(CRT) -S $< -o $@
+# compiler-rt sources come with the LLVM tree (compiler/setup.sh); the
+# release tarball ships these files prebuilt.
+build/crt_%.s: | build
+	$(CC) -I$(CRT) -S $(CRT)/$*.c -o $@
 
 build:
 	mkdir -p $@

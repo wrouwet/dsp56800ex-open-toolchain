@@ -5,7 +5,7 @@
 #   make uart    open the UART console in this terminal
 
 TOP     := ../..
-PYTHON  ?= $(firstword $(wildcard $(HOME)/mc56f83000-workspace/venv/bin/python) python3)
+PYTHON  ?= python3
 AS      := python3 $(TOP)/tools/dsc-as
 OBJDUMP := python3 $(TOP)/tools/dsc-objdump
 PROBE   := $(PYTHON) $(TOP)/tools/dsc-probe

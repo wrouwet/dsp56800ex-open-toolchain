@@ -15,7 +15,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
-LLC = os.path.expanduser("~/mc56f83000-workspace/llvm-build/bin/llc")
+LLC = os.path.join(os.path.dirname(TOP), "llvm-build", "bin", "llc")
 sys.path.insert(0, os.path.join(TOP, "tests", "c"))
 import run as crun  # noqa: E402  (probe helpers)
 

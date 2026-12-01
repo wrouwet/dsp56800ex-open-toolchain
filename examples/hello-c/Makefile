@@ -6,8 +6,9 @@
 #   make dis     disassemble the image; build/hello.lst has the listing
 
 TOP     := ../..
-LLVM    ?= $(HOME)/mc56f83000-workspace/llvm-build/bin
-PYTHON  ?= $(firstword $(wildcard $(HOME)/mc56f83000-workspace/venv/bin/python) python3)
+# clang/llc: bin/ of the release tarball, or compiler/setup.sh's build
+LLVM    ?= $(firstword $(wildcard $(abspath $(TOP)/bin)) $(abspath $(TOP)/../llvm-build/bin))
+PYTHON  ?= python3
 CC      := $(LLVM)/clang --target=dsc -O2 -ffreestanding -fno-builtin -I$(TOP)/include
 AS      := python3 $(TOP)/tools/dsc-as
 PROBE   := $(PYTHON) $(TOP)/tools/dsc-probe

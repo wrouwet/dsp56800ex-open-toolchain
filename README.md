@@ -20,6 +20,9 @@ open-source tools only.
 
 ## Quick start
 
+Step-by-step walkthrough (build, flash, UART, debugging): **[HOWTO.md](HOWTO.md)**.
+
+
 Prebuilt binaries: see the Releases page (Linux x86-64). From source:
 
     compiler/setup.sh                  # clone LLVM 23.1.6, apply the patch, build clang + llc (hours)
