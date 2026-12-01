@@ -40,8 +40,8 @@ register at X word address `a` is `*(volatile uint16_t *)(a * 2)` (see
 and `docs/README.md`.
 
 Status: the compiler passes differential tests against gcc on the chip
-(about 9,000 results over integer and float arithmetic, structs, calls,
-varargs, printf). It is young: no debug info, no jump tables, no hardware
+(about 11,500 results over integer, float and double arithmetic,
+structs, calls, varargs, interrupts, printf). It is young: no debug info, no jump tables, no hardware
 multiply yet, and a single-file "link" by dsc-as.
 
 ## Things worth knowing
@@ -50,5 +50,7 @@ multiply yet, and a single-file "link" by dsc-as.
   the assembler works around.
 - `docs/probe-firmware.md`: a factory-fresh board may need a one-time probe
   firmware update (`bin/osjtag-update`).
-- The binaries were built on Ubuntu with glibc 2.43; older distributions may
-  need a build from source (`compiler/setup.sh` in the source repository).
+- `bin/clang` and `bin/llc` are static except for glibc and need glibc 2.38
+  or newer (Ubuntu 24.04, Debian 13, Fedora 39 or later). Elsewhere, build
+  from source with `compiler/setup.sh`.
+- Always pass `--target=dsc` to clang (the Makefiles do).

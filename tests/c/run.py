@@ -52,7 +52,8 @@ def host_results(test, name):
 CRT_DIR = os.path.join(os.path.dirname(TOP), "llvm-project", "compiler-rt", "lib", "builtins")
 CRT_FILES = ["addsf3", "subsf3", "mulsf3", "divsf3", "negsf2", "comparesf2", "floatsisf",
              "floatunsisf", "fixsfsi", "fixunssfsi", "ashldi3", "lshrdi3", "ashrdi3", "muldi3",
-             "udivmoddi4", "divdi3", "udivdi3", "moddi3", "umoddi3", "fp_mode"]
+             "udivmoddi4", "divdi3", "udivdi3", "moddi3", "umoddi3", "fp_mode",
+             "adddf3", "subdf3", "muldf3", "divdf3", "negdf2", "comparedf2", "floatsidf", "floatunsidf", "fixdfsi", "fixunsdfsi", "extendsfdf2", "truncdfsf2", "floatdidf", "fixdfdi", "fixunsdfdi"]
 
 
 def builtins_asm():
@@ -81,8 +82,12 @@ def target_build(test, name, extra_c=()):
         asm.append(out)
     image = os.path.join(BUILD, name + ".bin")
     lst = os.path.join(BUILD, name + ".lst")
+    companion = test[:-2] + ".asm"      # optional hand-written assembly
+    program = asm[:2] + ([companion] if os.path.exists(companion) else [])
+    libs = asm[2:] + builtins_asm()     # runtime: only what's referenced
     sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), "-o", image, "-l", lst,
-        os.path.join(TOP, "runtime", "crt0.asm")] + asm + builtins_asm())
+        os.path.join(TOP, "runtime", "crt0.asm")] + program +
+       [x for lib in libs for x in ("-L", lib)])
     syms = {}
     in_syms = False
     for line in open(lst):
@@ -163,7 +168,7 @@ def main():
         if bad:
             failed += 1
             print(f"{name}: FAIL {len(bad)} of {len(want)}")
-            for i, (line, w), g in bad[:12]:
+            for i, (line, w), g in bad[:int(os.environ.get("SHOW", 12))]:
                 print(f"   result {i} (line {line}): want {w:08x} got {g:08x}")
         else:
             print(f"{name}: ok ({len(want)} results)")

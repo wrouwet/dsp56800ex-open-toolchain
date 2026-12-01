@@ -63,6 +63,20 @@ index c5af23252..4e3cf2f1d 100644
      hexagon,     // Hexagon: hexagon
      loongarch32, // LoongArch (32-bit): loongarch32
      loongarch64, // LoongArch (64-bit): loongarch64
+diff --git a/llvm/lib/Analysis/TargetLibraryInfo.cpp b/llvm/lib/Analysis/TargetLibraryInfo.cpp
+index 6b8f86139..117f1f126 100644
+--- a/llvm/lib/Analysis/TargetLibraryInfo.cpp
++++ b/llvm/lib/Analysis/TargetLibraryInfo.cpp
+@@ -120,7 +120,8 @@ static void initializeBase(TargetLibraryInfoImpl &TLI, const Triple &T) {
+   // Let's assume by default that the size of int is 32 bits, unless the target
+   // is a 16-bit architecture because then it most likely is 16 bits. If that
+   // isn't true for a target those defaults should be overridden below.
+-  TLI.setIntSize(T.isArch16Bit() ? 16 : 32);
++  // The DSC (DSP56800E/EX) has 32-bit pointers but a 16-bit int.
++  TLI.setIntSize(T.isArch16Bit() || T.getArch() == Triple::dsc ? 16 : 32);
+ }
+ 
+ /// Initialize the set of available library functions based on the specified
 diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
 index 18f0c1390..d89bcfadc 100644
 --- a/llvm/lib/TargetParser/TargetDataLayout.cpp

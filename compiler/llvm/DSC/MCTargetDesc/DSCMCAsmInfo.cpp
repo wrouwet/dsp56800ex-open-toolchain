@@ -31,6 +31,8 @@ DSCMCAsmInfo::DSCMCAsmInfo(const Triple &TT, const MCTargetOptions &Options)
   UsesELFSectionDirectiveForBSS = true;
   SupportsDebugInformation = false;
   ExceptionsType = ExceptionHandling::DwarfCFI; // as Triple::dsc says
+  // Output is always text for dsc-as: pass inline asm through verbatim.
+  UseIntegratedAssembler = false;
 }
 
 // Data symbols are word addresses in dsc-as; a byte address is sym*2.

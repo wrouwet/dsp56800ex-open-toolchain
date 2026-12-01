@@ -26,7 +26,7 @@ $(RUNTIME):
 	$(MAKE) -C $(TOP)/runtime
 
 $(OUT).bin: $(TOP)/runtime/crt0.asm build/hello.s $(RUNTIME) $(TOP)/include/mc56f83789.inc $(TOP)/tools/dsc-as | build
-	$(AS) -o $@ -l $(OUT).lst $(TOP)/runtime/crt0.asm build/hello.s $(RUNTIME)
+	$(AS) -o $@ -l $(OUT).lst $(TOP)/runtime/crt0.asm build/hello.s $(addprefix -L ,$(RUNTIME))
 
 $(TOP)/include/mc56f83789.h: $(TOP)/include/mc56f83789.inc $(TOP)/tools/inc2h
 	$(TOP)/tools/inc2h $< > $@

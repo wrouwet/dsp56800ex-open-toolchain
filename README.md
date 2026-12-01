@@ -38,8 +38,9 @@ Prebuilt binaries: see the Releases page (Linux x86-64). From source:
 - `make test`: assembler/disassembler unit tests (no hardware).
 - `tests/c/run.py`: differential C tests. Each `tests/c/t_*.c` is compiled
   with the host's gcc and with clang for the DSC, run on the board through
-  the probe, and every result is compared (about 9,000 results: integer and
-  float arithmetic, shifts, division, structs, calls, varargs, printf...).
+  the probe, and every result is compared (39 programs, about 11,500 results:
+  integer, float and double arithmetic, DSP fixed point, structs, calls,
+  varargs, interrupts, printf...).
 - `tests/ll/run_ll.py`: LLVM IR functions called from an assembly harness on
   the board.
 

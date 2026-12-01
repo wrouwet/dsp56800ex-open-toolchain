@@ -3,7 +3,7 @@
 
 Usage: dsc-as [-o OUT.bin] [-l OUT.lst] [-D NAME=VALUE]... [--no-hazard-nops] SOURCE...
 
-dsc-as inserts NOPs between instructions the
+Like CodeWarrior's assembler, dsc-as inserts NOPs between instructions the
 pipeline doesn't interlock in hardware (tools/isa/hazards.py); the listing
 marks them. --no-hazard-nops turns that off, for experiments on the chip.
 
@@ -16,6 +16,10 @@ Syntax (what tools/dsc-objdump prints, plus):
   .rept N ... .endr      repeat the enclosed lines N times
   .include "file"        include another source file
   ; comment
+
+Libraries: files given with -L LIB.s are only assembled if they define a
+symbol that the program (or another included library file) refers to, like
+an archive at link time. Use it for the runtime.
 
 Sections (for compiler output; LLVM's directives are accepted):
   .text                  program memory (the default)
@@ -200,7 +204,11 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
     symbols = {}
     layout = Layout(xbase)
     data = bytearray()
-    for final in (False,) * 8 + (True,):
+    # Iterate until sizes, symbols and the layout stop changing, then do a
+    # strict final pass; if that pass still moves something (a size grew),
+    # go round again so __data_load and friends match the image.
+    final = False
+    for _pass in range(40):
         changed = False
         symbols_prev = dict(symbols)
         symbols = dict(defines)
@@ -373,11 +381,59 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
         if new != (layout.data_bytes, layout.bss_bytes, layout.text_end):
             layout.data_bytes, layout.bss_bytes, layout.text_end = new
             changed = True
-        if not changed and symbols == symbols_prev and not final:
-            continue
+        stable = not changed and symbols == symbols_prev
+        if final and stable:
+            break
+        final = stable                  # strict pass once nothing moves
+    else:
+        raise dsc_asm.AsmError("layout did not converge")
     if len(data) & 1:
         data.append(0)
     return symbols, layout, list(struct.unpack(f"<{len(data) // 2}H", bytes(data)))
+
+
+_DEF = re.compile(r"^\s*([A-Za-z_][\w.]*)\s*(?::|=)")
+_TOKEN = re.compile(r"(?<![\w.$])[A-Za-z_][\w.]*")
+
+
+def _symbols(path):
+    """Global symbols a file defines and identifiers it mentions."""
+    defs, refs = set(), set()
+    for line in read_source(path):
+        text = line.text.strip()
+        if not text:
+            continue
+        m = _DEF.match(text)
+        if m:
+            defs.add(m.group(1))
+            text = text[m.end():]
+        refs.update(_TOKEN.findall(text))
+    return defs, refs
+
+
+def select_libraries(sources, libs):
+    """Add the library files needed (transitively) by the sources."""
+    chosen = list(sources)
+    need = set()
+    have = set()
+    for f in sources:
+        d, r = _symbols(f)
+        have |= d
+        need |= r
+    info = {f: _symbols(f) for f in libs}
+    added = True
+    while added:
+        added = False
+        for f in libs:
+            if f in chosen:
+                continue
+            d, r = info[f]
+            if d & (need - have):
+                chosen.append(f)
+                have |= d
+                need |= r
+                added = True
+    return chosen
 
 
 def main():
@@ -386,6 +442,8 @@ def main():
     ap.add_argument("-o", dest="out")
     ap.add_argument("-l", dest="listing")
     ap.add_argument("-D", dest="defines", action="append", default=[])
+    ap.add_argument("-L", dest="libs", action="append", default=[],
+                    help="library source, included only if needed")
     ap.add_argument("--no-hazard-nops", action="store_true")
     ap.add_argument("--xdata", type=lambda v: int(v, 0), default=0x10,
                     help="X word address of the data sections (default 0x10)")
@@ -395,7 +453,8 @@ def main():
         k, _, v = d.partition("=")
         defines[k] = int(v or "1", 0)
     try:
-        lines = [ln for s in a.sources for ln in read_source(s)]
+        sources = select_libraries(a.sources, a.libs) if a.libs else a.sources
+        lines = [ln for s in sources for ln in read_source(s)]
         symbols, layout, data = assemble(lines, defines, hazard_nops=not a.no_hazard_nops,
                                          xbase=a.xdata)
     except dsc_asm.AsmError as err:

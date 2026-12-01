@@ -111,11 +111,13 @@ The release tarball ships them prebuilt.
 
 **4c. Assemble and lay out** with `dsc-as`. There is no separate linker:
 `dsc-as` assembles all files of the program together, places code in P
-flash and data in X RAM, and inserts the NOPs the pipeline needs:
+flash and data in X RAM, and inserts the NOPs the pipeline needs. Files
+given with `-L` are libraries: they are only included if the program uses
+something they define (here: `printf` and the integer helpers it needs):
 
     python3 ../../tools/dsc-as -o build/hello.bin -l build/hello.lst \
-        ../../runtime/crt0.asm build/hello.s ../../runtime/build/*.s
-    # P:000000..P:001835, 6198 words; X data 0010..0038, bss ..0038
+        ../../runtime/crt0.asm build/hello.s \
+        $(for f in ../../runtime/build/*.s; do echo -L $f; done)
 
 - `runtime/crt0.asm`: the vector table, the flash configuration word at
   P:0200 (do not change it: a wrong FSEC value secures the chip), and the
