@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Update the firmware of the board's OSJTAG probe (MC9S08JM60) from Linux.
+
+A factory-fresh board's probe may need this once before it talks to the DSC
+(a "JM60 firmware update"). It uses the JM60's resident USB bootloader, which stays in
+the protected top of its flash; only the application area is rewritten.
+
+Usage:
+  osjtag-update FIRMWARE.s19 --dry-run     show what would be written
+  osjtag-update FIRMWARE.s19 --verify      compare the probe with the file
+  osjtag-update FIRMWARE.s19               erase, program and verify
+
+Firmware: the open-source OSBDM/OSJTAG JM60 firmware for DSC targets,
+osbdm-sw/osbdm-JM60/bin/dsc/osbdm-jm60_dsc_build31_rev26.s19 from
+https://github.com/ehntoo/osbdm (LGPL; P&E/Freescale). Not kept in this
+repo. Boards seen so far ran build 31 rev 27, which works with
+tools/dsc-probe too.
+
+Entering the bootloader: unplug the board, bridge jumper J6 (next to the J8
+USB connector), plug in. The probe then enumerates as 15a2:0035 instead of
+15a2:005e. After the update: unplug, remove J6, plug in again.
+
+Protocol (from the OSBDM host sources, osbdm_base.c), all vendor control
+transfers on endpoint 0:
+  0x40/0x81 wValue=addr wIndex=addr+n-1, n<=8 data bytes   program
+  0x40/0x82 wValue=end  wIndex=start                        erase
+  0x40/0x87 like 0x81                                        verify
+  0xC0/0x8F 1 byte, 1 = OK                                   status
+"""
+import argparse
+import sys
+import time
+
+VID = 0x15A2
+PID_BOOT = 0x0035
+PID_PROBE = 0x005E
+
+# JM60 memory map as used by the firmware's linker file (Project.prm):
+# application 0x1960-0xFBFF (vectors redirected to 0xFBC4-0xFBFD); the
+# bootloader owns 0xFC00-0xFFFF and must not be touched.
+APP_START, APP_END = 0x1960, 0xFBFF
+PAGE = 512
+
+
+def load_s19(path):
+    data = {}
+    for line in open(path):
+        line = line.strip()
+        if not line.startswith("S") or line[1] not in "123":
+            continue
+        n = int(line[2:4], 16)
+        raw = bytes.fromhex(line[4:4 + 2 * n])
+        if sum(bytes.fromhex(line[2:4])) + sum(raw) & 0xFF != 0xFF:
+            sys.exit(f"{path}: bad checksum: {line}")
+        alen = {"1": 2, "2": 3, "3": 4}[line[1]]
+        addr = int.from_bytes(raw[:alen], "big")
+        for i, b in enumerate(raw[alen:-1]):
+            data[addr + i] = b
+    return data
+
+
+def runs(addrs):
+    out = []
+    for a in sorted(addrs):
+        if out and out[-1][1] == a:
+            out[-1][1] = a + 1
+        else:
+            out.append([a, a + 1])
+    return out
+
+
+class Bootloader:
+    def __init__(self):
+        import usb.core
+        self.dev = usb.core.find(idVendor=VID, idProduct=PID_BOOT)
+        if self.dev is None:
+            if usb.core.find(idVendor=VID, idProduct=PID_PROBE) is not None:
+                sys.exit("found the probe in normal mode (15a2:005e): unplug, bridge J6, "
+                         "plug in again")
+            sys.exit("JM60 bootloader (15a2:0035) not found")
+        try:
+            self.dev.set_configuration()
+        except Exception:
+            pass
+
+    def _status(self, what):
+        time.sleep(0.01)
+        r = self.dev.ctrl_transfer(0xC0, 0x8F, 0, 0, 1, timeout=2000)
+        if len(r) != 1 or r[0] != 1:
+            raise RuntimeError(f"{what} failed (status {list(r)})")
+
+    def erase(self, start, end):
+        self.dev.ctrl_transfer(0x40, 0x82, end, start, None, timeout=2000)
+        self._status(f"erase {start:04x}-{end:04x}")
+
+    def program(self, addr, chunk):
+        self.dev.ctrl_transfer(0x40, 0x81, addr, addr + len(chunk) - 1, chunk, timeout=2000)
+        self._status(f"program {addr:04x}")
+
+    def verify(self, addr, chunk):
+        self.dev.ctrl_transfer(0x40, 0x87, addr, addr + len(chunk) - 1, chunk, timeout=2000)
+        self._status(f"verify {addr:04x}")
+
+
+def chunks(data, rs):
+    for s, e in rs:
+        for a in range(s, e, 8):
+            n = min(8, e - a)
+            yield a, bytes(data[a + i] for i in range(n))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("firmware")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--verify", action="store_true", help="only compare, don't write")
+    a = ap.parse_args()
+
+    data = load_s19(a.firmware)
+    app = {k: v for k, v in data.items() if APP_START <= k <= APP_END}
+    skipped = len(data) - len(app)
+    rs = runs(app)
+    pages = sorted({k // PAGE for k in app})
+    print(f"{a.firmware}: {len(app)} bytes for the application area in {len(rs)} runs, "
+          f"{len(pages)} flash pages; {skipped} bytes outside it (bootloader area, "
+          f"vectors, NVOPT) left alone")
+    for s, e in rs:
+        print(f"  {s:04x}-{e - 1:04x}")
+    if a.dry_run:
+        return
+
+    bl = Bootloader()
+    if not a.verify:
+        for p in pages:
+            start, end = max(p * PAGE, APP_START), min(p * PAGE + PAGE - 1, APP_END)
+            bl.erase(start, end)
+            print(f"\rerased {start:04x}-{end:04x}", end="", flush=True)
+        print()
+        total = sum(e - s for s, e in rs)
+        done = 0
+        for addr, chunk in chunks(app, rs):
+            bl.program(addr, chunk)
+            done += len(chunk)
+            if done % 512 < 8:
+                print(f"\rprogrammed {done}/{total} bytes", end="", flush=True)
+        print(f"\rprogrammed {total}/{total} bytes")
+    for addr, chunk in chunks(app, rs):
+        bl.verify(addr, chunk)
+    print("verified. Unplug the board, remove J6, plug it in again; then "
+          "tools/dsc-probe info should show the new firmware.")
+
+
+if __name__ == "__main__":
+    main()

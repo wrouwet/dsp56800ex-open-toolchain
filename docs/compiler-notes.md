@@ -1,0 +1,84 @@
+# C model and calling convention (DSP56800EX)
+
+## Memory
+
+- Data memory (X) is 2^24 16-bit words; program memory (P) is separate.
+  *(manual 3.3)*
+- Two kinds of data address *(manual 3.4.5.1, 3.5.1)*:
+  - word address: one per 16-bit word, used by `.B`, `.W`, `.L` and most
+    instructions;
+  - byte address = word address << 1, bit 0 selects the byte (0 = low byte,
+    little-endian), used by the `.BP` instructions (MOVE.BP, MOVEU.BP, ...).
+    Byte pointers reach the lower 2^23 words only, never P space.
+  - Conversion: `ASLA` (word to byte), `LSRA` (byte to word).
+- Long words: even word address, low word first. Through SP the effective
+  address is the odd (upper) word. Misaligned long accesses trap.
+  *(manual 3.4.5.4, 3.5.3)*
+
+## Data model
+
+| Type | Size | Alignment |
+|---|---|---|
+| char | 8 bits | 1 byte (globals start on a word) |
+| short, int | 16 bits | 2 bytes |
+| long, float | 32 bits | 4 bytes (even word) |
+| long long, double | 64 bits | 4 bytes |
+| pointers | 32 bits (24 used) | 4 bytes |
+
+Structs are laid out byte by byte with natural alignment:
+`struct { char a; short b; char c; long d; char e[3]; }` has offsets 0, 2,
+4, 8, 12 and size 16.
+
+**All data pointers hold byte addresses.** LLVM's pointers carry no pointee
+type, so `char *` and `short *` must share one representation. Byte accesses
+map straight to `.BP` instructions; word and long accesses through a
+register shift the pointer right once (`LSRA`). Globals (absolute addresses)
+and stack slots (`X:(SP-k)`) need no shift. In the assembly a data label is
+a word address and the byte pointer to it is written `sym*2`. Code addresses
+(function pointers) are P-space word addresses.
+
+The alternatives were word pointers with 16-bit chars (LLVM doesn't
+support bytes other than 8 bits upstream, and byte data would waste half the
+RAM) or type-dependent pointer representations (impossible with opaque
+pointers).
+
+## Calling convention
+
+| | Registers |
+|---|---|
+| 8/16-bit arguments | Y0, Y1, A1, B1, then the stack |
+| 32-bit arguments | A, B (as A10, B10) |
+| pointer arguments | R2, R3 |
+| struct-return address | R0 |
+| return 8/16-bit | Y0 |
+| return 32-bit | A |
+| return pointer | R2 |
+| callee-saved | C10, D10, R4, R5 |
+
+- Stack arguments: the caller stores them at the top of its frame, the
+  first at `X:(SP)`, going down; the callee finds the first at `SP_in - 2`
+  (below the return PC and SR that JSR pushed).
+- Variadic functions and calls pass every argument on the stack; `va_arg`
+  walks down.
+- Structs passed by value: the caller makes a private copy and passes its
+  address like a pointer argument.
+- The stack grows upward. Frames are an even number of words so SP stays
+  odd and long words on the stack sit at the odd (upper-word) address the
+  hardware expects.
+
+## Registers inside the backend
+
+- 16-bit values live in X0, Y0, Y1 or an accumulator's FF1 word (A1...).
+  The backend keeps FF0 zero for such values, so whole-accumulator
+  ADD/SUB/NEG give the right 16-bit result; stores use `A1` so nothing
+  saturates. A1 and A10 are aliases, not sub-registers, because a word write
+  to an accumulator (`MOVE.W x,A`) clears FF0.
+- 32-bit values live in A10..D10; the extension words A2..D2 are not used.
+- Unsigned `>` and `<=` are rewritten into carry-clear/carry-set tests: the
+  HI/LS conditions only work with OMR.CM set (manual A-57).
+
+## Runtime
+
+Multiply, divide and remainder use libgcc-named helpers (`runtime/libgcc.c`);
+64-bit helpers and soft float are compiler-rt's C sources, compiled with
+this compiler. `runtime/printf.c` provides the printf family.

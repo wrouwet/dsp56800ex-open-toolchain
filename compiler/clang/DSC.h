@@ -1,0 +1,79 @@
+//===--- DSC.h - Declare NXP DSP56800E/EX target feature support -*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// C data model (large data model):
+// 16-bit int, 32-bit long aligned to 4 bytes, 4-byte pointers. Pointers hold
+// byte addresses (see docs/compiler-notes.md in mc56f83000-evk-linux).
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_CLANG_LIB_BASIC_TARGETS_DSC_H
+#define LLVM_CLANG_LIB_BASIC_TARGETS_DSC_H
+
+#include "clang/Basic/TargetInfo.h"
+#include "clang/Basic/TargetOptions.h"
+#include "llvm/Support/Compiler.h"
+#include "llvm/TargetParser/Triple.h"
+
+namespace clang {
+namespace targets {
+
+class LLVM_LIBRARY_VISIBILITY DSCTargetInfo : public TargetInfo {
+public:
+  DSCTargetInfo(const llvm::Triple &Triple, const TargetOptions &)
+      : TargetInfo(Triple) {
+    TLSSupported = false;
+    IntWidth = IntAlign = 16;
+    LongWidth = LongAlign = 32;
+    LongLongWidth = 64;
+    LongLongAlign = 32;
+    FloatWidth = FloatAlign = 32;
+    DoubleWidth = LongDoubleWidth = 64;
+    DoubleAlign = LongDoubleAlign = 32;
+    PointerWidth = PointerAlign = 32;
+    SuitableAlign = 32;
+    // Data labels are word addresses, so every global starts on a word.
+    MinGlobalAlign = 16;
+    SizeType = UnsignedLong;
+    PtrDiffType = SignedLong;
+    IntPtrType = SignedLong;
+    IntMaxType = SignedLongLong;
+    SigAtomicType = SignedInt;
+    resetDataLayout();
+  }
+
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override;
+
+  llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override {
+    return {};
+  }
+
+  bool hasFeature(StringRef Feature) const override { return Feature == "dsc"; }
+
+  ArrayRef<const char *> getGCCRegNames() const override;
+
+  ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override {
+    return {};
+  }
+
+  bool validateAsmConstraint(const char *&Name,
+                             TargetInfo::ConstraintInfo &Info) const override {
+    return false;
+  }
+
+  std::string_view getClobbers() const override { return ""; }
+
+  BuiltinVaListKind getBuiltinVaListKind() const override {
+    return TargetInfo::VoidPtrBuiltinVaList;
+  }
+};
+
+} // namespace targets
+} // namespace clang
+#endif // LLVM_CLANG_LIB_BASIC_TARGETS_DSC_H

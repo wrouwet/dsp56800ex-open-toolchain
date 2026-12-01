@@ -1,0 +1,355 @@
+; image P:060000..P:0600a1
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       
+000000                       OMR_NL          = $8000
+000000                       OMR_CM          = $0100
+000000                       OMR_XP          = $0080
+000000                       OMR_R           = $0020
+000000                       OMR_SA          = $0010
+000000                       OMR_EX          = $0008
+000000                       SR_I_MASK       = $0300
+000000                       
+000000                       
+000000                       COP_BASE        = $E320
+000000                       COP_CTRL        = COP_BASE+0
+000000                       COP_CTRL_CEN    = $0002
+000000                       
+000000                       
+000000                       OCCS_BASE       = $E2B0
+000000                       OCCS_CTRL       = OCCS_BASE+0
+000000                       OCCS_DIVBY      = OCCS_BASE+1
+000000                       OCCS_STAT       = OCCS_BASE+2
+000000                       OCCS_OSCTL1     = OCCS_BASE+4
+000000                       OCCS_OSCTL2     = OCCS_BASE+5
+000000                       OCCS_PROT       = OCCS_BASE+8
+000000                       OCCS_CTRL_ZSRC  = $0001
+000000                       OCCS_CTRL_PRECS = $000C
+000000                       OCCS_CTRL_PLLPD = $0010
+000000                       OCCS_DIVBY_COD  = $0F00
+000000                       
+000000                       
+000000                       SIM_BASE        = $E400
+000000                       SIM_CTRL        = SIM_BASE+$00
+000000                       SIM_RSTAT       = SIM_BASE+$01
+000000                       SIM_MSHID       = SIM_BASE+$06
+000000                       SIM_LSHID       = SIM_BASE+$07
+000000                       SIM_PCR         = SIM_BASE+$0B
+000000                       SIM_PCE0        = SIM_BASE+$0C
+000000                       SIM_PCE1        = SIM_BASE+$0D
+000000                       SIM_PCE2        = SIM_BASE+$0E
+000000                       SIM_PCE3        = SIM_BASE+$0F
+000000                       SIM_GPSDL       = SIM_BASE+$1D
+000000                       SIM_MISC0       = SIM_BASE+$2A
+000000                       SIM_PCR_SCI2_CR = $0800
+000000                       SIM_MISC0_IRC48M_EN = $0040
+000000                       
+000000                       
+000000                       PCE0_GPIOF      = $0002
+000000                       PCE0_GPIOE      = $0004
+000000                       PCE0_GPIOD      = $0008
+000000                       PCE0_GPIOC      = $0010
+000000                       PCE1_QSCI2      = $0400
+000000                       PCE2_PIT0       = $0008
+000000                       
+000000                       
+000000                       PIT0_BASE       = $E100
+000000                       PIT_CTRL        = 0
+000000                       PIT_MOD         = 1
+000000                       PIT_CNTR        = 2
+000000                       PIT_CTRL_CNT_EN = $0001
+000000                       PIT_CTRL_PRF    = $0004
+000000                       PIT_CTRL_PRESCALER_SHIFT = 3
+000000                       
+000000                       
+000000                       GPIOA_BASE      = $E200
+000000                       GPIOB_BASE      = $E210
+000000                       GPIOC_BASE      = $E220
+000000                       GPIOD_BASE      = $E230
+000000                       GPIOE_BASE      = $E240
+000000                       GPIOF_BASE      = $E250
+000000                       GPIOG_BASE      = $E260
+000000                       GPIO_PUR        = 0
+000000                       GPIO_DR         = 1
+000000                       GPIO_DDR        = 2
+000000                       GPIO_PER        = 3
+000000                       
+000000                       
+000000                       QSCI0_BASE      = $E080
+000000                       QSCI1_BASE      = $E090
+000000                       QSCI2_BASE      = $E0A0
+000000                       QSCI_RATE       = 0
+000000                       QSCI_CTRL1      = 1
+000000                       QSCI_CTRL2      = 2
+000000                       QSCI_STAT       = 3
+000000                       QSCI_DATA       = 4
+000000                       QSCI_CTRL3      = 5
+000000                       QSCI_CTRL1_TE   = $0008
+000000                       QSCI_CTRL1_RE   = $0004
+000000                       QSCI_STAT_TDRE  = $8000
+000000                       QSCI_STAT_RDRF  = $2000
+000000                       
+000000                       
+000000                       MCM_BASE        = $C000
+000000                       MCM_CPCR        = MCM_BASE+6
+000000                       MCM_CPCR_FCCCLR = $0400
+000000                       
+000000                       
+000000                       FTFE_BASE       = $E3C0
+000000                       
+000000                       
+000000                       LED_GREEN_PORT  = GPIOF_BASE
+000000                       LED_GREEN_MASK  = $0200
+000000                       UART_PORT       = GPIOD_BASE
+000000                       UART_PIN_MASK   = $0060
+000000                       
+000000                       EONCE_OTXRXSR   = -3
+000000                       EONCE_ORX       = -2
+000000                       MCM_CPCR        = $C006
+000000                       MCM_CPCR_FCCCLR = $0400
+000000                       MCM_CPCR_NOCACHE = $F800
+000000                       
+000000                       STATUS          = $0F00
+000000                       
+000000                       STACK           = $0F20
+000000                       MAGIC           = $A55A
+000000                       
+000000                       FSTAT_ERRORS    = $0031
+000000                       FTFE_ERASE_SECTOR  = $0900
+000000                       FTFE_PROGRAM_PHRASE = $0700
+000000                       
+060000                               .org $60000
+060000                       agent:
+060000  835d 0300                    bfset #SR_I_MASK,SR
+060002  8054 e320 0002               bfclr #COP_CTRL_CEN,X:COP_CTRL
+060005                       
+060005                       
+060005                       
+060005  8254 c006 fc00               bfset #MCM_CPCR_NOCACHE|MCM_CPCR_FCCCLR,X:MCM_CPCR
+060008  e40f 0f20                    move.l #STACK,SP
+06000a  e409 fffe                    move.l #EONCE_ORX,R1
+06000c  e40b fffd                    move.l #EONCE_OTXRXSR,R3
+06000e  e41a e3c0 0000               move.l #FTFE_BASE,R2
+060011  df7c 0f01                    clr.w X:STATUS+1
+060013  df7c 0f02                    clr.w X:STATUS+2
+060015  8654 0f00 a55a               move.w #MAGIC,X:STATUS
+060018                       
+060018                       command:
+060018  e25e 002f                    jsr get
+06001a  d77c 0f05                    move.w Y1,X:STATUS+5
+06001c  5e81                         cmp.w #1,Y0
+06001d  a315 e700 e700               beq do_erase
+060020  5e82                         cmp.w #2,Y0
+060021  a31f e700 e700               beq do_program
+060024  5e83                         cmp.w #3,Y0
+060025  e368 0054 e700               beq do_sum
+060028  5e84                         cmp.w #4,Y0
+060029  e368 006d e700               beq do_echo
+06002c  e16c 006e e700               bra done
+06002f                       
+06002f                       
+06002f                       get:
+06002f  8a43 017e                    brclr #1,X:(R3),get
+060031  f735                         move.l X:(R1),Y
+060032  e708                         rts
+060033                       
+060033                       
+060033                       do_erase:
+060033  e25e 002f                    jsr get
+060035  d57c e3c2                    move.w Y0,X:FTFE_BASE+2
+060037  8407                         move.w Y1,X0
+060038  8344 0900                    bfset #FTFE_ERASE_SECTOR,X0
+06003a  d47c e3c3                    move.w X0,X:FTFE_BASE+3
+06003c  e25e 0068                    jsr launch
+06003e  e16c 005c e700               bra done
+060041                       
+060041                       
+060041                       do_program:
+060041  e25e 002f                    jsr get
+060043  d77d 0783                    move.l Y,X:STATUS+6
+060045                       program_phrase:
+060045  e25e 002f                    jsr get
+060047  d57c e3c4                    move.w Y0,X:FTFE_BASE+4
+060049  d77c e3c5                    move.w Y1,X:FTFE_BASE+5
+06004b  e25e 002f                    jsr get
+06004d  d57c e3c6                    move.w Y0,X:FTFE_BASE+6
+06004f  d77c e3c7                    move.w Y1,X:FTFE_BASE+7
+060051  f47c 0f06                    move.w X:STATUS+6,X0
+060053  d47c e3c2                    move.w X0,X:FTFE_BASE+2
+060055  f47c 0f07                    move.w X:STATUS+7,X0
+060057  8344 0700                    bfset #FTFE_PROGRAM_PHRASE,X0
+060059  d47c e3c3                    move.w X0,X:FTFE_BASE+3
+06005b  e25e 0068                    jsr launch
+06005d  f87d 0783                    move.l X:STATUS+6,R0
+06005f  8870                         adda #8,R0
+060060  d87d 0783                    move.l R0,X:STATUS+6
+060062  4e44 0f05                    dec.w X:STATUS+5
+060064  a260                         bne program_phrase
+060065  a935 e700 e700               bra done
+060068                       
+060068                       
+060068                       launch:
+060068  e6b0 e3c0                    move.w #$0030,X:FTFE_BASE
+06006a  8654 e3c0 0080               move.w #$0080,X:FTFE_BASE
+06006d                       launch_wait:
+06006d  8a54 e3c0 807d               brclr #$80,X:FTFE_BASE,launch_wait
+060070  f47c e3c0                    move.w X:FTFE_BASE,X0
+060072  8144 ffce                    bfclr #~FSTAT_ERRORS&$ffff,X0
+060074  f57c 0f01                    move.w X:STATUS+1,Y0
+060076  7ac9                         or.w X0,Y0
+060077  d57c 0f01                    move.w Y0,X:STATUS+1
+060079  e708                         rts
+06007a                       
+06007a                       
+06007a                       
+06007a                       do_sum:
+06007a  8254 c006 0400               bfset #MCM_CPCR_FCCCLR,X:MCM_CPCR
+06007d  e25e 002f                    jsr get
+06007f  e720                         move.l Y,R0
+060080  e25e 002f                    jsr get
+060082  d57c 0f05                    move.w Y0,X:STATUS+5
+060084  df7c 0f03                    clr.w X:STATUS+3
+060086  df7c 0f04                    clr.w X:STATUS+4
+060088                       sum_loop:
+060088  8468                         move.w P:(R0)+,X0
+060089  4644 0f03                    add.w X:STATUS+3,X0
+06008b  d47c 0f03                    move.w X0,X:STATUS+3
+06008d  4644 0f04                    add.w X:STATUS+4,X0
+06008f  d47c 0f04                    move.w X0,X:STATUS+4
+060091  4e44 0f05                    dec.w X:STATUS+5
+060093  a274                         bne sum_loop
+060094  a906 e700 e700               bra done
+060097                       
+060097                       
+060097                       do_echo:
+060097  e25e 002f                    jsr get
+060099  d77d 0783                    move.l Y,X:STATUS+6
+06009b                       
+06009b                       done:
+06009b  8254 c006 0400               bfset #MCM_CPCR_FCCCLR,X:MCM_CPCR
+06009e  4ec4 0f02                    inc.w X:STATUS+2
+0600a0  e16f ff77                    bra command
+
+; symbols
+-00003  EONCE_OTXRXSR
+-00002  EONCE_ORX
+000000  PIT_CTRL
+000000  GPIO_PUR
+000000  QSCI_RATE
+000001  OCCS_CTRL_ZSRC
+000001  PIT_MOD
+000001  PIT_CTRL_CNT_EN
+000001  GPIO_DR
+000001  QSCI_CTRL1
+000002  COP_CTRL_CEN
+000002  PCE0_GPIOF
+000002  PIT_CNTR
+000002  GPIO_DDR
+000002  QSCI_CTRL2
+000003  PIT_CTRL_PRESCALER_SHIFT
+000003  GPIO_PER
+000003  QSCI_STAT
+000004  PCE0_GPIOE
+000004  PIT_CTRL_PRF
+000004  QSCI_DATA
+000004  QSCI_CTRL1_RE
+000005  QSCI_CTRL3
+000008  OMR_EX
+000008  PCE0_GPIOD
+000008  PCE2_PIT0
+000008  QSCI_CTRL1_TE
+00000c  OCCS_CTRL_PRECS
+000010  OMR_SA
+000010  OCCS_CTRL_PLLPD
+000010  PCE0_GPIOC
+000020  OMR_R
+000031  FSTAT_ERRORS
+000040  SIM_MISC0_IRC48M_EN
+000060  UART_PIN_MASK
+000080  OMR_XP
+000100  OMR_CM
+000200  LED_GREEN_MASK
+000300  SR_I_MASK
+000400  PCE1_QSCI2
+000400  MCM_CPCR_FCCCLR
+000700  FTFE_PROGRAM_PHRASE
+000800  SIM_PCR_SCI2_CR
+000900  FTFE_ERASE_SECTOR
+000f00  OCCS_DIVBY_COD
+000f00  STATUS
+000f20  STACK
+002000  QSCI_STAT_RDRF
+008000  OMR_NL
+008000  QSCI_STAT_TDRE
+00a55a  MAGIC
+00c000  MCM_BASE
+00c006  MCM_CPCR
+00e080  QSCI0_BASE
+00e090  QSCI1_BASE
+00e0a0  QSCI2_BASE
+00e100  PIT0_BASE
+00e200  GPIOA_BASE
+00e210  GPIOB_BASE
+00e220  GPIOC_BASE
+00e230  GPIOD_BASE
+00e230  UART_PORT
+00e240  GPIOE_BASE
+00e250  GPIOF_BASE
+00e250  LED_GREEN_PORT
+00e260  GPIOG_BASE
+00e2b0  OCCS_BASE
+00e2b0  OCCS_CTRL
+00e2b1  OCCS_DIVBY
+00e2b2  OCCS_STAT
+00e2b4  OCCS_OSCTL1
+00e2b5  OCCS_OSCTL2
+00e2b8  OCCS_PROT
+00e320  COP_BASE
+00e320  COP_CTRL
+00e3c0  FTFE_BASE
+00e400  SIM_BASE
+00e400  SIM_CTRL
+00e401  SIM_RSTAT
+00e406  SIM_MSHID
+00e407  SIM_LSHID
+00e40b  SIM_PCR
+00e40c  SIM_PCE0
+00e40d  SIM_PCE1
+00e40e  SIM_PCE2
+00e40f  SIM_PCE3
+00e41d  SIM_GPSDL
+00e42a  SIM_MISC0
+00f800  MCM_CPCR_NOCACHE
+060000  agent
+060018  command
+06002f  get
+060033  do_erase
+060041  do_program
+060045  program_phrase
+060068  launch
+06006d  launch_wait
+06007a  do_sum
+060088  sum_loop
+060097  do_echo
+06009b  done

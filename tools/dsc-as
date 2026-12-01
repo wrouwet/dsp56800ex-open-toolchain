@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Assembler for the DSP56800EX core (absolute, program memory only for now).
+
+Usage: dsc-as [-o OUT.bin] [-l OUT.lst] [-D NAME=VALUE]... [--no-hazard-nops] SOURCE...
+
+dsc-as inserts NOPs between instructions the
+pipeline doesn't interlock in hardware (tools/isa/hazards.py); the listing
+marks them. --no-hazard-nops turns that off, for experiments on the chip.
+
+Syntax (what tools/dsc-objdump prints, plus):
+  label:                 define a label at the current P address
+  NAME = expr            define a constant (also: .equ NAME, expr)
+  .org expr              set the P address
+  .word expr, ...        emit 16-bit words
+  .asciz "text"          one character per word, then a zero word
+  .rept N ... .endr      repeat the enclosed lines N times
+  .include "file"        include another source file
+  ; comment
+
+Sections (for compiler output; LLVM's directives are accepted):
+  .text                  program memory (the default)
+  .data / .bss / .section .rodata...   data memory, laid out in bytes from
+                         X:--xdata (word address) on, .bss after the data
+  .byte / .short / .long / .zero N / .p2align N / .comm sym,size[,align]
+X labels are word addresses (a byte pointer is sym*2). Initialized data
+(.data, .rodata) is stored in program memory at __data_load for the startup
+code to copy to X:__data_start..__data_end; .bss is X:__bss_start..__bss_end.
+.globl, .type, .size, .file, .ident and .note/.comment/.debug sections are
+ignored.
+Numbers: $hex, 0xhex, decimal. Expressions: + - * / % << >> & | ^ ~ ( ).
+Instructions: mnemonic, core operands without spaces, then optional parallel
+move(s) after whitespace, e.g. "mac Y0,X0,A  X:(R0)+,Y0 X:(R3)+,X0".
+
+Output: OUT.bin is raw 16-bit little-endian words from the lowest address
+used; the listing gives addresses, words and source.
+"""
+import argparse
+import ast
+import operator
+import os
+import re
+import struct
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "isa"))
+import dsc56800ex as isa  # noqa: E402
+import dsc_asm  # noqa: E402
+import hazards  # noqa: E402
+
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+        ast.FloorDiv: operator.floordiv, ast.Div: operator.floordiv, ast.Mod: operator.mod,
+        ast.LShift: operator.lshift, ast.RShift: operator.rshift,
+        ast.BitAnd: operator.and_, ast.BitOr: operator.or_, ast.BitXor: operator.xor}
+_UNARY = {ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Invert: operator.invert}
+
+
+class Undefined(Exception):
+    pass
+
+
+def evaluate(expr, symbols, strict):
+    src = re.sub(r"\$([0-9A-Fa-f]+)", r"0x\1", expr.strip())
+    names = {}
+
+    def mangle(m):              # .LBB0_1, .L.str -> Python identifiers
+        key = f"__s{len(names)}"
+        names[key] = m.group(0)
+        return key
+    src = re.sub(r"(?<![\w.])[A-Za-z_.][\w.]*", mangle, src)
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, int):
+            return n.value
+        if isinstance(n, ast.Name):
+            name = names.get(n.id, n.id)
+            if name in symbols:
+                return symbols[name]
+            if strict:
+                raise dsc_asm.AsmError(f"undefined symbol {name}")
+            raise Undefined(name)
+        if isinstance(n, ast.BinOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _UNARY:
+            return _UNARY[type(n.op)](ev(n.operand))
+        raise ValueError(expr)
+    return ev(ast.parse(src, mode="eval"))
+
+
+class Line:
+    def __init__(self, path, lineno, text):
+        self.path, self.lineno, self.text = path, lineno, text
+        self.addr, self.words = None, []
+
+    def where(self):
+        return f"{self.path}:{self.lineno}"
+
+
+def _strip_comment(raw):
+    out, quoted = "", False
+    for c in raw:
+        if c == '"':
+            quoted = not quoted
+        elif c == ";" and not quoted:
+            break
+        out += c
+    return out.rstrip()
+
+
+_FILE_IDS = {}
+
+
+def _local_labels(text, path):
+    """.L symbols (compiler-local labels) are private to their file."""
+    fid = _FILE_IDS.setdefault(path, len(_FILE_IDS))
+    if '"' in text:
+        return text
+    return re.sub(r"(?<![\w.])\.L[\w.]*", lambda m: f"{m.group(0)}.f{fid}", text)
+
+
+def read_source(path, seen=()):
+    lines = []
+    for n, raw in enumerate(open(path), 1):
+        text = _local_labels(_strip_comment(raw), path)
+        m = re.match(r'^\s*\.include\s+"([^"]+)"', text)
+        if m:
+            inc = os.path.join(os.path.dirname(path), m.group(1))
+            if inc in seen:
+                raise dsc_asm.AsmError(f"{path}:{n}: recursive include")
+            lines += read_source(inc, seen + (path,))
+            continue
+        lines.append(Line(path, n, text))
+    return expand_rept(lines)
+
+
+def expand_rept(lines):
+    out, i = [], 0
+    while i < len(lines):
+        m = re.match(r"^\s*\.rept\s+(\d+)\s*$", lines[i].text, re.I)
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        depth, j = 1, i + 1
+        while j < len(lines) and depth:
+            t = lines[j].text.strip().lower()
+            depth += t.startswith(".rept")
+            depth -= t == ".endr"
+            j += 1
+        if depth:
+            raise dsc_asm.AsmError(f"{lines[i].where()}: .rept without .endr")
+        body = expand_rept(lines[i + 1:j - 1])
+        for _ in range(int(m.group(1))):
+            out += [Line(b.path, b.lineno, b.text) for b in body]
+        i = j
+    return out
+
+
+IGNORED_DIRECTIVES = (".globl", ".global", ".local", ".type", ".size", ".file",
+                      ".ident", ".addrsig", ".addrsig_sym", ".hidden", ".protected",
+                      ".cfi_sections", ".cfi_startproc", ".cfi_endproc", ".cfi_def_cfa_offset",
+                      ".cfi_offset", ".cfi_def_cfa", ".cfi_restore")
+DATA_SIZES = {".byte": 1, ".short": 2, ".hword": 2, ".2byte": 2, ".long": 4, ".4byte": 4,
+              ".quad": 8, ".8byte": 8}
+
+
+def section_kind(name):
+    name = name.split(",")[0].strip().strip('"')
+    if name.startswith(".text"):
+        return "text"
+    if name.startswith((".bss", ".sbss", ".tbss")):
+        return "bss"
+    if name.startswith((".data", ".rodata", ".sdata", ".srodata")):
+        return "data"
+    return None                         # .note.GNU-stack, .comment, .debug_*
+
+
+class Layout:
+    """Where the data sections ended up in the previous pass."""
+    def __init__(self, xbase):
+        self.xbase = xbase
+        self.data_bytes = 0
+        self.bss_bytes = 0
+        self.text_end = 0
+
+    def symbols(self):
+        data_words = (self.data_bytes + 3) // 4 * 2   # .bss starts on an even word
+        bss_start = self.xbase + data_words
+        bss_end = bss_start + (self.bss_bytes + 1) // 2
+        return {"__data_load": self.text_end, "__data_start": self.xbase,
+                "__data_end": self.xbase + data_words, "__data_words": data_words,
+                "__bss_start": bss_start, "__bss_end": bss_end,
+                "__bss_words": bss_end - bss_start, "__end": bss_end}
+
+
+def assemble(lines, defines, hazard_nops=True, xbase=0x10):
+    dec = isa.Decoder()
+    sizes = {}
+    symbols = {}
+    layout = Layout(xbase)
+    data = bytearray()
+    for final in (False,) * 8 + (True,):
+        changed = False
+        symbols_prev = dict(symbols)
+        symbols = dict(defines)
+        symbols.update(layout.symbols())
+        weak = set()                    # (file, name) declared .weak
+        strong = set()                  # names with a normal definition
+
+        def define(name, value, path):
+            # A .weak definition yields to a normal one, in either order.
+            if (path, name) in weak:
+                if name in strong:
+                    return
+            else:
+                strong.add(name)
+            symbols[name] = value
+        xstart = {"data": xbase, "bss": layout.symbols()["__bss_start"]}
+        xoff = {"data": 0, "bss": 0}
+        data = bytearray()
+        section = "text"
+        pc = 0
+        text_end = 0
+        prev = None                     # previous instruction, for hazards
+        for ln in lines:
+            text = ln.text.strip()
+            ln.addr = pc
+            ln.xaddr = None
+            ln.words = []
+            if not text:
+                continue
+
+            def ev(expr, here=pc):
+                try:
+                    return evaluate(expr, {**symbols_prev, **symbols}, final)
+                except Undefined:
+                    # Not known yet (first pass): assume it's near, so
+                    # branches start short and only grow.
+                    return here
+            low = text.split(None, 1)[0].lower()
+            # Section switches
+            if low in (".text", ".data", ".bss"):
+                section = low[1:]
+                continue
+            if low == ".section":
+                section = section_kind(text.split(None, 1)[1])
+                continue
+            if low == ".weak":
+                for name in text.split(None, 1)[1].split(","):
+                    weak.add((ln.path, name.strip()))
+                continue
+            if low in IGNORED_DIRECTIVES:
+                continue
+            if section is None:
+                continue
+            if low in (".comm", ".lcomm") and section == "text":
+                section_was, section = "text", "bss"
+                text = text  # handled below in data memory, then switch back
+            else:
+                section_was = None
+            if section != "text":
+                # Data memory: byte-granular, labels are word addresses.
+                if xoff[section] & 1 and (re.match(r"^[A-Za-z_.][\w.]*:", text) or
+                                          low == ".comm"):
+                    xoff[section] += 1          # a label must start a word
+                    if section == "data":
+                        data.append(0)
+                m = re.match(r"^([A-Za-z_.][\w.]*):\s*(.*)$", text)
+                if m:
+                    symbols[m.group(1)] = xstart[section] + xoff[section] // 2
+                    text = m.group(2).strip()
+                    if not text:
+                        continue
+                    low = text.split(None, 1)[0].lower()
+                ln.xaddr = (section, xstart[section] * 2 + xoff[section])
+                args = text.split(None, 1)[1] if " " in text or "\t" in text else ""
+                if low in (".p2align", ".align", ".balign"):
+                    a = ev(args.split(",")[0])
+                    n = 1 << a if low != ".balign" else a
+                    pad = -xoff[section] % n
+                elif low in (".zero", ".space", ".skip"):
+                    pad = ev(args.split(",")[0])
+                elif low in DATA_SIZES:
+                    size = DATA_SIZES[low]
+                    if section == "bss":            # LLVM writes zeros as .short 0
+                        vals = [ev(x) for x in args.split(",")]
+                        if any(vals):
+                            raise dsc_asm.AsmError(f"{ln.where()}: nonzero data in .bss")
+                        xoff[section] += size * len(vals)
+                        continue
+                    for x in args.split(","):
+                        data += (ev(x) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
+                        xoff[section] += size
+                    continue
+                elif low in (".comm", ".lcomm"):
+                    name, size, *align = [x.strip() for x in args.split(",")]
+                    a = ev(align[0]) if align else 2
+                    xoff["bss"] += -xoff["bss"] % max(a, 2)
+                    symbols[name] = xstart["bss"] + xoff["bss"] // 2
+                    xoff["bss"] += ev(size)
+                    if section_was:
+                        section = section_was
+                    continue
+                else:
+                    raise dsc_asm.AsmError(f"{ln.where()}: not allowed in data memory: {text}")
+                xoff[section] += pad
+                if section == "data":
+                    data += bytes(pad)
+                continue
+
+            m = re.match(r"^([A-Za-z_.][\w.]*):\s*(.*)$", text)
+            if m:
+                define(m.group(1), pc, ln.path)
+                text = m.group(2).strip()
+                if not text:
+                    continue
+                low = text.split(None, 1)[0].lower()
+            if low in (".p2align", ".align", ".balign"):
+                continue                        # P memory is word-addressed
+            if text.lower().startswith((".org", ".word", ".asciz")):
+                prev = None
+            m = re.match(r"^([A-Za-z_][\w.]*)\s*=\s*(.+)$", text) or \
+                re.match(r"^\.equ\s+([A-Za-z_][\w.]*)\s*,\s*(.+)$", text, re.I)
+            if m:
+                define(m.group(1), ev(m.group(2)), ln.path)
+                continue
+            m = re.match(r"^\.org\s+(.+)$", text, re.I)
+            if m:
+                pc = ev(m.group(1))
+                ln.addr = pc
+                continue
+            m = re.match(r'^\.asciz\s+"((?:[^"\\]|\\.)*)"$', text, re.I)
+            if m:
+                chars = m.group(1).encode().decode("unicode_escape")
+                ln.words = [ord(c) for c in chars] + [0]
+                pc += len(ln.words)
+                text_end = max(text_end, pc)
+                continue
+            m = re.match(r"^\.(word|short|long)\s+(.+)$", text, re.I)
+            if m:
+                for x in m.group(2).split(","):
+                    v = ev(x)
+                    ln.words += [v & 0xFFFF] + ([(v >> 16) & 0xFFFF]
+                                                if m.group(1).lower() == "long" else [])
+                pc += len(ln.words)
+                text_end = max(text_end, pc)
+                continue
+            if text.startswith("."):
+                raise dsc_asm.AsmError(f"{ln.where()}: unknown directive: {text}")
+            mn, _, ops = text.replace("\t", " ").partition(" ")
+            cur = (mn.upper(), ops.strip())
+            ln.nops = hazards.nops_between(prev, cur) if hazard_nops else 0
+            prev = cur
+            pc += ln.nops
+            try:
+                words = dsc_asm.encode(text, pc, ev, dec)
+            except dsc_asm.AsmError as err:
+                if final:
+                    raise dsc_asm.AsmError(f"{ln.where()}: {err}")
+                words = [0] * sizes.get(id(ln), 1)
+            # Sizes only grow between passes so the layout converges.
+            n = max(len(words), sizes.get(id(ln), 0))
+            if n != sizes.get(id(ln)):
+                sizes[id(ln)] = n
+                changed = True
+            if final and len(words) < n:
+                words = words + [0xE700] * (n - len(words))     # pad with NOP
+            ln.words = [0xE700] * ln.nops + words
+            pc += n
+            text_end = max(text_end, pc)
+        new = (xoff["data"], xoff["bss"], text_end)
+        if new != (layout.data_bytes, layout.bss_bytes, layout.text_end):
+            layout.data_bytes, layout.bss_bytes, layout.text_end = new
+            changed = True
+        if not changed and symbols == symbols_prev and not final:
+            continue
+    if len(data) & 1:
+        data.append(0)
+    return symbols, layout, list(struct.unpack(f"<{len(data) // 2}H", bytes(data)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("sources", nargs="+")
+    ap.add_argument("-o", dest="out")
+    ap.add_argument("-l", dest="listing")
+    ap.add_argument("-D", dest="defines", action="append", default=[])
+    ap.add_argument("--no-hazard-nops", action="store_true")
+    ap.add_argument("--xdata", type=lambda v: int(v, 0), default=0x10,
+                    help="X word address of the data sections (default 0x10)")
+    a = ap.parse_args()
+    defines = {}
+    for d in a.defines:
+        k, _, v = d.partition("=")
+        defines[k] = int(v or "1", 0)
+    try:
+        lines = [ln for s in a.sources for ln in read_source(s)]
+        symbols, layout, data = assemble(lines, defines, hazard_nops=not a.no_hazard_nops,
+                                         xbase=a.xdata)
+    except dsc_asm.AsmError as err:
+        sys.exit(f"dsc-as: {err}")
+    used = [ln for ln in lines if ln.words]
+    if not used:
+        sys.exit("dsc-as: no output")
+    lo = min(ln.addr for ln in used)
+    hi = max(ln.addr + len(ln.words) for ln in used)
+    image = [0xFFFF] * (hi - lo)
+    for ln in used:
+        for k, w in enumerate(ln.words):
+            if image[ln.addr - lo + k] != 0xFFFF:
+                sys.exit(f"dsc-as: {ln.where()}: overlaps earlier code at P:{ln.addr + k:06x}")
+            image[ln.addr - lo + k] = w
+    if data:                            # initialized data, after the code
+        image += [0xFFFF] * (layout.text_end + len(data) - lo - len(image))
+        image[layout.text_end - lo:layout.text_end - lo + len(data)] = data
+        hi = lo + len(image)
+    if a.out:
+        open(a.out, "wb").write(struct.pack(f"<{len(image)}H", *image))
+    if a.listing:
+        with open(a.listing, "w") as f:
+            f.write(f"; image P:{lo:06x}..P:{hi - 1:06x}\n")
+            for ln in lines:
+                if ln.xaddr:
+                    f.write(f"X:{ln.xaddr[1] // 2:04x}{'.5' if ln.xaddr[1] & 1 else '  '}"
+                            f"{'':19}  {ln.text}\n")
+                    continue
+                hexw = " ".join(f"{w:04x}" for w in ln.words)
+                mark = f"   ; +{ln.nops} NOP (pipeline hazard)" if getattr(ln, "nops", 0) else ""
+                f.write(f"{ln.addr:06x}  {hexw:<19}  {ln.text}{mark}\n")
+            f.write("\n; symbols\n")
+            for k, v in sorted(symbols.items(), key=lambda kv: kv[1]):
+                f.write(f"{v:06x}  {k}\n")
+    msg = f"P:{lo:06x}..P:{hi - 1:06x}, {hi - lo} words"
+    if layout.data_bytes or layout.bss_bytes:
+        x = layout.symbols()
+        msg += (f"; X data {x['__data_start']:04x}..{x['__data_end']:04x}"
+                f", bss ..{x['__bss_end']:04x}")
+    print(msg)
+
+
+if __name__ == "__main__":
+    main()

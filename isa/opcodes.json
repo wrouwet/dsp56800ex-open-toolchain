@@ -1,0 +1,6694 @@
+[
+{
+"mnemonic": "ABS",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00001GGGF0100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ABS",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00101GGGF0100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ABS",
+"operands": "FFF",
+"words": [
+"011101FFF0100111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADC",
+"operands": "Y,F",
+"words": [
+"01110100F0000111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "FFF,FFF",
+"words": [
+"011110FFFbbb0000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "C,F GGG,X:<ea_m>",
+"words": [
+"00000GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "C,F X:<ea_m>,GGG",
+"words": [
+"00100GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "DD,F GGG,X:<ea_m>",
+"words": [
+"00000GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "DD,F X:<ea_m>,GGG",
+"words": [
+"00100GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "DD,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011000vvFvJJ0m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "~F,F GGG,X:<ea_m>",
+"words": [
+"00000GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "~F,F X:<ea_m>,GGG",
+"words": [
+"00100GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD",
+"operands": "~F,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011000vvFv100m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD.B",
+"operands": "#xxx,EEE",
+"words": [
+"010001EEE1000010",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.BP",
+"operands": "X:xxxx,EEE",
+"words": [
+"010001EEE1000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.BP",
+"operands": "X:xxxxxx,EEE",
+"words": [
+"11100AAA0A11AAAA",
+"010001EEE1000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.L",
+"operands": "#xxxx,fff",
+"words": [
+"010001fff1000011",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.L",
+"operands": "X:xxxx,fff",
+"words": [
+"010001fff1000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.L",
+"operands": "X:xxxxxx,fff",
+"words": [
+"11100AAA0A11AAAA",
+"010001fff1000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "#<0\u201331>,EEE",
+"words": [
+"010001EEE00BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "#xxxx,EEE",
+"words": [
+"010001EEE1000000",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "EEE,X:(SP\u2013xx)",
+"words": [
+"010000EEE1aaaaaa",
+"1110011100000010"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "EEE,X:xxxx",
+"words": [
+"011101EEE1010111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "X:(Rn),EEE",
+"words": [
+"010001EEE101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "X:(Rn+xxxx),EEE",
+"words": [
+"010001EEE101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "X:(SP\u2013xx),EEE",
+"words": [
+"010000EEE1aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "X:xxxx,EEE",
+"words": [
+"010001EEE1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADD.W",
+"operands": "X:xxxxxx,EEE",
+"words": [
+"11100AAA0A11AAAA",
+"010001EEE1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "#<0\u201315>,Rn",
+"words": [
+"1000iiii0111R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "#<0\u201315>,Rn,N",
+"words": [
+"1000iiii0111R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "#xxxx,HHH,Rn",
+"words": [
+"10000110h01hRhRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "#xxxx,Rn,Rn",
+"words": [
+"1000V010n01nRnRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "#xxxxxx,HHH,Rn",
+"words": [
+"11100AAA0A11AAAA",
+"10000110h01hRhRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "#xxxxxx,Rn,Rn",
+"words": [
+"11100AAA0A11AAAA",
+"10000010n01nRnRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "Rn,Rn",
+"words": [
+"10001001n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADDA",
+"operands": "Rn,Rn,N",
+"words": [
+"10001101n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADDA.L",
+"operands": "#xxxx,HHH,Rn",
+"words": [
+"10000111h01hRhRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA.L",
+"operands": "#xxxx,Rn,Rn",
+"words": [
+"10000011n01nRnRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA.L",
+"operands": "#xxxxxx,HHH,Rn",
+"words": [
+"11100AAA0A11AAAA",
+"10000111h01hRhRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA.L",
+"operands": "#xxxxxx,Rn,Rn",
+"words": [
+"11100AAA0A11AAAA",
+"10000011n01nRnRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ADDA.L",
+"operands": "Rn,Rn",
+"words": [
+"10001000n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ADDA.L",
+"operands": "Rn,Rn,N",
+"words": [
+"10001100n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ALIGNSP",
+"operands": "",
+"words": [
+"1110011100000100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "AND.L",
+"operands": "#<0\u201331>,fff",
+"words": [
+"010001fff11BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "AND.L",
+"operands": "FFF,fff",
+"words": [
+"011110fffbbb1100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "AND.W",
+"operands": "#<0\u201331>,EEE",
+"words": [
+"010101EEE11BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "AND.W",
+"operands": "EEE,EEE",
+"words": [
+"011110EEEaaa1000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASL",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00010GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASL",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00110GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASL",
+"operands": "F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011101vvFv110m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASL",
+"operands": "fff",
+"words": [
+"011100fff1100011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASL.W",
+"operands": "DD",
+"words": [
+"0111001DD1100011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASL16",
+"operands": "FFF,FFF",
+"words": [
+"011111FFFbbb0101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASLA",
+"operands": "Rn,Rn",
+"words": [
+"10000000n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASLL.L",
+"operands": "#<0\u201331>,fff",
+"words": [
+"010001fff01BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASLL.L",
+"operands": "EEE,FFF",
+"words": [
+"011111FFFaaa1110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASLL.W",
+"operands": "#<0\u201315>,FFF",
+"words": [
+"010111FFF111BBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASLL.W",
+"operands": "EEE,FFF",
+"words": [
+"011111FFFaaa1010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASLL.W",
+"operands": "Q1,Q2,FFF",
+"words": [
+"011100FFFQQQ1110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASR",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00011GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASR",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00111GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASR",
+"operands": "F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011101vvFv100m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASR",
+"operands": "FFF",
+"words": [
+"011100FFF1101011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASR16",
+"operands": "FFF,FFF",
+"words": [
+"011111FFFbbb0110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRA",
+"operands": "Rn",
+"words": [
+"100001010011R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRAC",
+"operands": "Q1,Q2,FF",
+"words": [
+"0111000FFQQQ0110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRR.L",
+"operands": "#<0\u201331>,fff",
+"words": [
+"010011fff11BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRR.L",
+"operands": "EEE,FFF",
+"words": [
+"011111FFFaaa1100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRR.W",
+"operands": "#<0\u201315>,FFF",
+"words": [
+"010111FFF110BBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRR.W",
+"operands": "EEE,FFF",
+"words": [
+"011111FFFaaa1000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ASRR.W",
+"operands": "Q1,Q2,FFF",
+"words": [
+"011100FFFQQQ0010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "Bcc",
+"operands": "<OFFSET7>",
+"words": [
+"1010CCCC0Aaaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "Bcc",
+"operands": "<OFFSET18>",
+"words": [
+"11100CCC01101CAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "Bcc",
+"operands": "<OFFSET22>",
+"words": [
+"11100AAA0A11AAAA",
+"11100CCC01101C00",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,DDDDD",
+"words": [
+"10000101010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:(Rn)",
+"words": [
+"100001000100R0RR",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:(Rn+xxxx)",
+"words": [
+"100001000100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:(SP\u2013xx)",
+"words": [
+"1010010011aaaaaa",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:<<pp",
+"words": [
+"1010010111pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:aa",
+"words": [
+"1010010110pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:xxxx",
+"words": [
+"1000010001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1000010001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCHG",
+"operands": "#<MASK16>,dd",
+"words": [
+"10000100010100dd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,DDDDD",
+"words": [
+"10000001010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:(Rn)",
+"words": [
+"100000000100R0RR",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:(Rn+xxxx)",
+"words": [
+"100000000100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:(SP\u2013xx)",
+"words": [
+"1010000011aaaaaa",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:<<pp",
+"words": [
+"1010000111pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:aa",
+"words": [
+"1010000110pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:xxxx",
+"words": [
+"1000000001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1000000001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFCLR",
+"operands": "#<MASK16>,dd",
+"words": [
+"10000000010100dd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,DDDDD",
+"words": [
+"10000011010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:(Rn)",
+"words": [
+"100000100100R0RR",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:(Rn+xxxx)",
+"words": [
+"100000100100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:(SP\u2013xx)",
+"words": [
+"1010001011aaaaaa",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:<<pp",
+"words": [
+"1010001111pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:aa",
+"words": [
+"1010001110pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:xxxx",
+"words": [
+"1000001001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1000001001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFSET",
+"operands": "#<MASK16>,dd",
+"words": [
+"10000010010100dd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>DDDDD",
+"words": [
+"10001101010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:(Rn)",
+"words": [
+"100011000100R0RR",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:(Rn+xxxx)",
+"words": [
+"100011000100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:(SP\u2013xx)",
+"words": [
+"1010110011aaaaaa",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:<<pp",
+"words": [
+"1010110111pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:aa",
+"words": [
+"1010110110pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:xxxx",
+"words": [
+"1000110001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1000110001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTH",
+"operands": "#<MASK16>,dd",
+"words": [
+"10001100010100dd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>DDDDD",
+"words": [
+"10001001010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:(Rn)",
+"words": [
+"100010000100R0RR",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:(Rn+xxxx)",
+"words": [
+"100010000100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:(SP\u2013xx)",
+"words": [
+"1010100011aaaaaa",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:<<pp",
+"words": [
+"1010100111pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:aa",
+"words": [
+"1010100110pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:xxxx",
+"words": [
+"1000100001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1000100001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BFTSTL",
+"operands": "#<MASK16>,dd",
+"words": [
+"10001000010100dd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRA",
+"operands": "<OFFSET7>",
+"words": [
+"101010010Aaaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "BRA",
+"operands": "<OFFSET18>",
+"words": [
+"11100001011011AA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRA",
+"operands": "<OFFSET22>",
+"words": [
+"11100AAA0A11AAAA",
+"1110000101101100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRAD",
+"operands": "<OFFSET7>",
+"words": [
+"101010110Aaaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "BRAD",
+"operands": "<OFFSET18>",
+"words": [
+"11100011011011AA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRAD",
+"operands": "<OFFSET22>",
+"words": [
+"11100AAA0A11AAAA",
+"1110001101101100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,DDDDD,AA",
+"words": [
+"10001011010ddddd",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:(Rn),AA",
+"words": [
+"100010100100R0RR",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:(Rn+xxxx),AA",
+"words": [
+"100010100100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:(SP\u2013xx),AA",
+"words": [
+"1010101011aaaaaa",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:<<pp,AA",
+"words": [
+"1010101111pppppp",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:aa,AA",
+"words": [
+"1010101110pppppp",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:xxxx,AA",
+"words": [
+"1000101001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,X:xxxxxx,AA",
+"words": [
+"11100AAA0A11AAAA",
+"1000101001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRCLR",
+"operands": "#<MASK8>,dd,AA",
+"words": [
+"10001010010100dd",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,DDDDD,AA",
+"words": [
+"10001111010ddddd",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:(Rn),AA",
+"words": [
+"100011100100R0RR",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:(Rn+xxxx),AA",
+"words": [
+"100011100100R1RR",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:(SP\u2013xx),AA",
+"words": [
+"1010111011aaaaaa",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:<<pp,AA",
+"words": [
+"1010111111pppppp",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:aa,AA",
+"words": [
+"1010111110pppppp",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:xxxx,AA",
+"words": [
+"1000111001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,X:xxxxxx,AA",
+"words": [
+"11100AAA0A11AAAA",
+"1000111001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "BRSET",
+"operands": "#<MASK8>,dd,AA",
+"words": [
+"10001110010100dd",
+"iiiiiiiiUAaaaaaa"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BSR",
+"operands": "<OFFSET18>",
+"words": [
+"11100010011011AA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "BSR",
+"operands": "<OFFSET22>",
+"words": [
+"11100AAA0A11AAAA",
+"1110001001101100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLB",
+"operands": "FFF,EEE",
+"words": [
+"011110EEEbbb1011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR",
+"operands": "F",
+"words": [
+"01110111F1000111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00001GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00101GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR",
+"operands": "F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011101vvFv010m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.B",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"110110011110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.B",
+"operands": "X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"110110011110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.B",
+"operands": "X:(SP)",
+"words": [
+"1101100110111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.BP",
+"operands": "X:(RRR+xxxx)",
+"words": [
+"110110011110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.BP",
+"operands": "X:(RRR+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"110110011110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.BP",
+"operands": "X:<ea_MM>",
+"words": [
+"11011001101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.BP",
+"operands": "X:xxxx",
+"words": [
+"1101100111111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.BP",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1101100111111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.L",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"110111110110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.L",
+"operands": "X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"110111110110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.L",
+"operands": "X:<ea_MM>",
+"words": [
+"11011111001MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.L",
+"operands": "X:xxxx",
+"words": [
+"1101111101111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.L",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1101111101111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "DDDDD",
+"words": [
+"1000DDDDD0001111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:(Rn)+N",
+"words": [
+"110111110101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"110111110100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"110111110100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:<ea_MM>",
+"words": [
+"11011111000MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:<<pp",
+"words": [
+"1100111101pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:aa",
+"words": [
+"1100111100pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:xxxx",
+"words": [
+"1101111101111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CLR.W",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1101111101111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "#<0\u201331>,FF",
+"words": [
+"0101110FF00BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "#xxxx,FF",
+"words": [
+"0101110FF1000000",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "C,F GGG,X:<ea_m>",
+"words": [
+"00011GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "C,F X:<ea_m>,GGG",
+"words": [
+"00111GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "DD,F GGG,X:<ea_m>",
+"words": [
+"00011GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "DD,F X:<ea_m>,GGG",
+"words": [
+"00111GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "EEE,EEE",
+"words": [
+"011110EEEaaa0100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "X:(Rn),FF",
+"words": [
+"0101110FF101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "X:(Rn+xxxx),FF",
+"words": [
+"0101110FF101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "X:(SP\u2013xx),FF",
+"words": [
+"0101100FF1aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "X:xxxx,FF",
+"words": [
+"0101110FF1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "X:xxxxxx,FF",
+"words": [
+"11100AAA0A11AAAA",
+"0101110FF1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "~F,F GGG,X:<ea_m>",
+"words": [
+"00011GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP",
+"operands": "~F,F X:<ea_m>,GGG",
+"words": [
+"00111GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.B",
+"operands": "#<0\u201331>,EEE",
+"words": [
+"010101EEE01BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.B",
+"operands": "#xxx,EEE",
+"words": [
+"010111EEE1000010",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.B",
+"operands": "EEE,EEE",
+"words": [
+"011110EEEaaa0101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.BP",
+"operands": "X:xxxx,EEE",
+"words": [
+"010111EEE1000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.BP",
+"operands": "X:xxxxxx,EEE",
+"words": [
+"11100AAA0A11AAAA",
+"010111EEE1000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.L",
+"operands": "#xxxx,fff",
+"words": [
+"010111fff1000011",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.L",
+"operands": "FFF,FFF",
+"words": [
+"011110FFFbbb0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.L",
+"operands": "X:xxxx,fff",
+"words": [
+"010111fff1000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.L",
+"operands": "X:xxxxxx,fff",
+"words": [
+"11100AAA0A11AAAA",
+"010111fff1000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "#<0\u201331>,DD",
+"words": [
+"0101111DD00BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "#<0\u201331>,FF",
+"words": [
+"0100110FF00BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "#xxxx,DD",
+"words": [
+"0101111DD1000000",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "#xxxx,FF",
+"words": [
+"0100110FF1000000",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "EEE,EEE",
+"words": [
+"011110EEEaaa0110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:(Rn),DD",
+"words": [
+"0101111DD101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:(Rn),FF",
+"words": [
+"0100110FF101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:(Rn+xxxx),DD",
+"words": [
+"0101111DD101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:(Rn+xxxx),FF",
+"words": [
+"0100110FF101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:(SP\u2013xx),DD",
+"words": [
+"0101101DD1aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:(SP\u2013xx),FF",
+"words": [
+"0100100FF1aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:xxxx,DD",
+"words": [
+"0101111DD1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:xxxx,FF",
+"words": [
+"0100110FF1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:xxxxxx,FF",
+"words": [
+"11100AAA0A11AAAA",
+"0100110FF1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CMP.W",
+"operands": "X:xxxxxx,DD",
+"words": [
+"11100AAA0A11AAAA",
+"0101111DD1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "CMPA",
+"operands": "Rn,Rn",
+"words": [
+"10001111n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "CMPA.W",
+"operands": "Rn,Rn",
+"words": [
+"10001110n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEBUGEV",
+"operands": "",
+"words": [
+"1110011100000011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEBUGHLT",
+"operands": "",
+"words": [
+"1110011100000001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.BP",
+"operands": "X:xxxx",
+"words": [
+"0100111001000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DEC.BP",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111001000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "DEC.L",
+"operands": "X:xxxx",
+"words": [
+"0100111001000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DEC.L",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111001000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "DEC.L",
+"operands": "fff",
+"words": [
+"011100fff0011011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "EEE",
+"words": [
+"011100EEE0001011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00000GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00100GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "X:(Rn)",
+"words": [
+"010011100101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"010011100101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "X:(SP\u2013xx)",
+"words": [
+"0100101001aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "X:xxxx",
+"words": [
+"0100111001000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DEC.W",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111001000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "DECA",
+"operands": "Rn",
+"words": [
+"100001001011R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DECA.L",
+"operands": "Rn",
+"words": [
+"100001001011R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DECTSTA",
+"operands": "Rn",
+"words": [
+"100001001010R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DIV",
+"operands": "FFF1,fff",
+"words": [
+"011110fffccc1111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "DO",
+"operands": "#<1\u201363>,<ABS16>",
+"words": [
+"1110100t00BBBBBB",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DO",
+"operands": "#<1\u201363>,<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"1110100t00BBBBBB",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "DO",
+"operands": "DDDDD,<ABS16>",
+"words": [
+"11101011000ddddd",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DO",
+"operands": "DDDDD,<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"11101011000ddddd",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "DOSLC",
+"operands": "<ABS16>",
+"words": [
+"1110011100011001",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "DOSLC",
+"operands": "<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"1110011100011001",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "ENDDO",
+"operands": "",
+"words": [
+"1000111100011011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "EOR.L",
+"operands": "C,F GGG,X:<ea_m>",
+"words": [
+"00011GGGF0100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "EOR.L",
+"operands": "C,F X:<ea_m>,GGG",
+"words": [
+"00111GGGF0100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "EOR.L",
+"operands": "FFF,fff",
+"words": [
+"011110fffbbb1110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "EOR.W",
+"operands": "EEE,EEE",
+"words": [
+"011110EEEaaa1010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "FRTID",
+"operands": "",
+"words": [
+"1110011100011010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ILLEGAL",
+"operands": "",
+"words": [
+"1110011100001010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMAC.L",
+"operands": "FFF1,FFF1,fff",
+"words": [
+"011011fffJJJJJ00"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMACUS",
+"operands": "q1.l,q2.h,Y",
+"words": [
+"011100101qqq0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMACUU",
+"operands": "q1.l,q2.h,Y",
+"words": [
+"011100111qqq0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPY.L",
+"operands": "FFF1,FFF1,fff",
+"words": [
+"011011fffJJJJJ01"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPY.W",
+"operands": "Q1,Q2,FFF",
+"words": [
+"011100FFFQQQ1010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPYSU",
+"operands": "q1.h,q2.l,Y",
+"words": [
+"011100100qqq0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPYUU",
+"operands": "q1.l,q2.l,FF",
+"words": [
+"0111000FFqqq0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPYUU",
+"operands": "q1.h,q2.l,Y",
+"words": [
+"011100110qqq0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.BP",
+"operands": "X:xxxx",
+"words": [
+"0100111011000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "INC.BP",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111011000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "INC.L",
+"operands": "X:xxxx",
+"words": [
+"0100111011000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "INC.L",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111011000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "INC.L",
+"operands": "fff",
+"words": [
+"011100fff0010011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "EEE",
+"words": [
+"011100EEE0000011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00000GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00100GGGF0110mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "X:(Rn)",
+"words": [
+"010011101101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"010011101101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "X:(SP\u2013xx)",
+"words": [
+"0100101011aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "X:xxxx",
+"words": [
+"0100111011000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "INC.W",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111011000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "Jcc",
+"operands": "<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"11100CCC01010C00",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "Jcc",
+"operands": "<ABS19>",
+"words": [
+"11100CCC0101ACAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "JMP",
+"operands": "<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"1110000101010100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "JMP",
+"operands": "(N)",
+"words": [
+"1110011100011111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "JMP",
+"operands": "<ABS19>",
+"words": [
+"111000010101A1AA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "JMPD",
+"operands": "<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"1110001101010100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "JMPD",
+"operands": "<ABS19>",
+"words": [
+"111000110101A1AA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "JSR",
+"operands": "<ABS21>",
+"words": [
+"11100AAA0A11AAAA",
+"1110001001010100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "JSR",
+"operands": "(RRR)",
+"words": [
+"111001100001N1NN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "JSR",
+"operands": "<ABS19>",
+"words": [
+"111000100101A1AA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "LSL.W",
+"operands": "EEE",
+"words": [
+"011100EEE1110011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSR.W",
+"operands": "EEE",
+"words": [
+"011100EEE1111011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSR16",
+"operands": "FFF,FFF",
+"words": [
+"011111FFFbbb0111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRA",
+"operands": "Rn",
+"words": [
+"100001010011R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRAC",
+"operands": "Q1,Q2,FF",
+"words": [
+"0111010FFQQQ0110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRR.L",
+"operands": "#<0\u201331>,fff",
+"words": [
+"010011fff01BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRR.L",
+"operands": "EEE,FFF",
+"words": [
+"011111FFFaaa1101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRR.W",
+"operands": "#<0\u201315>,FFF",
+"words": [
+"010111FFF010BBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRR.W",
+"operands": "EEE,FFF",
+"words": [
+"011111FFFaaa1001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "LSRR.W",
+"operands": "Q1,Q2,FFF",
+"words": [
+"011101FFFQQQ0010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "\u2013C1,Q2,F GGG,X:<ea_m>",
+"words": [
+"00010GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "\u2013C1,Q2,F X:<ea_m>,GGG",
+"words": [
+"00110GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "FFF1,FFF1,FFF",
+"words": [
+"011010FFFJJJJJ00"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "Q1,Q2,F GGG,X:<ea_m>",
+"words": [
+"00001GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "Q1,Q2,F X:<ea_m>,GGG",
+"words": [
+"00101GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "Q3,Q4,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011001vvFvQQ1m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC",
+"operands": "\u2013FFF1,FFF1,FFF",
+"words": [
+"011011FFFJJJJJ10"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MACR",
+"operands": "FFF1,FFF1,FFF",
+"words": [
+"011010FFFJJJJJ10"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MACR",
+"operands": "Q1,Q2,F GGG,X:<ea_m>",
+"words": [
+"00011GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MACR",
+"operands": "Q1,Q2,F X:<ea_m>,GGG",
+"words": [
+"00111GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MACR",
+"operands": "Q3,Q4,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011101vvFvQQ1m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MACR",
+"operands": "\u2013FFF1,FFF1,FFF",
+"words": [
+"011011FFFJJJJJ11"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MACSU",
+"operands": "Q2,Q1,EEE",
+"words": [
+"011101EEEQQQ1110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "HHH,X:(RRR+x)",
+"words": [
+"10011hhh00iiNiNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "HHH,X:(SP\u2013x)",
+"words": [
+"10011hhh00ii1i11"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "HHH,X:(Rn+xxxx)",
+"words": [
+"11010hhh1110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "HHH,X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"11010hhh1110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "HHH,X:(SP)",
+"words": [
+"11010hhh10111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(Rn+xxxx),HHH",
+"words": [
+"11110hhh1110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(Rn+xxxx),X:xxxx",
+"words": [
+"111101101110R0RR",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(Rn+xxxx),Y",
+"words": [
+"110101101110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(Rn+xxxxxx),HHH",
+"words": [
+"11100AAA0A11AAAA",
+"11110hhh1110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(Rn+xxxxxx),Y",
+"words": [
+"11100AAA0A11AAAA",
+"110101101110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(SP),HHH",
+"words": [
+"11110hhh10111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.B",
+"operands": "X:(SP),Y",
+"words": [
+"1101011010111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "HHH,X:(RRR+xxxx)",
+"words": [
+"11010hhh1110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "HHH,X:(RRR+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"11010hhh1110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "HHH,X:<ea_MM>",
+"words": [
+"11010hhh101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "HHH,X:xxxx",
+"words": [
+"11010hhh11111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "HHH,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"11010hhh11111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:(RRR+xxxx),HHH",
+"words": [
+"11110hhh1110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:(RRR+xxxx),X:xxxx",
+"words": [
+"111101101110N1NN",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:(RRR+xxxx),Y",
+"words": [
+"110101101110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:(RRR+xxxxxx),HHH",
+"words": [
+"11100AAA0A11AAAA",
+"11110hhh1110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:(RRR+xxxxxx),Y",
+"words": [
+"11100AAA0A11AAAA",
+"110101101110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:<ea_MM>,HHH",
+"words": [
+"11110hhh101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:<ea_MM>,X:xxxx",
+"words": [
+"11110110101MNMNN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:<ea_MM>,Y",
+"words": [
+"11010110101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:xxxx,HHH",
+"words": [
+"11110hhh11111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:xxxx,X:xxxx",
+"words": [
+"1111011011111101",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:xxxx,Y",
+"words": [
+"1101011011111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:xxxxxx,HHH",
+"words": [
+"11100AAA0A11AAAA",
+"11110hhh11111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.BP",
+"operands": "X:xxxxxx,Y",
+"words": [
+"11100AAA0A11AAAA",
+"1101011011111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#<\u201316,15>,HHH.L",
+"words": [
+"1110111h0hhBBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#xxxx,HHH.L",
+"words": [
+"1110010000000hhh",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#xxxx,RRR",
+"words": [
+"1110010000001SSS",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#xxxx,X:xxxx",
+"words": [
+"1110010000000110",
+"iiiiiiiiiiiiiiii",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#xxxxxx,RRR",
+"words": [
+"1110010000011SSS",
+"iiiiiiiiiiiiiiii",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"lwr",
+"upr"
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#xxxxxxxx,HHH.L",
+"words": [
+"1110010000010hhh",
+"iiiiiiiiiiiiiiii",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"lwr",
+"upr"
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "#xxxxxxxx,X:xxxx",
+"words": [
+"1110010000010110",
+"iiiiiiiiiiiiiiii",
+"iiiiiiiiiiiiiiii",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"lwr",
+"upr",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHH.L,RRR",
+"words": [
+"11100hhh00100SSS"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHHH.L,X:(Rn+xxxx)",
+"words": [
+"1101hhhh0110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHHH.L,X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"1101hhhh0110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHHH.L,X:(SP\u2013xx)",
+"words": [
+"1001hhhh11aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHHH.L,X:<ea_MM>",
+"words": [
+"1101hhhh001MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHHH.L,X:xxxx",
+"words": [
+"1101hhhh01111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "HHHH.L,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1101hhhh01111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "LA2,X:(SP)+",
+"words": [
+"1110011100010101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "RRR,HHH.L",
+"words": [
+"11100hhh01100SSS"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(Rn+xxxx),HHHH.L",
+"words": [
+"1111hhhh0110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(Rn+xxxx),X:xxxx",
+"words": [
+"111101100110R0RR",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(Rn+xxxxxx),HHHH.L",
+"words": [
+"11100AAA0A11AAAA",
+"1111hhhh0110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(SP\u2013xx),HHHH.L",
+"words": [
+"1011hhhh11aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(SP\u2013xx),X:xxxx",
+"words": [
+"1011011011aaaaaa",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(SP)\u2013,dddd.L",
+"words": [
+"111001010001dddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:<ea_MM>,HHHH.L",
+"words": [
+"1111hhhh001MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:<ea_MM>,X:xxxx",
+"words": [
+"11110110001MRMRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:xxxx,HHHH.L",
+"words": [
+"1111hhhh01111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:xxxx,X:xxxx",
+"words": [
+"1111011001111101",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:xxxxxx,HHHH.L",
+"words": [
+"11100AAA0A11AAAA",
+"1111hhhh01111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "dddd.L,X:(SP)+",
+"words": [
+"111001010000dddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.L",
+"operands": "X:(SP)\u2013,LA2",
+"words": [
+"1110011100010100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,Y",
+"words": [
+"1000011101000110",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,Y",
+"words": [
+"10000110000ddddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn)+N,Y",
+"words": [
+"110101100101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+x),Y",
+"words": [
+"1001011000iiRiRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+xxxx),Y",
+"words": [
+"110101100100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+xxxxxx),Y",
+"words": [
+"11100AAA0A11AAAA",
+"110101100100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(SP\u2013xx),Y",
+"words": [
+"1001011001aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:<ea_MM>,Y",
+"words": [
+"11010110000MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:xxxx,Y",
+"words": [
+"1101011001111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:xxxxxx,Y",
+"words": [
+"11100AAA0A11AAAA",
+"1101011001111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#<\u201364,63>,HHHH",
+"words": [
+"1110hhhh1BBBBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#<\u201364,63>,X:xxxx",
+"words": [
+"111001101BBBBBBB",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#<\u201364,63>,Y",
+"words": [
+"111011111BBBBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:(Rn)",
+"words": [
+"100001100100R0RR",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:(Rn+xxxx)",
+"words": [
+"100001100100R1RR",
+"iiiiiiiiiiiiiiii",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:(SP\u2013xx)",
+"words": [
+"1010011011aaaaaa",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:<<pp",
+"words": [
+"1010011111pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:aa",
+"words": [
+"1010011110pppppp",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:xxxx",
+"words": [
+"1000011001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1000011001010100",
+"AAAAAAAAAAAAAAAA",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,dd",
+"words": [
+"10000110010100dd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,X:(Rn)+N",
+"words": [
+"1101DDDDD101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,X:(Rn+xxxx)",
+"words": [
+"1101DDDDD100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"1101DDDDD100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,X:<ea_MM>",
+"words": [
+"1101DDDDD00MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,X:xxxx",
+"words": [
+"1101DDDDD1111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1101DDDDD1111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "GGGG,P:<ea_m>",
+"words": [
+"1000GGGG01100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "GGGG,X:<<pp",
+"words": [
+"1100GGGG01pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "GGGG,X:aa",
+"words": [
+"1100GGGG00pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "HHH,RRR",
+"words": [
+"11100hhh00101SSS"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "HHH,X:(Rn+x)",
+"words": [
+"10010hhh00iiRiRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "HHHH,X:(SP\u2013xx)",
+"words": [
+"1001hhhh01aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "P:<ea_m>,GGG",
+"words": [
+"10000GGG01101mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn)+N,X:xxxx",
+"words": [
+"111101100101R1RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+x),X:xxxx",
+"words": [
+"1011011000iiRiRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+xxxx),X:xxxx",
+"words": [
+"111101100100R0RR",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(SP\u2013xx),X:xxxx",
+"words": [
+"1011011001aaaaaa",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:<ea_MM>,X:xxxx",
+"words": [
+"11110110000MRMRR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011001vv0v000m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:<<pp,GGG",
+"words": [
+"11000GGG11pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:aa,GGG",
+"words": [
+"11000GGG10pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:xxxx,X:xxxx",
+"words": [
+"1111011001111100",
+"AAAAAAAAAAAAAAAA",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"s",
+"d"
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+x),HHH",
+"words": [
+"10110hhh00iiRiRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "#xxxx,HHHHH",
+"words": [
+"10000111010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "DDDDD,HHHHH",
+"words": [
+"1000DDDDD00ddddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(SP\u2013xx),HHH",
+"words": [
+"10110hhh01aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn)+N,HHHHH",
+"words": [
+"1111ddddd101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+xxxx),HHHHH",
+"words": [
+"1111ddddd100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:(Rn+xxxxxx),HHHHH",
+"words": [
+"11100AAA0A11AAAA",
+"1111ddddd100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:<ea_MM>,HHHHH",
+"words": [
+"1111ddddd00MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:xxxx,HHHHH",
+"words": [
+"1111ddddd1111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVE.W",
+"operands": "X:xxxxxx,HHHHH",
+"words": [
+"11100AAA0A11AAAA",
+"1111ddddd1111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(RRR+x),HHH",
+"words": [
+"10111hhh00iiNiNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(RRR+x),X:xxxx",
+"words": [
+"1011111000iiNiNN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(RRR+x),Y",
+"words": [
+"1001111000iiNiNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(Rn+xxxx),HHH",
+"words": [
+"11111hhh1110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(Rn+xxxx),Y",
+"words": [
+"110110101110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(Rn+xxxxxx),HHH",
+"words": [
+"11100AAA0A11AAAA",
+"11111hhh1110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(Rn+xxxxxx),Y",
+"words": [
+"11100AAA0A11AAAA",
+"110110101110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(SP),HHH",
+"words": [
+"11111hhh10111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(SP),Y",
+"words": [
+"1101101010111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(SP\u2013x),HHH",
+"words": [
+"10111hhh00ii1i11"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(SP\u2013x),X:xxxx",
+"words": [
+"1011111000ii1i11",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(SP\u2013x),Y",
+"words": [
+"1001111000ii1i11"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.B",
+"operands": "X:(SP),X:xxxx",
+"words": [
+"1111011010111111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:(RRR+xxxx),HHH",
+"words": [
+"11111hhh1110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:(RRR+xxxx),Y",
+"words": [
+"110110101110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:(RRR+xxxxxx),HHH",
+"words": [
+"11100AAA0A11AAAA",
+"11111hhh1110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:(RRR+xxxxxx),Y",
+"words": [
+"11100AAA0A11AAAA",
+"110110101110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:<ea_MM>,HHH",
+"words": [
+"11111hhh101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:<ea_MM>,Y",
+"words": [
+"11011010101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:xxxx,HHH",
+"words": [
+"11111hhh11111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:xxxx,Y",
+"words": [
+"1101101011111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:xxxxxx,HHH",
+"words": [
+"11100AAA0A11AAAA",
+"11111hhh11111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.BP",
+"operands": "X:xxxxxx,Y",
+"words": [
+"11100AAA0A11AAAA",
+"1101101011111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "P:<ea_m>,SSS",
+"words": [
+"10001SSS01101mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:<<pp,SSS",
+"words": [
+"11001SSS11pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:aa,SSS",
+"words": [
+"11001SSS10pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "#xxxx,SSSS",
+"words": [
+"10000111010ddddd",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "DDDDD,SSSS",
+"words": [
+"1000DDDDD00ddddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:(SP\u2013xx),SSS",
+"words": [
+"1011hhhh01aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:(Rn)+N,SSSS",
+"words": [
+"1111DDDDD101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:(Rn+xxxx),SSSS",
+"words": [
+"1111DDDDD100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:<ea_MM>,SSSS",
+"words": [
+"1111DDDDD00MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:xxxx,SSSS",
+"words": [
+"1111DDDDD1111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:(Rn+xxxxxx),SSSS",
+"words": [
+"11100AAA0A11AAAA",
+"1111DDDDD100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MOVEU.W",
+"operands": "X:xxxxxx,SSSS",
+"words": [
+"11100AAA0A11AAAA",
+"1111DDDDD1111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "MPY",
+"operands": "FFF1,FFF1,FFF",
+"words": [
+"011010FFFJJJJJ01"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY",
+"operands": "Q1,Q2,F GGG,X:<ea_m>",
+"words": [
+"00000GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY",
+"operands": "Q1,Q2,F X:<ea_m>,GGG",
+"words": [
+"00100GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY",
+"operands": "Q3,Q4,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011000vvFvQQ1m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY",
+"operands": "\u2013Q1,Q2,FFF",
+"words": [
+"011101FFFQQQ0011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPYR",
+"operands": "FFF1,FFF1,FFF",
+"words": [
+"011010FFFJJJJJ11"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPYR",
+"operands": "Q1,Q2,F GGG,X:<ea_m>",
+"words": [
+"00010GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPYR",
+"operands": "Q1,Q2,F X:<ea_m>,GGG",
+"words": [
+"00110GGGFQQQ1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPYR",
+"operands": "Q3,Q4,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011100vvFvQQ1m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPYR",
+"operands": "\u2013Q1,Q2,FFF",
+"words": [
+"011101FFFQQQ1011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPYSU",
+"operands": "Q2,Q1,EEE",
+"words": [
+"011101EEEQQQ1010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NEG",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00001GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NEG",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00101GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NEG",
+"operands": "FFF",
+"words": [
+"011111FFFbbb1111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NEG.BP",
+"operands": "X:xxxx",
+"words": [
+"0100111101000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "NEG.BP",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111101000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "NEG.L",
+"operands": "X:xxxx",
+"words": [
+"0100111101000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "NEG.L",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111101000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "NEG.W",
+"operands": "X:(Rn)",
+"words": [
+"010011110101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NEG.W",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"010011110101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "NEG.W",
+"operands": "X:(SP\u2013xx)",
+"words": [
+"0100101101aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NEG.W",
+"operands": "X:xxxx",
+"words": [
+"0100111101000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "NEG.W",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"0100111101000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "NEGA",
+"operands": "Rn",
+"words": [
+"100001010010R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NOP",
+"operands": "",
+"words": [
+"1110011100000000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NORM",
+"operands": "R0,F",
+"words": [
+"01110101F0000111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "NOT.W",
+"operands": "EEE",
+"words": [
+"011100EEE1000011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "OR.L",
+"operands": "FFF,fff",
+"words": [
+"011110fffbbb1101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "OR.W",
+"operands": "EEE,EEE",
+"words": [
+"011110EEEaaa1001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "REP",
+"operands": "#<0\u201363>",
+"words": [
+"1110101000BBBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "REP",
+"operands": "DDDDD",
+"words": [
+"11101011001ddddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RND",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00010GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RND",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00110GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RND",
+"operands": "fff",
+"words": [
+"011100fff1001011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ROL.L",
+"operands": "F",
+"words": [
+"01110110F0000111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ROL.W",
+"operands": "EEE",
+"words": [
+"011100EEE1010011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ROR.L",
+"operands": "F",
+"words": [
+"01110110F1000111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ROR.W",
+"operands": "EEE",
+"words": [
+"011100EEE1011011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RTI",
+"operands": "",
+"words": [
+"1110011100001001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RTID",
+"operands": "",
+"words": [
+"1110011100001101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RTS",
+"operands": "",
+"words": [
+"1110011100001000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "RTSD",
+"operands": "",
+"words": [
+"1110011100001100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SAT",
+"operands": "F,Y0 GGG,X:<ea_m>",
+"words": [
+"00000GGGF0100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SAT",
+"operands": "F,Y0 X:<ea_m>,GGG",
+"words": [
+"00100GGGF0100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SAT",
+"operands": "FF,FFF",
+"words": [
+"011111FFF0bb0100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SBC",
+"operands": "Y,F",
+"words": [
+"01110100F1000111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "STOP",
+"operands": "",
+"words": [
+"1110011100011100"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "C,F GGG,X:<ea_m>",
+"words": [
+"00010GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "C,F X:<ea_m>,GGG",
+"words": [
+"00110GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "DD,F GGG,X:<ea_m>",
+"words": [
+"00010GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "DD,F X:<ea_m>,GGG",
+"words": [
+"00110GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "DD,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011100vvFvJJ0m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "FFF,FFF",
+"words": [
+"011110FFFbbb0001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "~F,F GGG,X:<ea_m>",
+"words": [
+"00010GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "~F,F X:<ea_m>,GGG",
+"words": [
+"00110GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB",
+"operands": "~F,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011100vvFv100m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB.B",
+"operands": "#xxx,EEE",
+"words": [
+"010101EEE1000010",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.BP",
+"operands": "X:xxxx,EEE",
+"words": [
+"010101EEE1000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.BP",
+"operands": "X:xxxxxx,EEE",
+"words": [
+"11100AAA0A11AAAA",
+"010101EEE1000110",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.L",
+"operands": "#xxxx,fff",
+"words": [
+"010101fff1000011",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.L",
+"operands": "X:xxxx,fff",
+"words": [
+"010101fff1000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.L",
+"operands": "X:xxxxxx,fff",
+"words": [
+"11100AAA0A11AAAA",
+"010101fff1000111",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "#<0\u201331>,EEE",
+"words": [
+"010101EEE00BBBBB"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "#xxxx,EEE",
+"words": [
+"010101EEE1000000",
+"iiiiiiiiiiiiiiii"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "X:(Rn),EEE",
+"words": [
+"010101EEE101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "X:(Rn+xxxx),EEE",
+"words": [
+"010101EEE101R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "X:(SP\u2013xx),EEE",
+"words": [
+"010100EEE1aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "X:xxxx,EEE",
+"words": [
+"010101EEE1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "SUB.W",
+"operands": "X:xxxxxx,EEE",
+"words": [
+"11100AAA0A11AAAA",
+"010101EEE1000100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "SUBA",
+"operands": "Rn,Rn",
+"words": [
+"10001011n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUBA",
+"operands": "#<1\u201364>,SP",
+"words": [
+"1001111101aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SUBL",
+"operands": "A,D,B X:(R1)+,AD",
+"words": [
+"0111010010010111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SWAP",
+"operands": "SHADOWS",
+"words": [
+"1110011100000110"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SWI",
+"operands": "",
+"words": [
+"1110011000000011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SWI",
+"operands": "#0",
+"words": [
+"1110011000000000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SWI",
+"operands": "#1",
+"words": [
+"1110011000000001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SWI",
+"operands": "#2",
+"words": [
+"1110011000000010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SWILP",
+"operands": "",
+"words": [
+"1110011000001011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SXT.B",
+"operands": "FFF,FFF",
+"words": [
+"011111FFFbbb0011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SXT.L",
+"operands": "FF,FFF",
+"words": [
+"011111FFF0FF0001"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SXTA.B",
+"operands": "Rn",
+"words": [
+"100001011011R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "SXTA.W",
+"operands": "Rn",
+"words": [
+"100001011010R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "Tcc",
+"operands": "DD,F",
+"words": [
+"01110CCCF0JJ1111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "Tcc",
+"operands": "DD,F R0,R1",
+"words": [
+"01110CCCF1JJ1111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "Tcc",
+"operands": "~F,F",
+"words": [
+"01110CCCF0101111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "Tcc",
+"operands": "~F,F R0,R1",
+"words": [
+"01110CCCF1101111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "C,F GGG,X:<ea_m>",
+"words": [
+"00001GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "C,F X:<ea_m>,GGG",
+"words": [
+"00101GGGF1100mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "DD,F X:<ea_m>,GGG",
+"words": [
+"00101GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "DD,F GGG,X:<ea_m>",
+"words": [
+"00001GGGFJJJ0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "FFF,fff",
+"words": [
+"011111fffbbb0000"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "~F,F GGG,X:<ea_m>",
+"words": [
+"00001GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "~F,F X:<ea_m>,GGG",
+"words": [
+"00101GGGF0000mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFR",
+"operands": "~F,F X:<ea_m>,reg1 X:<ea_v>,reg2",
+"words": [
+"011101vvFv000m0v"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TFRA",
+"operands": "Rn,Rn",
+"words": [
+"10000001n01nRnRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST",
+"operands": "F GGG,X:<ea_m>",
+"words": [
+"00011GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST",
+"operands": "F X:<ea_m>,GGG",
+"words": [
+"00111GGGF0010mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST",
+"operands": "FF",
+"words": [
+"0111000FF0111011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.B",
+"operands": "EEE",
+"words": [
+"011100EEE0100011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.B",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"110110001110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.B",
+"operands": "X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"110110001110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TST.B",
+"operands": "X:(SP)",
+"words": [
+"1101100010111111"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.BP",
+"operands": "X:<ea_MM>",
+"words": [
+"11011000101MNMNN"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.BP",
+"operands": "X:xxxx",
+"words": [
+"1101100011111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.BP",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1101100011111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TST.BP",
+"operands": "X:(RRR+xxxx)",
+"words": [
+"110110001110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.BP",
+"operands": "X:(RRR+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"110110001110N1NN",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"111111110110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"111111110110R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "X:(SP\u2013xx)",
+"words": [
+"1011111111aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "X:<ea_MM>",
+"words": [
+"11111111001MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "X:xxxx",
+"words": [
+"1111111101111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1111111101111101",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TST.L",
+"operands": "fff",
+"words": [
+"011100fff0110011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "DDDDD",
+"words": [
+"10001111000ddddd"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "FF",
+"words": [
+"0111000FF0101011"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:(Rn)+N",
+"words": [
+"111111110101R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:(Rn+xxxx)",
+"words": [
+"111111110100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:(Rn+xxxxxx)",
+"words": [
+"11100AAA0A11AAAA",
+"111111110100R0RR",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:(SP\u2013xx)",
+"words": [
+"1011111101aaaaaa"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:<ea_MM>",
+"words": [
+"11111111000MRMRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:<<pp",
+"words": [
+"1100111111pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:aa",
+"words": [
+"1100111110pppppp"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:xxxx",
+"words": [
+"1111111101111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+""
+]
+},
+{
+"mnemonic": "TST.W",
+"operands": "X:xxxxxx",
+"words": [
+"11100AAA0A11AAAA",
+"1111111101111100",
+"AAAAAAAAAAAAAAAA"
+],
+"tags": [
+"",
+"",
+""
+]
+},
+{
+"mnemonic": "TSTA.B",
+"operands": "Rn",
+"words": [
+"100001000010R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TSTA.L",
+"operands": "Rn",
+"words": [
+"100001000011R1RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TSTA.W",
+"operands": "Rn",
+"words": [
+"100001000011R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "TSTDECA.W",
+"operands": "Rn",
+"words": [
+"100001001010R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "WAIT",
+"operands": "",
+"words": [
+"1110011100011101"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ZXT.B",
+"operands": "FFF,FFF",
+"words": [
+"011111FFFbbb0010"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ZXTA.B",
+"operands": "Rn",
+"words": [
+"100001011011R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "ZXTA.W",
+"operands": "Rn",
+"words": [
+"100001011010R0RR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMAC32",
+"operands": "XA1,XA2,XD",
+"words": [
+"0100001000ee0sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPY32",
+"operands": "XA1,XA2,XD",
+"words": [
+"0100000000ee0sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPY64",
+"operands": "XA1,XA2,XD:Y",
+"words": [
+"0100000010ee0sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "IMPY64UU",
+"operands": "XA1,XA2,XD:Y",
+"words": [
+"0100000010ee1sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC32",
+"operands": "XA1,XA2,XD",
+"words": [
+"0100001100ee0sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC32",
+"operands": "-XA1,XA2,XD",
+"words": [
+"0100001100ee1sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC32",
+"operands": "XK1,XK2,F X:<ea_m>,XG",
+"words": [
+"010110ggF0kk0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MAC32",
+"operands": "XK1,XK2,F XG,X:<ea_m>",
+"words": [
+"010110ggF0kk1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY32",
+"operands": "XA1,XA2,XD",
+"words": [
+"0100000100ee0sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY32",
+"operands": "-XA1,XA2,XD",
+"words": [
+"0100000100ee1sss"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY32",
+"operands": "XK1,XK2,F X:<ea_m>,XG",
+"words": [
+"010100ggF0kk0mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY32",
+"operands": "XK1,XK2,F XG,X:<ea_m>",
+"words": [
+"010100ggF0kk1mRR"
+],
+"tags": [
+""
+]
+},
+{
+"mnemonic": "MPY64",
+"operands": "XA1,XA2,XD",
+"words": [
+"0100000110ee0sss"
+],
+"tags": [
+""
+]
+}
+]

@@ -1,0 +1,45 @@
+add_llvm_component_group(DSC)
+
+set(LLVM_TARGET_DEFINITIONS DSC.td)
+
+tablegen(LLVM DSCGenAsmWriter.inc -gen-asm-writer)
+tablegen(LLVM DSCGenCallingConv.inc -gen-callingconv)
+tablegen(LLVM DSCGenDAGISel.inc -gen-dag-isel)
+tablegen(LLVM DSCGenInstrInfo.inc -gen-instr-info)
+tablegen(LLVM DSCGenRegisterInfo.inc -gen-register-info)
+tablegen(LLVM DSCGenSDNodeInfo.inc -gen-sd-node-info)
+tablegen(LLVM DSCGenSubtargetInfo.inc -gen-subtarget)
+
+add_public_tablegen_target(DSCCommonTableGen)
+
+add_llvm_target(DSCCodeGen
+  DSCAsmPrinter.cpp
+  DSCFrameLowering.cpp
+  DSCInstrInfo.cpp
+  DSCISelDAGToDAG.cpp
+  DSCISelLowering.cpp
+  DSCMCInstLower.cpp
+  DSCRegisterInfo.cpp
+  DSCSelectionDAGInfo.cpp
+  DSCSubtarget.cpp
+  DSCTargetMachine.cpp
+
+  LINK_COMPONENTS
+  AsmPrinter
+  CodeGen
+  CodeGenTypes
+  Core
+  DSCDesc
+  DSCInfo
+  MC
+  SelectionDAG
+  Support
+  Target
+  TargetParser
+
+  ADD_TO_COMPONENT
+  DSC
+  )
+
+add_subdirectory(MCTargetDesc)
+add_subdirectory(TargetInfo)

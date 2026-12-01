@@ -1,0 +1,15 @@
+#!/bin/sh
+# Show the EVK's UART (115200 8N1). Waits for the board and reconnects after
+# resets or replugs. Quit with Ctrl-A Ctrl-X, then Ctrl-C.
+PORT=${1:-/dev/mc56f-uart}
+BAUD=${BAUD:-115200}
+while :; do
+    if [ -r "$PORT" ] && [ -w "$PORT" ]; then
+        printf '\033]0;MC56F83000-EVK UART\007'
+        picocom -q -b "$BAUD" --imap lfcrlf "$PORT"
+        echo "[uart-console] $PORT closed, waiting..."
+    else
+        echo "[uart-console] waiting for $PORT (exists and accessible)..."
+    fi
+    sleep 1
+done

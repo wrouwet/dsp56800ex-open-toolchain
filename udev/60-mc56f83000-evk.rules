@@ -1,0 +1,8 @@
+# MC56F83000-EVK on-board OSJTAG probe (USB 15a2:005e).
+# Debug interface: open to plugdev. CDC serial port: plugdev, the desktop
+# user (uaccess), and a stable name /dev/mc56f-uart.
+SUBSYSTEM=="usb", ATTR{idVendor}=="15a2", ATTR{idProduct}=="005e", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="15a2", ATTRS{idProduct}=="005e", MODE="0660", GROUP="plugdev", TAG+="uaccess", SYMLINK+="mc56f-uart"
+# The probe's JM60 USB bootloader (J6 bridged at power-up), for
+# tools/osjtag-update.
+SUBSYSTEM=="usb", ATTR{idVendor}=="15a2", ATTR{idProduct}=="0035", MODE="0660", GROUP="plugdev", TAG+="uaccess"

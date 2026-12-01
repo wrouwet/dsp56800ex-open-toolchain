@@ -1,0 +1,165 @@
+diff --git a/clang/lib/Basic/CMakeLists.txt b/clang/lib/Basic/CMakeLists.txt
+index 21851e79b..d61c60efb 100644
+--- a/clang/lib/Basic/CMakeLists.txt
++++ b/clang/lib/Basic/CMakeLists.txt
+@@ -107,6 +107,7 @@ add_clang_library(clangBasic
+   Targets/Lanai.cpp
+   Targets/LoongArch.cpp
+   Targets/M68k.cpp
++  Targets/DSC.cpp
+   Targets/MSP430.cpp
+   Targets/Mips.cpp
+   Targets/NVPTX.cpp
+diff --git a/clang/lib/Basic/Targets.cpp b/clang/lib/Basic/Targets.cpp
+index 8c01cfca8..663f7e83e 100644
+--- a/clang/lib/Basic/Targets.cpp
++++ b/clang/lib/Basic/Targets.cpp
+@@ -25,6 +25,7 @@
+ #include "Targets/Lanai.h"
+ #include "Targets/LoongArch.h"
+ #include "Targets/M68k.h"
++#include "Targets/DSC.h"
+ #include "Targets/MSP430.h"
+ #include "Targets/Mips.h"
+ #include "Targets/NVPTX.h"
+@@ -281,6 +282,9 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
+   case llvm::Triple::bpfel:
+     return std::make_unique<BPFTargetInfo>(Triple, Opts);
+ 
++  case llvm::Triple::dsc:
++    return std::make_unique<DSCTargetInfo>(Triple, Opts);
++
+   case llvm::Triple::msp430:
+     return std::make_unique<MSP430TargetInfo>(Triple, Opts);
+ 
+diff --git a/llvm/include/llvm/IR/RuntimeLibcalls.td b/llvm/include/llvm/IR/RuntimeLibcalls.td
+index d5f38b967..54107aee0 100644
+--- a/llvm/include/llvm/IR/RuntimeLibcalls.td
++++ b/llvm/include/llvm/IR/RuntimeLibcalls.td
+@@ -3406,6 +3406,14 @@ def WasmSystemLibrary
+                              __small_fprintf), isOSEmscripten>,
+            __stack_chk_fail, __stack_chk_guard)>;
+ 
++//===----------------------------------------------------------------------===//
++// NXP DSP56800E/EX (DSC) Runtime Libcalls
++//===----------------------------------------------------------------------===//
++
++def isDSC : RuntimeLibcallPredicate<"TT.getArch() == Triple::dsc">;
++def DSCSystemLibrary
++    : SystemRuntimeLibrary<isDSC, (add DefaultRuntimeLibcallImpls)>;
++
+ //===----------------------------------------------------------------------===//
+ // Legacy Default Runtime Libcalls
+ //===----------------------------------------------------------------------===//
+diff --git a/llvm/include/llvm/TargetParser/Triple.h b/llvm/include/llvm/TargetParser/Triple.h
+index c5af23252..4e3cf2f1d 100644
+--- a/llvm/include/llvm/TargetParser/Triple.h
++++ b/llvm/include/llvm/TargetParser/Triple.h
+@@ -60,6 +60,7 @@ public:
+     bpfeb,       // eBPF or extended BPF or 64-bit BPF (big endian)
+     csky,        // CSKY: csky
+     dxil,        // DXIL 32-bit DirectX bytecode
++    dsc,         // DSC: NXP DSP56800E/EX digital signal controller
+     hexagon,     // Hexagon: hexagon
+     loongarch32, // LoongArch (32-bit): loongarch32
+     loongarch64, // LoongArch (64-bit): loongarch64
+diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
+index 18f0c1390..d89bcfadc 100644
+--- a/llvm/lib/TargetParser/TargetDataLayout.cpp
++++ b/llvm/lib/TargetParser/TargetDataLayout.cpp
+@@ -590,6 +590,10 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
+   case Triple::mips64:
+   case Triple::mips64el:
+     return computeMipsDataLayout(*this, ABIName);
++  case Triple::dsc:
++    // NXP DSP56800E/EX: byte pointers in 32-bit containers, 32-bit values on
++    // even words (MOVE.L traps on odd addresses).
++    return "e-m:e-p:32:32-i16:16-i32:32-i64:32-f32:32-f64:32-a:16-n16:32-S32";
+   case Triple::msp430:
+     return "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16";
+   case Triple::ppc:
+diff --git a/llvm/lib/TargetParser/Triple.cpp b/llvm/lib/TargetParser/Triple.cpp
+index 2e4fe7ce7..db03a2d56 100644
+--- a/llvm/lib/TargetParser/Triple.cpp
++++ b/llvm/lib/TargetParser/Triple.cpp
+@@ -92,6 +92,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
+     return "mips";
+   case mipsel:
+     return "mipsel";
++  case dsc:
++    return "dsc";
+   case msp430:
+     return "msp430";
+   case nvptx64:
+@@ -517,6 +519,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
+       .Case("mips64", mips64)
+       .Case("mips64el", mips64el)
+       .Case("msp430", msp430)
++      .Case("dsc", dsc)
+       .Case("ppc64", ppc64)
+       .Case("ppc32", ppc)
+       .Case("ppc", ppc)
+@@ -667,6 +670,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
+           .Case("avr", Triple::avr)
+           .Case("m68k", Triple::m68k)
+           .Case("msp430", Triple::msp430)
++          .Case("dsc", Triple::dsc)
+           .Cases({"mips", "mipseb", "mipsallegrex", "mipsisa32r6", "mipsr6"},
+                  Triple::mips)
+           .Cases({"mipsel", "mipsallegrexel", "mipsisa32r6el", "mipsr6el"},
+@@ -1027,6 +1031,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
+   case Triple::mips64el:
+   case Triple::mips:
+   case Triple::msp430:
++  case Triple::dsc:
+   case Triple::nvptx64:
+   case Triple::nvptx:
+   case Triple::ppc64le:
+@@ -1793,6 +1798,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
+   case llvm::Triple::hsail:
+   case llvm::Triple::kalimba:
+   case llvm::Triple::lanai:
++  case llvm::Triple::dsc:
+   case llvm::Triple::loongarch32:
+   case llvm::Triple::m68k:
+   case llvm::Triple::mips:
+@@ -1904,6 +1910,7 @@ Triple Triple::get32BitArchVariant() const {
+   case Triple::hsail:
+   case Triple::kalimba:
+   case Triple::lanai:
++  case Triple::dsc:
+   case Triple::loongarch32:
+   case Triple::m68k:
+   case Triple::mips:
+@@ -2004,6 +2011,7 @@ Triple Triple::get64BitArchVariant() const {
+   case Triple::hexagon:
+   case Triple::kalimba:
+   case Triple::lanai:
++  case Triple::dsc:
+   case Triple::m68k:
+   case Triple::msp430:
+   case Triple::r600:
+@@ -2132,6 +2140,7 @@ Triple Triple::getBigEndianArchVariant() const {
+   case Triple::loongarch32:
+   case Triple::loongarch64:
+   case Triple::msp430:
++  case Triple::dsc:
+   case Triple::nvptx64:
+   case Triple::nvptx:
+   case Triple::r600:
+@@ -2272,6 +2281,7 @@ bool Triple::isLittleEndian() const {
+   case Triple::mips64el:
+   case Triple::mipsel:
+   case Triple::msp430:
++  case Triple::dsc:
+   case Triple::nvptx64:
+   case Triple::nvptx:
+   case Triple::ppcle:
+@@ -2545,6 +2555,7 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
+   case Triple::lanai:
+   case Triple::m68k:
+   case Triple::msp430:
++  case Triple::dsc:
+   case Triple::systemz:
+   case Triple::xcore:
+   case Triple::xtensa:

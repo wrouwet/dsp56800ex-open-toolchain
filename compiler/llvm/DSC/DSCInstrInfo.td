@@ -1,0 +1,460 @@
+//===-- DSCInstrInfo.td - DSP56800E/EX instructions --------*- tablegen -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// The backend emits assembly for tools/dsc-as, which picks encodings, sizes
+// branches and inserts pipeline NOPs. So instructions here only carry
+// assembly strings, not encodings.
+//
+//===----------------------------------------------------------------------===//
+
+//===----------------------------------------------------------------------===//
+// Instruction format
+//===----------------------------------------------------------------------===//
+
+class DSCInst<dag outs, dag ins, string asmstr, list<dag> pattern>
+    : Instruction {
+  let Namespace = "DSC";
+  dag OutOperandList = outs;
+  dag InOperandList = ins;
+  let AsmString = asmstr;
+  let Pattern = pattern;
+  let Size = 2;
+
+  // Frame accesses through X:(SP-k) address a long word by its upper word.
+  bit LongFrame = 0;
+  let TSFlags{0} = LongFrame;
+}
+
+class Pseudo<dag outs, dag ins, string asmstr, list<dag> pattern>
+    : DSCInst<outs, ins, asmstr, pattern> {
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+  let Size = 0;
+}
+
+//===----------------------------------------------------------------------===//
+// Target nodes
+//===----------------------------------------------------------------------===//
+
+def SDT_DSCCall         : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
+def SDT_DSCCallSeqStart : SDCallSeqStart<[SDTCisVT<0, i32>,
+                                          SDTCisVT<1, i32>]>;
+def SDT_DSCCallSeqEnd   : SDCallSeqEnd<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
+def SDT_DSCWrapper      : SDTypeProfile<1, 1, [SDTCisSameAs<0, 1>,
+                                               SDTCisPtrTy<0>]>;
+def SDT_DSCCmp          : SDTypeProfile<0, 2, [SDTCisSameAs<0, 1>]>;
+def SDT_DSCBrCC         : SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>,
+                                               SDTCisVT<1, i16>]>;
+def SDT_DSCSelectCC     : SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>,
+                                               SDTCisSameAs<1, 2>,
+                                               SDTCisVT<3, i16>]>;
+
+// Return from a function.
+def DSCret : SDNode<"DSCISD::RET_GLUE", SDTNone,
+                    [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+// Subroutine call (JSR).
+def DSCcall : SDNode<"DSCISD::CALL", SDT_DSCCall,
+                     [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue, SDNPVariadic]>;
+def DSCcallseq_start : SDNode<"ISD::CALLSEQ_START", SDT_DSCCallSeqStart,
+                              [SDNPHasChain, SDNPOutGlue]>;
+def DSCcallseq_end : SDNode<"ISD::CALLSEQ_END", SDT_DSCCallSeqEnd,
+                            [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
+// Address of a global; the target flag says word or byte address.
+def DSCWrapper : SDNode<"DSCISD::Wrapper", SDT_DSCWrapper>;
+// Compare, setting the condition codes.
+def DSCcmp : SDNode<"DSCISD::CMP", SDT_DSCCmp, [SDNPOutGlue]>;
+// Conditional branch on the condition codes.
+def DSCbrcc : SDNode<"DSCISD::BR_CC", SDT_DSCBrCC, [SDNPHasChain, SDNPInGlue]>;
+// Store an outgoing stack argument at X:(SP-k), right before a call.
+def DSCspstore : SDNode<"DSCISD::SPSTORE",
+                        SDTypeProfile<0, 2, [SDTCisInt<0>, SDTCisVT<1, i32>]>,
+                        [SDNPHasChain, SDNPMayStore]>;
+// Select on the condition codes.
+def DSCselectcc : SDNode<"DSCISD::SELECT_CC", SDT_DSCSelectCC, [SDNPInGlue]>;
+
+//===----------------------------------------------------------------------===//
+// Operands
+//===----------------------------------------------------------------------===//
+
+def brtarget   : Operand<OtherVT>;
+def calltarget : Operand<i32>;
+
+def cc : Operand<i16> {
+  let PrintMethod = "printCCOperand";
+}
+
+def imm16 : Operand<i16> {
+  let PrintMethod = "printImmOperand";
+}
+def imm32 : Operand<i32> {
+  let PrintMethod = "printImmOperand";
+}
+def mask16 : Operand<i16> {
+  let PrintMethod = "printMaskOperand";
+}
+
+// X:(SP-k): frame index plus byte offset before frame lowering, SP plus
+// word distance k after.
+def memsp : Operand<iPTR> {
+  let PrintMethod = "printMemSP";
+  let MIOperandInfo = (ops AGUSP, i32imm);
+}
+// X:(SP-k) with a fixed k (outgoing call arguments).
+def spoff : Operand<i32> {
+  let PrintMethod = "printSPOff";
+}
+// X:(Rn+d): d in the unit of the access (words, or bytes for .BP).
+def memri : Operand<iPTR> {
+  let PrintMethod = "printMemRI";
+  let MIOperandInfo = (ops AGU, i32imm);
+}
+// X:address, a word or byte address expression.
+def memabs : Operand<iPTR> {
+  let PrintMethod = "printMemAbs";
+}
+
+// Accumulators printed whole ("A" for A1 or A10). ${op:lo} and ${op:hi}
+// print the FF0 and FF1 words.
+def DRf  : RegisterOperand<DR16, "printFullReg">;
+def ACCf : RegisterOperand<ACC, "printFullReg">;
+def ACCABf : RegisterOperand<ACCAB, "printFullReg">;
+
+def AddrFI : ComplexPattern<iPTR, 2, "SelectAddrFI", [], []>;
+def AddrW  : ComplexPattern<iPTR, 2, "SelectAddrW", [], []>;
+def AddrB  : ComplexPattern<iPTR, 2, "SelectAddrB", [], []>;
+def AbsW   : ComplexPattern<iPTR, 1, "SelectAbsW", [], []>;
+def AbsB   : ComplexPattern<iPTR, 1, "SelectAbsB", [], []>;
+
+def uimm4 : ImmLeaf<i16, [{ return Imm >= 0 && Imm <= 15; }]>;
+def uimm5 : ImmLeaf<i16, [{ return Imm >= 0 && Imm <= 31; }]>;
+
+def INV16 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(~N->getZExtValue() & 0xffff, SDLoc(N),
+                                   MVT::i16);
+}]>;
+
+//===----------------------------------------------------------------------===//
+// Pseudo instructions
+//===----------------------------------------------------------------------===//
+
+let Defs = [SP], Uses = [SP] in {
+def ADJCALLSTACKDOWN : Pseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
+                              "# ADJCALLSTACKDOWN $amt1 $amt2",
+                              [(DSCcallseq_start timm:$amt1, timm:$amt2)]>;
+def ADJCALLSTACKUP   : Pseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
+                              "# ADJCALLSTACKUP $amt1 $amt2",
+                              [(DSCcallseq_end timm:$amt1, timm:$amt2)]>;
+}
+
+// Byte address of a frame object; expanded by eliminateFrameIndex.
+let Uses = [SP] in
+def FRMADDR : Pseudo<(outs AGU:$dst), (ins memsp:$addr), "# FRMADDR", []>;
+
+let usesCustomInserter = 1, Uses = [SR] in {
+def Select16 : Pseudo<(outs DR16:$dst),
+                      (ins DR16:$t, DR16:$f, i16imm:$cc), "# Select16",
+                      [(set DR16:$dst, (DSCselectcc DR16:$t, DR16:$f,
+                                                    imm:$cc))]>;
+def Select32 : Pseudo<(outs ACC:$dst),
+                      (ins ACC:$t, ACC:$f, i16imm:$cc), "# Select32",
+                      [(set ACC:$dst, (DSCselectcc ACC:$t, ACC:$f, imm:$cc))]>;
+}
+
+//===----------------------------------------------------------------------===//
+// 16-bit data ALU
+//===----------------------------------------------------------------------===//
+
+let Defs = [SR] in {
+let Constraints = "$src = $dst" in {
+let isCommutable = 1 in {
+def ADD16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$rhs),
+                      "add\t$rhs,$dst",
+                      [(set DRf:$dst, (add DRf:$src, DRf:$rhs))]>;
+def AND16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$rhs),
+                      "and.w\t$rhs,$dst",
+                      [(set DRf:$dst, (and DRf:$src, DRf:$rhs))]>;
+def OR16rr  : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$rhs),
+                      "or.w\t$rhs,$dst",
+                      [(set DRf:$dst, (or DRf:$src, DRf:$rhs))]>;
+def XOR16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$rhs),
+                      "eor.w\t$rhs,$dst",
+                      [(set DRf:$dst, (xor DRf:$src, DRf:$rhs))]>;
+}
+def SUB16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$rhs),
+                      "sub\t$rhs,$dst",
+                      [(set DRf:$dst, (sub DRf:$src, DRf:$rhs))]>;
+def ADD16ri : DSCInst<(outs DRf:$dst), (ins DRf:$src, imm16:$imm),
+                      "add.w\t$imm,$dst",
+                      [(set DRf:$dst, (add DRf:$src, imm:$imm))]>;
+def SUB16ri : DSCInst<(outs DRf:$dst), (ins DRf:$src, imm16:$imm),
+                      "sub.w\t$imm,$dst",
+                      [(set DRf:$dst, (sub DRf:$src, imm:$imm))]>;
+
+// Bit-field instructions on the FF1 word, so accumulators don't saturate.
+def BFCLR16 : DSCInst<(outs DR16:$dst), (ins DR16:$src, mask16:$m),
+                      "bfclr\t$m,$dst", []>;
+def BFSET16 : DSCInst<(outs DR16:$dst), (ins DR16:$src, mask16:$m),
+                      "bfset\t$m,$dst",
+                      [(set DR16:$dst, (or DR16:$src, imm:$m))]>;
+def BFCHG16 : DSCInst<(outs DR16:$dst), (ins DR16:$src, mask16:$m),
+                      "bfchg\t$m,$dst",
+                      [(set DR16:$dst, (xor DR16:$src, imm:$m))]>;
+
+def SHL16ri : DSCInst<(outs DRf:$dst), (ins DRf:$src, imm16:$n),
+                      "asll.w\t$n,$dst",
+                      [(set DRf:$dst, (shl DRf:$src, uimm4:$n))]>;
+def SRA16ri : DSCInst<(outs DRf:$dst), (ins DRf:$src, imm16:$n),
+                      "asrr.w\t$n,$dst",
+                      [(set DRf:$dst, (sra DRf:$src, uimm4:$n))]>;
+def SRL16ri : DSCInst<(outs DRf:$dst), (ins DRf:$src, imm16:$n),
+                      "lsrr.w\t$n,$dst",
+                      [(set DRf:$dst, (srl DRf:$src, uimm4:$n))]>;
+def SHL16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$n),
+                      "asll.w\t$n,$dst",
+                      [(set DRf:$dst, (shl DRf:$src, DRf:$n))]>;
+def SRA16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$n),
+                      "asrr.w\t$n,$dst",
+                      [(set DRf:$dst, (sra DRf:$src, DRf:$n))]>;
+def SRL16rr : DSCInst<(outs DRf:$dst), (ins DRf:$src, DRf:$n),
+                      "lsrr.w\t$n,$dst",
+                      [(set DRf:$dst, (srl DRf:$src, DRf:$n))]>;
+
+def NEG16 : DSCInst<(outs DRf:$dst), (ins DRf:$src), "neg\t$dst",
+                    [(set DRf:$dst, (ineg DRf:$src))]>;
+def NOT16 : DSCInst<(outs DRf:$dst), (ins DRf:$src), "not.w\t$dst",
+                    [(set DRf:$dst, (not DRf:$src))]>;
+} // Constraints
+
+def SXTB16 : DSCInst<(outs DRf:$dst), (ins DRf:$src), "sxt.b\t$src,$dst",
+                     [(set DRf:$dst, (sext_inreg DRf:$src, i8))]>;
+let AddedComplexity = 10 in
+def ZXTB16 : DSCInst<(outs DRf:$dst), (ins DRf:$src), "zxt.b\t$src,$dst",
+                     [(set DRf:$dst, (and DRf:$src, 255))]>;
+
+def CMP16rr : DSCInst<(outs), (ins DRf:$lhs, DRf:$rhs), "cmp.w\t$rhs,$lhs",
+                      [(DSCcmp DRf:$lhs, DRf:$rhs)]>;
+def CMP16ri : DSCInst<(outs), (ins DRf:$lhs, imm16:$rhs), "cmp.w\t$rhs,$lhs",
+                      [(DSCcmp DRf:$lhs, imm:$rhs)]>;
+let AddedComplexity = 10 in
+def TST16 : DSCInst<(outs), (ins DRf:$lhs), "tst.w\t$lhs",
+                    [(DSCcmp DRf:$lhs, 0)]>;
+} // Defs = [SR]
+
+def : Pat<(and DR16:$src, imm:$m), (BFCLR16 DR16:$src, (INV16 imm:$m))>;
+
+let hasSideEffects = 0 in
+def MOV16rr : DSCInst<(outs DRf:$dst), (ins DR16:$src), "move.w\t$src,$dst",
+                      []>;
+let isReMaterializable = 1, isAsCheapAsAMove = 1 in
+def MOV16ri : DSCInst<(outs DRf:$dst), (ins imm16:$imm), "move.w\t$imm,$dst",
+                      [(set DRf:$dst, imm:$imm)]>;
+
+//===----------------------------------------------------------------------===//
+// 16-bit and byte loads and stores
+//===----------------------------------------------------------------------===//
+
+let mayLoad = 1 in {
+def LD16fi  : DSCInst<(outs DRf:$dst), (ins memsp:$a), "move.w\t$a,$dst",
+                      [(set DRf:$dst, (load AddrFI:$a))]>;
+def LD16ri  : DSCInst<(outs DRf:$dst), (ins memri:$a), "move.w\t$a,$dst",
+                      [(set DRf:$dst, (load AddrW:$a))]>;
+def LD16abs : DSCInst<(outs DRf:$dst), (ins memabs:$a), "move.w\t$a,$dst",
+                      [(set DRf:$dst, (load AbsW:$a))]>;
+def LDS8ri  : DSCInst<(outs DRf:$dst), (ins memri:$a), "move.bp\t$a,$dst",
+                      [(set DRf:$dst, (sextloadi8 AddrB:$a))]>;
+def LDZ8ri  : DSCInst<(outs DRf:$dst), (ins memri:$a), "moveu.bp\t$a,$dst",
+                      [(set DRf:$dst, (zextloadi8 AddrB:$a))]>;
+def LDS8abs : DSCInst<(outs DRf:$dst), (ins memabs:$a), "move.bp\t$a,$dst",
+                      [(set DRf:$dst, (sextloadi8 AbsB:$a))]>;
+def LDZ8abs : DSCInst<(outs DRf:$dst), (ins memabs:$a), "moveu.bp\t$a,$dst",
+                      [(set DRf:$dst, (zextloadi8 AbsB:$a))]>;
+}
+def : Pat<(i16 (extloadi8 AddrB:$a)), (LDZ8ri AddrB:$a)>;
+def : Pat<(i16 (extloadi8 AbsB:$a)), (LDZ8abs AbsB:$a)>;
+
+let mayStore = 1 in {
+def ST16fi  : DSCInst<(outs), (ins DR16:$src, memsp:$a), "move.w\t$src,$a",
+                      [(store DR16:$src, AddrFI:$a)]>;
+def ST16ri  : DSCInst<(outs), (ins DR16:$src, memri:$a), "move.w\t$src,$a",
+                      [(store DR16:$src, AddrW:$a)]>;
+def ST16abs : DSCInst<(outs), (ins DR16:$src, memabs:$a), "move.w\t$src,$a",
+                      [(store DR16:$src, AbsW:$a)]>;
+def ST8ri   : DSCInst<(outs), (ins DR16:$src, memri:$a), "move.bp\t$src,$a",
+                      [(truncstorei8 DR16:$src, AddrB:$a)]>;
+def ST8abs  : DSCInst<(outs), (ins DR16:$src, memabs:$a), "move.bp\t$src,$a",
+                      [(truncstorei8 DR16:$src, AbsB:$a)]>;
+}
+
+//===----------------------------------------------------------------------===//
+// 32-bit data ALU (A10..D10)
+//===----------------------------------------------------------------------===//
+
+let Defs = [SR] in {
+let Constraints = "$src = $dst" in {
+let isCommutable = 1 in {
+def ADD32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, ACCf:$rhs),
+                      "add\t$rhs,$dst",
+                      [(set ACCf:$dst, (add ACCf:$src, ACCf:$rhs))]>;
+def AND32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, ACCf:$rhs),
+                      "and.l\t$rhs,$dst",
+                      [(set ACCf:$dst, (and ACCf:$src, ACCf:$rhs))]>;
+def OR32rr  : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, ACCf:$rhs),
+                      "or.l\t$rhs,$dst",
+                      [(set ACCf:$dst, (or ACCf:$src, ACCf:$rhs))]>;
+def XOR32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, ACCf:$rhs),
+                      "eor.l\t$rhs,$dst",
+                      [(set ACCf:$dst, (xor ACCf:$src, ACCf:$rhs))]>;
+}
+def SUB32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, ACCf:$rhs),
+                      "sub\t$rhs,$dst",
+                      [(set ACCf:$dst, (sub ACCf:$src, ACCf:$rhs))]>;
+def SHL32ri : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, imm16:$n),
+                      "asll.l\t$n,$dst",
+                      [(set ACCf:$dst, (shl ACCf:$src, uimm5:$n))]>;
+def SRA32ri : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, imm16:$n),
+                      "asrr.l\t$n,$dst",
+                      [(set ACCf:$dst, (sra ACCf:$src, uimm5:$n))]>;
+def SRL32ri : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, imm16:$n),
+                      "lsrr.l\t$n,$dst",
+                      [(set ACCf:$dst, (srl ACCf:$src, uimm5:$n))]>;
+def SHL32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, DRf:$n),
+                      "asll.l\t$n,$dst",
+                      [(set ACCf:$dst, (shl ACCf:$src, DRf:$n))]>;
+def SRA32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, DRf:$n),
+                      "asrr.l\t$n,$dst",
+                      [(set ACCf:$dst, (sra ACCf:$src, DRf:$n))]>;
+def SRL32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, DRf:$n),
+                      "lsrr.l\t$n,$dst",
+                      [(set ACCf:$dst, (srl ACCf:$src, DRf:$n))]>;
+def NEG32 : DSCInst<(outs ACCf:$dst), (ins ACCf:$src), "neg\t$dst",
+                    [(set ACCf:$dst, (ineg ACCf:$src))]>;
+} // Constraints
+
+def CMP32rr : DSCInst<(outs), (ins ACCf:$lhs, ACCf:$rhs), "cmp.l\t$rhs,$lhs",
+                      [(DSCcmp ACCf:$lhs, ACCf:$rhs)]>;
+let AddedComplexity = 10 in
+def TST32 : DSCInst<(outs), (ins ACCf:$lhs), "tst.l\t$lhs",
+                    [(DSCcmp ACCf:$lhs, 0)]>;
+} // Defs = [SR]
+
+let hasSideEffects = 0 in
+def MOV32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src), "tfr\t$src,$dst", []>;
+let isReMaterializable = 1, isAsCheapAsAMove = 1 in
+def MOV32ri : DSCInst<(outs ACCf:$dst), (ins imm32:$imm), "move.l\t$imm,$dst",
+                      [(set ACCf:$dst, imm:$imm)]>;
+
+// Low word of a long.
+def TRUNC32 : DSCInst<(outs DRf:$dst), (ins ACCABf:$src),
+                      "move.w\t${src:lo},$dst",
+                      [(set DRf:$dst, (trunc ACCABf:$src))]>;
+let Defs = [SR] in
+def SEXT16 : DSCInst<(outs ACCf:$dst), (ins DR16:$src),
+                     "move.w\t$src,$dst\n\tasr16\t$dst,$dst",
+                     [(set ACCf:$dst, (sext DR16:$src))]> {
+  let Size = 4;
+}
+def ZEXT16 : DSCInst<(outs ACCABf:$dst), (ins DR16:$src),
+                     "move.w\t$src,${dst:lo}\n\tclr.w\t${dst:hi}",
+                     [(set ACCABf:$dst, (zext DR16:$src))]> {
+  let Size = 4;
+}
+def : Pat<(i32 (anyext DR16:$src)), (ZEXT16 DR16:$src)>;
+def : Pat<(sext_inreg ACC:$src, i16), (SEXT16 (TRUNC32 ACC:$src))>;
+def : Pat<(sext_inreg ACC:$src, i8), (SEXT16 (SXTB16 (TRUNC32 ACC:$src)))>;
+def : Pat<(DSCcmp ACCf:$lhs, imm:$rhs), (CMP32rr ACCf:$lhs, (MOV32ri imm:$rhs))>;
+
+let mayLoad = 1 in {
+let LongFrame = 1 in
+def LD32fi  : DSCInst<(outs ACCf:$dst), (ins memsp:$a), "move.l\t$a,$dst",
+                      [(set ACCf:$dst, (load AddrFI:$a))]>;
+def LD32ri  : DSCInst<(outs ACCf:$dst), (ins memri:$a), "move.l\t$a,$dst",
+                      [(set ACCf:$dst, (load AddrW:$a))]>;
+def LD32abs : DSCInst<(outs ACCf:$dst), (ins memabs:$a), "move.l\t$a,$dst",
+                      [(set ACCf:$dst, (load AbsW:$a))]>;
+}
+let mayStore = 1 in {
+let LongFrame = 1 in
+def ST32fi  : DSCInst<(outs), (ins ACC:$src, memsp:$a), "move.l\t$src,$a",
+                      [(store ACC:$src, AddrFI:$a)]>;
+def ST32ri  : DSCInst<(outs), (ins ACC:$src, memri:$a), "move.l\t$src,$a",
+                      [(store ACC:$src, AddrW:$a)]>;
+def ST32abs : DSCInst<(outs), (ins ACC:$src, memabs:$a), "move.l\t$src,$a",
+                      [(store ACC:$src, AbsW:$a)]>;
+}
+
+//===----------------------------------------------------------------------===//
+// Address generation unit
+//===----------------------------------------------------------------------===//
+
+let isReMaterializable = 1, isAsCheapAsAMove = 1 in
+def MOVAri : DSCInst<(outs AGU:$dst), (ins imm32:$imm), "move.l\t$imm,$dst",
+                     []>;
+def : Pat<(DSCWrapper tglobaladdr:$g), (MOVAri tglobaladdr:$g)>;
+def : Pat<(DSCWrapper texternalsym:$s), (MOVAri texternalsym:$s)>;
+
+let hasSideEffects = 0 in {
+def TFRA  : DSCInst<(outs AGU:$dst), (ins AGUSP:$src), "tfra\t$src,$dst", []>;
+// Moves between the data ALU and the AGU.
+def MOVLA : DSCInst<(outs AGU:$dst), (ins ACC:$src), "move.l\t$src,$dst", []>;
+def MOVAL : DSCInst<(outs ACCf:$dst), (ins AGU:$src), "move.l\t$src,$dst", []>;
+// Byte address <-> word address.
+let Constraints = "$src = $dst" in
+def LSRA  : DSCInst<(outs AGU:$dst), (ins AGU:$src), "lsra\t$dst", []>;
+def ASLA  : DSCInst<(outs AGU:$dst), (ins AGUSP:$src), "asla\t$src,$dst", []>;
+def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
+                     "adda\t$imm,$src,$dst", []>;
+}
+
+// Spills and reloads of pointers.
+let LongFrame = 1 in {
+let mayStore = 1 in
+def STAfi : DSCInst<(outs), (ins AGU:$src, memsp:$a), "move.l\t$src,$a", []>;
+let mayLoad = 1 in
+def LDAfi : DSCInst<(outs AGU:$dst), (ins memsp:$a), "move.l\t$a,$dst", []>;
+}
+
+// Outgoing stack arguments.
+let mayStore = 1 in {
+def ST16sp : DSCInst<(outs), (ins DR16:$src, spoff:$k), "move.w\t$src,$k",
+                     [(DSCspstore DR16:$src, timm:$k)]>;
+def ST32sp : DSCInst<(outs), (ins ACC:$src, spoff:$k), "move.l\t$src,$k",
+                     [(DSCspstore ACC:$src, timm:$k)]>;
+}
+
+// Stack pointer adjustment in prologues and epilogues.
+let Defs = [SP], Uses = [SP], hasSideEffects = 0 in {
+def ADDSPi : DSCInst<(outs), (ins imm32:$imm), "adda\t$imm,SP", []>;
+def SUBSPi : DSCInst<(outs), (ins imm32:$imm), "suba\t$imm,SP", []>;
+}
+
+//===----------------------------------------------------------------------===//
+// Control flow
+//===----------------------------------------------------------------------===//
+
+let isBranch = 1, isTerminator = 1 in {
+let isBarrier = 1 in
+def BRA : DSCInst<(outs), (ins brtarget:$dst), "bra\t$dst", [(br bb:$dst)]>;
+let Uses = [SR] in
+def Bcc : DSCInst<(outs), (ins brtarget:$dst, cc:$cc), "b$cc\t$dst",
+                  [(DSCbrcc bb:$dst, imm:$cc)]>;
+}
+
+let isCall = 1, Defs = [SR], Uses = [SP] in {
+def JSR  : DSCInst<(outs), (ins calltarget:$dst, variable_ops),
+                   "jsr\t$dst", []>;
+def JSRr : DSCInst<(outs), (ins AGU:$dst, variable_ops),
+                   "jsr\t($dst)", [(DSCcall AGU:$dst)]>;
+}
+def : Pat<(DSCcall (i32 tglobaladdr:$dst)), (JSR tglobaladdr:$dst)>;
+def : Pat<(DSCcall (i32 texternalsym:$dst)), (JSR texternalsym:$dst)>;
+
+let isReturn = 1, isTerminator = 1, isBarrier = 1 in
+def RTS : DSCInst<(outs), (ins), "rts", [(DSCret)]>;
+
+let hasSideEffects = 0 in
+def NOP : DSCInst<(outs), (ins), "nop", []>;

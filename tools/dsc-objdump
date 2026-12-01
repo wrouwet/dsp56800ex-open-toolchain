@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Disassemble DSP56800EX code.
+
+Usage:
+  dsc-objdump [--base ADDR] [--start ADDR] [--end ADDR] [--stats] IMAGE
+
+IMAGE is raw 16-bit little-endian words (as dumped by dsc-probe), loaded at
+word address --base (default 0).
+"""
+import argparse
+import collections
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "isa"))
+import dsc56800ex  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("image")
+    ap.add_argument("--base", type=lambda s: int(s, 0), default=0)
+    ap.add_argument("--start", type=lambda s: int(s, 0))
+    ap.add_argument("--end", type=lambda s: int(s, 0))
+    ap.add_argument("--stats", action="store_true", help="only print coverage")
+    a = ap.parse_args()
+
+    data = open(a.image, "rb").read()
+    words = list(struct.unpack(f"<{len(data) // 2}H", data))
+    start = a.start if a.start is not None else a.base
+    end = a.end if a.end is not None else a.base + len(words)
+    dec = dsc56800ex.Decoder()
+
+    pc, unknown, mnems = start, 0, collections.Counter()
+    while pc < end:
+        i = pc - a.base
+        insn = dec.decode(pc, words[i:i + 4])
+        if insn is None:
+            unknown += 1
+            if not a.stats:
+                print(f"{pc:06x}:  {words[i]:04x}                 .word ${words[i]:04x}")
+            pc += 1
+            continue
+        mnems[insn.entry.mnemonic] += 1
+        if not a.stats:
+            hexw = " ".join(f"{w:04x}" for w in insn.words)
+            print(f"{pc:06x}:  {hexw:<19}  {insn.text}")
+        pc += len(insn)
+    if a.stats:
+        total = sum(mnems.values())
+        print(f"{total} instructions, {unknown} undecoded words")
+        print(" ".join(f"{m}:{n}" for m, n in mnems.most_common(40)))
+        for (m, t, w), (n, err) in sorted(dec.errors.items(), key=lambda x: -x[1][0]):
+            print(f"  render error x{n}: {m} {t}  [{w}]  {err}")
+
+
+if __name__ == "__main__":
+    main()

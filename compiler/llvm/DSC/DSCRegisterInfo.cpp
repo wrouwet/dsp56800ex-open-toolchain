@@ -1,0 +1,104 @@
+//===-- DSCRegisterInfo.cpp - DSC Register Information --------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Stack frames grow upward. JSR pushes the return PC and SR, leaving SP on
+// the last pushed word, and the prologue adds the frame size N (in words,
+// kept even so SP stays odd). A frame object at byte offset b from the frame
+// base therefore sits at word X:(SP - (N - 1 - b/2)). Long words are
+// addressed by their upper word through SP, one word further up.
+//
+//===----------------------------------------------------------------------===//
+
+#include "DSCRegisterInfo.h"
+#include "DSC.h"
+#include "DSCInstrInfo.h"
+#include "DSCSubtarget.h"
+#include "llvm/ADT/BitVector.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/Support/ErrorHandling.h"
+
+using namespace llvm;
+
+#define GET_REGINFO_TARGET_DESC
+#include "DSCGenRegisterInfo.inc"
+
+DSCRegisterInfo::DSCRegisterInfo() : DSCGenRegisterInfo(DSC::PC) {}
+
+const MCPhysReg *
+DSCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  return CSR_DSC_SaveList;
+}
+
+const uint32_t *DSCRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
+                                                      CallingConv::ID CC) const {
+  return CSR_DSC_RegMask;
+}
+
+BitVector DSCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
+  BitVector Reserved(getNumRegs());
+  Reserved.set(DSC::SP);
+  Reserved.set(DSC::SR);
+  Reserved.set(DSC::PC);
+  return Reserved;
+}
+
+const TargetRegisterClass *
+DSCRegisterInfo::getPointerRegClass(unsigned Kind) const {
+  return &DSC::AGURegClass;
+}
+
+bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
+                                          int SPAdj, unsigned FIOperandNum,
+                                          RegScavenger *RS) const {
+  assert(SPAdj == 0 && "Unexpected SP adjustment");
+  MachineInstr &MI = *II;
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineFunction &MF = *MBB.getParent();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+
+  int FI = MI.getOperand(FIOperandNum).getIndex();
+  int64_t Byte = MFI.getObjectOffset(FI) + MI.getOperand(FIOperandNum + 1).getImm();
+  int64_t Words = MFI.getStackSize() / 2;
+  int64_t K = Words - 1 - Byte / 2;
+
+  if (MI.getOpcode() == DSC::FRMADDR) {
+    Register Dst = MI.getOperand(0).getReg();
+    if (K == 0)
+      BuildMI(MBB, II, DL, TII.get(DSC::TFRA), Dst).addReg(DSC::SP);
+    else
+      BuildMI(MBB, II, DL, TII.get(DSC::ADDAri), Dst)
+          .addReg(DSC::SP)
+          .addImm(-K);
+    BuildMI(MBB, II, DL, TII.get(DSC::ASLA), Dst).addReg(Dst);
+    if (Byte & 1)
+      BuildMI(MBB, II, DL, TII.get(DSC::ADDAri), Dst).addReg(Dst).addImm(1);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  if (MI.getDesc().TSFlags & 1) { // LongFrame
+    assert((Byte & 3) == 0 && "misaligned long on the stack");
+    K -= 1;
+  } else {
+    assert((Byte & 1) == 0 && "byte access through a word frame slot");
+  }
+  if (K < 0)
+    report_fatal_error("DSC: frame object above SP");
+
+  MI.getOperand(FIOperandNum).ChangeToRegister(DSC::SP, false);
+  MI.getOperand(FIOperandNum + 1).ChangeToImmediate(K);
+  return false;
+}
+
+Register DSCRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
+  return DSC::SP;
+}

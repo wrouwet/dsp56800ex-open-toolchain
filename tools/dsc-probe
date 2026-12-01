@@ -1,0 +1,497 @@
+#!/usr/bin/env python3
+"""Talk to the MC56F83000-EVK's on-board OSJTAG probe (USB 15a2:005e) from Linux.
+
+The probe firmware speaks the OSBDM-JM60 command protocol (see
+docs/probe-protocol.md): one command packet on bulk EP 0x01, one reply on
+bulk EP 0x82. Multi-byte header fields are little-endian.
+
+Usage:
+  dsc-probe info                     probe firmware version, chip ID
+  dsc-probe halt | go | step
+  dsc-probe reset [halt]             software reset; run (default) or stop in debug mode
+  dsc-probe hwreset                  pulse the RESET pin (when the chip stops answering)
+  dsc-probe regs                     halt and dump core registers (stays halted)
+  dsc-probe read p|x ADDR [N]        read N 16-bit words (default 16)
+  dsc-probe write p|x ADDR WORD...   write 16-bit words (RAM or registers)
+  dsc-probe dump ADDR N FILE         save N words of P memory to FILE
+  dsc-probe erase SECTOR...          erase P-flash sectors (1024 words each)
+  dsc-probe run FILE DONE VALUE RES N [TIMEOUT]
+                                     flash FILE at P:0, run it until X:DONE
+                                     holds VALUE (default timeout 30 s), then
+                                     print the N words at X:RES
+  dsc-probe flash ADDR FILE [--halt] [--slow]
+                                     program FILE into P flash at word ADDR,
+                                     verify, reset and run (or stay halted).
+                                     Uses the RAM flash agent (fast) unless
+                                     --slow is given.
+
+Images are raw 16-bit little-endian words, the way the chip stores them.
+Commands that touch memory halt the core, and resume it if it was running.
+"""
+import os
+import struct
+import sys
+import time
+
+import usb.core
+import usb.util
+
+VID, PID = 0x15A2, 0x005E
+EP_OUT, EP_IN = 0x01, 0x82
+
+CMD_GET_STATUS = 0x10
+CMD_BDM_INIT = 0x11
+CMD_RESET_TARGET = 0x1B
+CMD_HALT = 0x20
+CMD_GO = 0x21
+CMD_STEP = 0x22
+CMD_READ_MEM = 0x30
+CMD_WRITE_MEM = 0x31
+CMD_READ_NEXT = 0x32
+CMD_GET_VER = 0x50
+CMD_CONFIG = 0x70
+CMD_FAILED, CMD_UNKNOWN = 1, 2
+
+MEM_CREG, MEM_P, MEM_X = 2, 10, 12
+MAX_PACKET = 64
+MEM_HEADER = 11
+
+# Core register numbers used by the DSC firmware (osbdm_dsc.h, dscregID_*).
+REGS = ("x0 y0 y1 a0 a1 a2 b0 b1 b2 c0 c1 c2 d0 d1 d2 omr sr la la2 lc lc2 "
+        "hws0 hws1 sp n3 m01 n r0 r1 r2 r3 r4 r5 shm01 shn shr0 shr1 pc").split()
+REG_OSR = 41
+REG_CHIP_IDCODE = 0x1000
+OSR_DEBUG = 0x0030
+
+# MC56F83789 (word addresses in X space unless noted).
+SIM_CTRL = 0xE400
+SIM_MSHID, SIM_LSHID = 0xE406, 0xE407
+CFG_SIM_CNTL_ADDRESS = 18
+RESET_TO_DEBUG, RESET_TO_NORMAL = 0, 1
+
+# FTFE flash controller. Its 8-bit registers sit two to a word, the even
+# byte offset in the low half: FSTAT|FCNFG<<8, FSEC|FOPT<<8, then FCCOB3..0
+# and FCCOB7..4, FCCOBB..8, which makes the eight program bytes land in
+# the order the flash stores them.
+FTFE = 0xE3C0
+FSTAT_CCIF, FSTAT_ACCERR, FSTAT_FPVIOL, FSTAT_MGSTAT0 = 0x80, 0x20, 0x10, 0x01
+FTFE_PROGRAM_PHRASE = 0x07
+FTFE_ERASE_SECTOR = 0x09
+PFLASH_WORDS = 0x20000
+SECTOR_WORDS = 1024
+PHRASE_WORDS = 4
+FCF_FSEC_WORD = 0x206
+
+# Flash agent (tools/flash-agent/agent.asm), streamed data via EOnCE ORX.
+AGENT_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flash-agent", "agent.bin")
+AGENT_ADDR = 0x60000                    # program RAM
+AGENT_STATUS = 0x0F00                   # X RAM status block
+AGENT_MAGIC = 0xA55A
+AGENT_ERASE, AGENT_PROGRAM, AGENT_SUM = 1, 2, 3
+CMD_SPECIAL = 0x27
+SPECIAL_JTAG_EXCHANGE = 0x05
+OCMDR_WRITE_ORX = 0x0B
+
+
+class ProbeError(Exception):
+    pass
+
+
+class Probe:
+    def __init__(self):
+        self.dev = usb.core.find(idVendor=VID, idProduct=PID)
+        if self.dev is None:
+            raise ProbeError("probe 15a2:005e not found")
+        usb.util.claim_interface(self.dev, 0)
+
+    def close(self):
+        usb.util.release_interface(self.dev, 0)
+
+    def cmd(self, packet):
+        self.dev.write(EP_OUT, bytes(packet), timeout=3000)
+        reply = bytes(self.dev.read(EP_IN, MAX_PACKET, timeout=3000))
+        if reply[0] == CMD_FAILED:
+            raise ProbeError(f"command 0x{packet[0]:02x} failed")
+        if reply[0] == CMD_UNKNOWN:
+            raise ProbeError(f"command 0x{packet[0]:02x} unknown to firmware")
+        return reply
+
+    def version(self):
+        r = self.cmd([CMD_GET_VER])[2:]
+        return dict(hw=r[0], sw=r[1], build=r[2], target=r[3],
+                    fw_type=r[4], build_rev=r[5], board_id=r[6])
+
+    def init(self):
+        self.cmd([CMD_BDM_INIT])
+        self.cmd(struct.pack("<BBBI", CMD_CONFIG, 0, CFG_SIM_CNTL_ADDRESS, SIM_CTRL))
+
+    def halted(self):
+        return self.read_reg(REG_OSR) & OSR_DEBUG == OSR_DEBUG
+
+    def reset(self, mode):
+        self.cmd([CMD_RESET_TARGET, mode])
+
+    # Memory: data in packets is big-endian per 16-bit word.
+
+    def read_mem(self, mtype, addr, width, nbytes):
+        out = b""
+        count = min(nbytes, MAX_PACKET - 2)
+        r = self.cmd(struct.pack("<BBIBI", CMD_READ_MEM, mtype, addr, width, count))
+        out += r[2:2 + count]
+        while len(out) < nbytes:
+            count = min(nbytes - len(out), MAX_PACKET - 2)
+            r = self.cmd([CMD_READ_NEXT, count])
+            out += r[2:2 + count]
+        return out
+
+    def read_reg(self, num):
+        return struct.unpack("<I", self.read_mem(MEM_CREG, num, 32, 4))[0]
+
+    def write_reg(self, num, value):
+        self.cmd(struct.pack("<BBIBI", CMD_WRITE_MEM, MEM_CREG, num, 32, 4)
+                 + struct.pack("<I", value))
+
+    def read_words(self, space, addr, n):
+        data = self.read_mem(MEM_P if space == "p" else MEM_X, addr, 16, 2 * n)
+        return list(struct.unpack(f">{n}H", data))
+
+    def write_words(self, space, addr, words):
+        # One WRITE_MEM per packet keeps the address explicit for every chunk.
+        per_packet = (MAX_PACKET - MEM_HEADER) // 2
+        mtype = MEM_P if space == "p" else MEM_X
+        for i in range(0, len(words), per_packet):
+            chunk = words[i:i + per_packet]
+            self.cmd(struct.pack("<BBIBI", CMD_WRITE_MEM, mtype, addr + i, 16, 2 * len(chunk))
+                     + struct.pack(f">{len(chunk)}H", *chunk))
+
+    # FTFE flash programming, driven by register writes while the core is halted.
+
+    def ftfe_command(self, cmd, addr_bytes, data_words=()):
+        fstat = self.read_words("x", FTFE, 1)[0] & 0xFF
+        if not fstat & FSTAT_CCIF:
+            raise ProbeError("flash controller busy")
+        if fstat & (FSTAT_ACCERR | FSTAT_FPVIOL):
+            self.write_words("x", FTFE, [FSTAT_ACCERR | FSTAT_FPVIOL])
+        regs = [addr_bytes & 0xFFFF, (cmd << 8) | ((addr_bytes >> 16) & 0xFF)] + list(data_words)
+        self.write_words("x", FTFE + 2, regs)
+        self.write_words("x", FTFE, [FSTAT_CCIF])
+        deadline = time.monotonic() + 2.0
+        while True:
+            fstat = self.read_words("x", FTFE, 1)[0] & 0xFF
+            if fstat & FSTAT_CCIF:
+                break
+            if time.monotonic() > deadline:
+                raise ProbeError("flash command timed out")
+        if fstat & (FSTAT_ACCERR | FSTAT_FPVIOL | FSTAT_MGSTAT0):
+            raise ProbeError(f"flash command 0x{cmd:02x} at P:{addr_bytes // 2:06x} "
+                             f"failed, FSTAT=0x{fstat:02x}")
+
+    def erase_sector(self, sector):
+        self.ftfe_command(FTFE_ERASE_SECTOR, sector * SECTOR_WORDS * 2)
+
+    @staticmethod
+    def plan(addr, words):
+        """Check an image and pad it to whole phrases.
+
+        Returns (words, sectors in erase order, phrase offsets in program
+        order). Sector 0 holds the flash configuration field; an erased one
+        secures the chip at the next reset, so it is erased last and
+        programmed first.
+        """
+        if addr % PHRASE_WORDS:
+            raise ProbeError("flash address must be a multiple of 4 words")
+        words = list(words) + [0xFFFF] * (-len(words) % PHRASE_WORDS)
+        if addr + len(words) > PFLASH_WORDS:
+            raise ProbeError("image doesn't fit in P flash")
+        # FSEC is the low byte of P:0x206. SEC (bits 1:0) other than 10b
+        # secures the chip at the next reset; refuse such images.
+        if addr <= FCF_FSEC_WORD < addr + len(words):
+            fsec = words[FCF_FSEC_WORD - addr] & 0xFF
+            if fsec & 0x03 != 0x02:
+                raise ProbeError(f"image sets FSEC=0x{fsec:02x} at P:0x206, which would "
+                                 "secure the chip; it must have SEC bits = 10b (e.g. 0x7E)")
+        first, last = addr // SECTOR_WORDS, (addr + len(words) - 1) // SECTOR_WORDS
+        sectors = sorted(range(first, last + 1), key=lambda s: (s == 0, s))
+        order = sorted(range(0, len(words), PHRASE_WORDS),
+                       key=lambda i: (addr + i) // SECTOR_WORDS != 0)
+        return words, sectors, order
+
+    def program(self, addr, words, progress=None):
+        """Erase and program through FTFE register writes (slow path).
+
+        Reads go through the flash cache and can return stale data until the
+        next reset, so verify() only after a reset.
+        """
+        words, sectors, order = self.plan(addr, words)
+        for s in sectors:
+            self.erase_sector(s)
+        for n, i in enumerate(order):
+            phrase = words[i:i + PHRASE_WORDS]
+            if phrase != [0xFFFF] * PHRASE_WORDS:
+                self.ftfe_command(FTFE_PROGRAM_PHRASE, (addr + i) * 2, phrase)
+            if progress:
+                progress(n + 1, len(order))
+        return words
+
+    def verify(self, addr, words):
+        readback = []
+        for i in range(0, len(words), 1024):
+            readback += self.read_words("p", addr + i, min(1024, len(words) - i))
+        bad = [i for i, (a, b) in enumerate(zip(words, readback)) if a != b]
+        if bad:
+            raise ProbeError(f"verify failed at P:{addr + bad[0]:06x} "
+                             f"({len(bad)} words differ)")
+
+
+    # Raw JTAG through the firmware's special-feature exchange command. The
+    # TAP is in Run-Test/Idle with the core TAP selected and ENABLE_EONCE in
+    # its IR whenever the firmware is idle.
+
+    def jtag_bits(self, bits):
+        """Clock out (tms, tdi) pairs, at most 175 per call."""
+        # The firmware leaves TCLK high and the exchange routine expects it
+        # low, so the first bit of each call gets no clock edge: pad it.
+        bits = [(0, 0)] + bits
+        ex = []
+        for i in range(0, len(bits), 16):
+            chunk = bits[i:i + 16]
+            tdi = sum(b[1] << k for k, b in enumerate(chunk))
+            tms = sum(b[0] << k for k, b in enumerate(chunk))
+            ex.append(struct.pack(">BHH", len(chunk), tdi, tms))
+        if len(ex) > 11:
+            raise ProbeError("too many JTAG bits for one packet")
+        payload = struct.pack(">H", len(ex)) + b"".join(ex)
+        self.cmd(struct.pack(">BBH", CMD_SPECIAL, SPECIAL_JTAG_EXCHANGE, len(payload)) + payload)
+
+    def hw_reset(self):
+        """Pulse the target's RESET pin (special feature 0x01: set the JTAG
+        port pins directly; bit 3 low drives reset_out). Recovers a chip
+        that no longer answers over JTAG (runaway code, STOP, pins taken)."""
+        for v, wait in ((0x00, 0.05), (0x08, 0.05)):        # assert, release
+            self.cmd(struct.pack(">BBHB", CMD_SPECIAL, 0x01, 1, v))
+            time.sleep(wait)
+
+    @staticmethod
+    def dr_scan(nbits, value):
+        bits = [(1, 0), (0, 0), (0, 0)]                 # to Shift-DR
+        bits += [(1 if b == nbits - 1 else 0, (value >> b) & 1) for b in range(nbits)]
+        return bits + [(1, 0), (0, 0)]                  # Update-DR, Run-Test/Idle
+
+    def orx_write(self, *values):
+        """Write 32-bit values to the EOnCE receive register, in one packet."""
+        bits = []
+        for v in values:
+            bits += self.dr_scan(8, OCMDR_WRITE_ORX) + self.dr_scan(32, v)
+        self.jtag_bits(bits)
+
+    # Flash agent.
+
+    def agent_start(self):
+        img = load_image(AGENT_BIN)
+        self.cmd([CMD_HALT])
+        self.write_words("p", AGENT_ADDR, img)
+        if self.read_words("p", AGENT_ADDR, len(img)) != img:
+            raise ProbeError("flash agent didn't load into program RAM")
+        self.write_reg(REGS.index("pc"), AGENT_ADDR)
+        self.cmd([CMD_GO])
+        if self.agent_status(1)[0] != AGENT_MAGIC:
+            raise ProbeError("flash agent didn't start")
+        self.agent_done = self.agent_status(3)[2]
+
+    def agent_status(self, n=5):
+        self.cmd([CMD_HALT])
+        st = self.read_words("x", AGENT_STATUS, n)
+        self.cmd([CMD_GO])
+        return st
+
+    def agent_wait(self, timeout=5.0):
+        """Wait until the agent has finished every command sent so far."""
+        deadline = time.monotonic() + timeout
+        while True:
+            st = self.agent_status()
+            if st[2] == self.agent_done & 0xFFFF:
+                if st[1]:
+                    raise ProbeError(f"flash agent reports FTFE error bits 0x{st[1]:02x}")
+                return st
+            if time.monotonic() > deadline:
+                raise ProbeError("flash agent timed out")
+            time.sleep(0.01)
+
+    def agent_program(self, addr, words, progress=None):
+        words, sectors, order = self.plan(addr, words)
+        for s in sectors:
+            self.orx_write(AGENT_ERASE, s * SECTOR_WORDS * 2)
+            self.agent_done += 1
+            self.agent_wait()
+        # Program in runs of consecutive phrases, one phrase per packet so
+        # the agent always finishes before the next data arrives.
+        runs = []
+        for i in order:
+            if runs and runs[-1][1] == i and len(runs[-1][2]) < 0xFFFF:
+                runs[-1][1] = i + PHRASE_WORDS
+                runs[-1][2].append(i)
+            else:
+                runs.append([i, i + PHRASE_WORDS, [i]])
+        done = 0
+        for start, _, phrases in runs:
+            self.orx_write(AGENT_PROGRAM | (len(phrases) << 16), (addr + start) * 2)
+            for i in phrases:
+                w = words[i:i + PHRASE_WORDS]
+                self.orx_write(w[0] | w[1] << 16, w[2] | w[3] << 16)
+                done += 1
+                if progress:
+                    progress(done, len(order))
+            self.agent_done += 1
+        self.agent_wait()
+        return words
+
+    def agent_verify(self, addr, words):
+        for i in range(0, len(words), 0xFFFF):
+            chunk = words[i:i + 0xFFFF]
+            self.orx_write(AGENT_SUM, addr + i, len(chunk))
+            self.agent_done += 1
+            st = self.agent_wait()
+            s1 = s2 = 0
+            for w in chunk:
+                s1 = (s1 + w) & 0xFFFF
+                s2 = (s2 + s1) & 0xFFFF
+            if (st[3], st[4]) != (s1, s2):
+                raise ProbeError(f"verify failed in P:{addr + i:06x}..P:{addr + i + len(chunk) - 1:06x}"
+                                 f" (sums {st[3]:04x}/{st[4]:04x}, expected {s1:04x}/{s2:04x})")
+
+
+def load_image(path):
+    data = open(path, "rb").read()
+    if len(data) % 2:
+        raise ProbeError(f"{path}: odd length")
+    return list(struct.unpack(f"<{len(data) // 2}H", data))
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__)
+    op, args = argv[1], argv[2:]
+    p = Probe()
+    try:
+        p.init()
+        if op in ("info", "regs", "read", "write", "dump", "erase", "flash", "run"):
+            was_running = not p.halted()
+            if was_running:
+                p.cmd([CMD_HALT])
+        if op == "info":
+            v = p.version()
+            print("probe: hw 0x{hw:02x} sw 0x{sw:02x} build {build} rev {build_rev} "
+                  "target type {target} board id 0x{board_id:02x}".format(**v))
+            msh, lsh = p.read_words("x", SIM_MSHID, 2)
+            print(f"chip JTAG ID: 0x{msh:04x}{lsh:04x}")
+            print("core: " + ("running" if was_running else "halted"))
+        elif op in ("halt", "go", "step"):
+            p.cmd([{"halt": CMD_HALT, "go": CMD_GO, "step": CMD_STEP}[op]])
+        elif op == "hwreset":
+            p.hw_reset()
+        elif op == "reset":
+            p.reset(RESET_TO_DEBUG if args[:1] == ["halt"] else RESET_TO_NORMAL)
+        elif op == "regs":
+            for i, name in enumerate(REGS):
+                print(f"{name:>5} = 0x{p.read_reg(i):06x}", end="\n" if i % 4 == 3 else "   ")
+            print()
+            was_running = False
+        elif op == "read":
+            space, addr = args[0].lower(), int(args[1], 0)
+            n = int(args[2], 0) if len(args) > 2 else 16
+            words = p.read_words(space, addr, n)
+            for i in range(0, n, 8):
+                row = " ".join(f"{w:04x}" for w in words[i:i + 8])
+                print(f"{space.upper()}:{addr + i:06x}  {row}")
+        elif op == "write":
+            space, addr = args[0].lower(), int(args[1], 0)
+            p.write_words(space, addr, [int(w, 16) for w in args[2:]])
+        elif op == "dump":
+            addr, n, path = int(args[0], 0), int(args[1], 0), args[2]
+            words = []
+            for i in range(0, n, 1024):
+                words += p.read_words("p", addr + i, min(1024, n - i))
+            open(path, "wb").write(struct.pack(f"<{n}H", *words))
+            print(f"saved P:{addr:06x}..P:{addr + n - 1:06x} to {path}")
+        elif op == "erase":
+            for s in args:
+                p.erase_sector(int(s, 0))
+                print(f"erased sector {int(s, 0)}")
+        elif op == "run":
+            path = args[0]
+            done, value, res, n = (int(a, 0) for a in args[1:5])
+            timeout = float(args[5]) if len(args) > 5 else 30.0
+            p.agent_start()
+            words = p.agent_program(0, load_image(path))
+            p.agent_verify(0, words)
+            p.cmd([CMD_HALT])
+            p.reset(RESET_TO_NORMAL)
+            t0 = time.monotonic()
+            while True:
+                time.sleep(0.5)
+                halted = p.halted()
+                if not halted:
+                    p.cmd([CMD_HALT])
+                if p.read_words("x", done, 1)[0] == value:
+                    break
+                if time.monotonic() - t0 > timeout:
+                    pc = p.read_reg(REGS.index("pc"))
+                    raise ProbeError(f"timeout: X:{done:04x} never became "
+                                     f"{value:04x} (pc {pc:06x})")
+                p.cmd([CMD_GO])
+            words = p.read_words("x", res, n)
+            for i in range(0, n, 8):
+                row = " ".join(f"{w:04x}" for w in words[i:i + 8])
+                print(f"X:{res + i:06x}  {row}")
+            was_running = False
+        elif op == "flash":
+            addr, path = int(args[0], 0), args[1]
+            words = load_image(path)
+            t0 = time.monotonic()
+
+            def progress(done, total):
+                if done % 64 == 0 or done == total:
+                    print(f"\rprogramming {done}/{total} phrases", end="", flush=True)
+            if "--slow" in args:
+                words = p.program(addr, words, progress)
+                print(f"\nprogrammed {len(words)} words at P:{addr:06x} "
+                      f"in {time.monotonic() - t0:.1f} s")
+                # The reset clears the flash cache. The new image starts
+                # running; halt it to verify.
+                p.reset(RESET_TO_NORMAL)
+                p.cmd([CMD_HALT])
+                p.verify(addr, words)
+            else:
+                p.agent_start()
+                words = p.agent_program(addr, words, progress)
+                p.agent_verify(addr, words)
+                print(f"\nprogrammed {len(words)} words at P:{addr:06x} "
+                      f"in {time.monotonic() - t0:.1f} s")
+                # The software reset is a debug write to SIM_CTRL, which
+                # only works with the core halted; stop the agent first.
+                p.cmd([CMD_HALT])
+                p.reset(RESET_TO_NORMAL)
+                p.cmd([CMD_HALT])
+                # After a reset the boot ROM (P:$78000-$7BFFF) runs for a
+                # few seconds before starting the application.
+                if AGENT_ADDR <= p.read_reg(REGS.index("pc")) < AGENT_ADDR + 0x8000:
+                    raise ProbeError("reset after flashing didn't happen")
+            print("verified")
+            if "--halt" in args:
+                print("core halted")
+            else:
+                p.cmd([CMD_GO])
+                print("running")
+            was_running = False
+        else:
+            sys.exit(__doc__)
+        if op in ("info", "read", "write", "dump", "erase") and was_running:
+            p.cmd([CMD_GO])
+    except ProbeError as e:
+        sys.exit(f"dsc-probe: {e}")
+    finally:
+        p.close()
+
+
+if __name__ == "__main__":
+    main(sys.argv)

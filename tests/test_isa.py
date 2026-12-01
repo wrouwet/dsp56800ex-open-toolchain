@@ -1,0 +1,151 @@
+"""Standalone tests for the DSP56800EX tools. No board needed: they check
+encodings against the manual and the chip, and compare against golden data
+in tests/golden/.
+
+Run: python3 -m unittest discover -s tests   (or: make test)
+"""
+import os
+import re
+import struct
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GOLDEN = os.path.join(ROOT, "tests", "golden")
+sys.path.insert(0, os.path.join(ROOT, "tools", "isa"))
+
+import dsc56800ex as isa  # noqa: E402
+import dsc_asm  # noqa: E402
+
+
+def load_words(name):
+    data = open(os.path.join(GOLDEN, name), "rb").read()
+    return list(struct.unpack(f"<{len(data) // 2}H", data))
+
+
+def literal(s):
+    s = s.strip()
+    neg = s.startswith("-")
+    s = s.lstrip("-+")
+    v = int(s[1:], 16) if s.startswith("$") else int(s, 0)
+    return -v if neg else v
+
+
+def sweep(dec, words, start):
+    """Linear sweep from start; yields decoded instructions."""
+    pc = start
+    while pc < len(words):
+        insn = dec.decode(pc, words[pc:pc + 4])
+        if insn is None:
+            pc += 1
+            continue
+        yield insn
+        pc += len(insn)
+
+
+class TestDisassembler(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dec = isa.Decoder()
+        cls.img = load_words("hello-asm.bin")
+
+    def test_vector_table(self):
+        self.assertEqual(self.dec.decode(0, self.img[:4]).text, "jmp $208")
+
+    def test_startup_sequence(self):
+        text = [i.text for i in sweep(self.dec, self.img[:0x220], 0x208)]
+        self.assertEqual(text[0], "bfclr #2,X:$e320")       # COP off
+        self.assertIn("moveu.w #$ffff,M01", text)
+
+    def test_adda_is_signed_17_bit(self):
+        # ADDA #xxxx,Rm,Rn: bit V (bit 11) is bit 16 of the immediate.
+        self.assertEqual(self.dec.decode(0, [0x8AB4, 0xFFFA, 0, 0]).text, "adda #-6,SP,R0")
+
+
+class TestAssembler(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dec = isa.Decoder()
+
+    def test_roundtrip_image(self):
+        """Disassembling and reassembling hello-asm gives back the words."""
+        words = load_words("hello-asm.bin")
+        n, bad = 0, []
+        for insn in sweep(self.dec, words, 0x208):
+            got = dsc_asm.encode(insn.text, insn.addr, literal, self.dec)
+            alt = self.dec.decode(insn.addr, got + [0, 0, 0])
+            if got != insn.words and (alt is None or alt.text != insn.text):
+                bad.append(f"{insn.addr:06x} {insn.text}")
+            n += 1
+        self.assertGreater(n, 100)
+        self.assertEqual(bad, [])
+
+    def test_adda_negative(self):
+        got = dsc_asm.encode("adda #-4,SP,SP", 0, literal, self.dec)
+        self.assertEqual(got, [0x8ABF, 0xFFFC])
+
+    def test_bp_offsets_zero_extend(self):
+        # X:(Rn+xxxx) zero-extends for .BP: a negative byte offset needs the
+        # 24-bit form.
+        got = dsc_asm.encode("move.bp X:(R0-1),Y0", 0, literal, self.dec)
+        self.assertEqual(len(got), 3)
+
+    def test_two_extension_words_in_pattern_order(self):
+        # BFSET #<MASK16>,X:xxxx stores the address word first. Getting this
+        # wrong made hello-asm flip bits in RAM instead of enabling clocks.
+        got = dsc_asm.encode("bfset #$a,X:$e40c", 0x100, literal, self.dec)
+        self.assertEqual(got, [0x8254, 0xE40C, 0x000A])
+
+    def test_move_l_imm16_is_sign_extended(self):
+        # A 16-bit immediate is sign-extended into R0, so $e320 needs the
+        # 24-bit form.
+        got = dsc_asm.encode("move.l #$e320,R0", 0x100, literal, self.dec)
+        self.assertEqual(got, [0xE418, 0xE320, 0x0000])
+
+    def test_branch_offset_base(self):
+        # "bra *" at P:$100 is offset -1 from the word after the opcode.
+        self.assertEqual(dsc_asm.encode("bra $100", 0x100, literal, self.dec), [0xA97F])
+
+    def test_brclr_offset_base(self):
+        # Measured on the chip: BRCLR's offset counts from the end of the
+        # instruction. A polling loop on itself is offset -3 for the 3-word
+        # form. Getting this wrong crashed hello-asm's putc.
+        got = dsc_asm.encode("brclr #$8000,X:$e0a3,$246", 0x246, literal, self.dec)
+        self.assertEqual(got, [0x8A54, 0xE0A3, 0x80FD])
+        got = dsc_asm.encode("brclr #0,X:(R0),$60007", 0x60000, literal, self.dec)
+        self.assertEqual(got, [0x8A40, 0x0005])
+
+    def test_long_absolute_address_is_halved(self):
+        # Long accesses encode absolute addresses halved (manual 3.6.5.3);
+        # the agent's first long store landed at twice the address.
+        got = dsc_asm.encode("move.l Y,X:$f06", 0x100, literal, self.dec)
+        self.assertEqual(got, [0xD77D, 0x0783])
+        self.assertEqual(self.dec.decode(0x100, got + [0, 0]).text, "move.l Y,X:$f06")
+
+    def test_reg5_fields_by_position(self):
+        # Executed on the chip: 0x8704 copies X0 to Y1, so in
+        # MOVE.W DDDDD,HHHHH the source is bits 4:0 (Table A-12) and the
+        # destination bits 11:7 (Table A-11).
+        self.assertEqual(self.dec.decode(0, [0x8704, 0, 0, 0]).text, "move.w X0,Y1")
+        self.assertEqual(dsc_asm.encode("move.w Y1,X0", 0, literal, self.dec), [0x8407])
+        self.assertEqual(dsc_asm.encode("move.w X:$f01,Y0", 0, literal, self.dec),
+                         [0xF57C, 0x0F01])
+
+    def test_or_w_operand_order(self):
+        # On the chip, OR.W X0,Y0 left the result in Y0: aaa = source.
+        got = dsc_asm.encode("or.w X0,Y0", 0, literal, self.dec)
+        self.assertEqual(got, [0x7AC9])
+
+    def test_hello_asm_builds_to_baseline(self):
+        ex = os.path.join(ROOT, "examples", "hello-asm")
+        out = os.path.join(ex, "build", "test-hello.bin")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "dsc-as"), "-o", out,
+                        "startup.asm", "main.asm"], cwd=ex, check=True, capture_output=True)
+        self.assertEqual(open(out, "rb").read(),
+                         open(os.path.join(GOLDEN, "hello-asm.bin"), "rb").read())
+
+
+if __name__ == "__main__":
+    unittest.main()
