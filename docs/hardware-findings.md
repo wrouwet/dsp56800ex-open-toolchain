@@ -66,3 +66,37 @@ cycle counts, bus clocks per 1000 iterations:
 All results were identical with and without the NOPs, including ENDDO
 followed by BRA (manual example 8-8). These rules are candidates for
 removal; the NOPs required by the manual (10.4.2, 10.4.3) stay.
+
+## 5. EOnCE breakpoint unit: control values found by experiment
+
+The core manual describes the breakpoint unit's triggers but not the bit
+layout of its control register OB0CR (EOnCE register 0x11, 24 bits; probe
+register number 52; OB0AR1 = 53, OB0AR2 = 54, OB0CNTR = 56). The values
+below were found on the MC56F83789 with `tools/experiments/obcr_probe.py`,
+which arms a value, lets a running program hit the address and checks
+whether the core entered debug mode:
+
+| OB0CR | Effect |
+|---|---|
+| 0xC00000 | halt on an instruction fetch from OB0AR1 |
+| 0xC00200 | halt on a fetch from OB0AR1 or OB0AR2 (two breakpoints) |
+| 0xC00100, 0xC00400 | also trigger on either address, with different stop points; not used |
+
+Bits 22 and 23 must both be set (neither alone halts). Adding bit 0-5, 7 or
+11 to 0xC00000 stops the fetch trigger.
+
+Behaviour: the trigger fires on *fetches*, and the core stops after the
+matching instruction has executed (PC = address + length). The pipeline
+also fetches the word after a branch that is then taken; that fetch fires
+the trigger too, and the core stops somewhere else (at the branch target).
+`tools/dsc-gdb` tells the two apart by where the core stopped and resumes
+after a prefetch.
+
+Data (XAB1) triggers for watchpoints were not found: no combination of
+0xC00000 with one bit, or with two of bits 0-11, halted on reads or writes
+of a peripheral register (X:$E100) or a RAM variable (word or byte address),
+with OB0CNTR 0 or 1.
+
+The breakpoint registers survive a reset: `dsc-probe` clears OB0CR before
+resetting the chip, or a breakpoint left by a debugger stops the next
+program.

@@ -21,7 +21,7 @@ for v in cands:
         if not in_app():
             print("program not running"); sys.exit(1)
     p.write_reg(OB0CR, 0)
-    p.write_reg(OB0CNTR, 0)
+    p.write_reg(OB0CNTR, int(os.environ.get('CNT', '0'), 0))
     p.write_reg(OB0AR1, ADDR)
     if AR2 is not None:
         p.write_reg(OB0AR2, AR2)
