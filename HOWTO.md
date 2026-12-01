@@ -10,12 +10,13 @@ Every command is shown, plus what it does and what you should see.
   on-board OSJTAG debug probe, which also provides the UART). The board is
   powered from USB; leave the barrel jack alone.
 - A Linux PC, x86-64.
-- Python 3 with **pyusb**, `make`, and picocom for the UART. The compiler
+- Python 3 with **pyusb**, `make`, and picocom for the UART (pyelftools
+  too, for the source-level debugger). The compiler
   is native, but the assembler, the probe tool and the UART helper are
   Python scripts, and the probe tool uses pyusb to reach the board:
 
-      sudo apt install python3 python3-usb picocom make      # Debian/Ubuntu
-      # Fedora: sudo dnf install python3-pyusb picocom make
+      sudo apt install python3 python3-usb python3-pyelftools picocom make   # Debian/Ubuntu
+      # Fedora: sudo dnf install python3-pyusb python3-pyelftools picocom make
       # in a virtualenv/conda, or any distribution: pip install pyusb
 
   Check: `python3 -c "import usb.core; print('pyusb ok')"`. If `python3`
@@ -195,6 +196,89 @@ plugging in; wait, or `sudo systemctl stop ModemManager`.
 
 ## 7. Debug
 
+### 7a. Source-level debugging with dsc-gdb
+
+`tools/dsc-gdb` is a command-line debugger with gdb's commands. It talks to
+the chip through the on-board probe (like `dsc-probe`) and reads the debug
+information that `clang -g` produces; `dsc-as` writes it next to the image
+as `build/hello.dbg`. The Makefile always compiles with `-g` (it doesn't
+change the code). It needs pyelftools to read variables and types:
+
+    sudo apt install python3-pyelftools        # or: pip install pyelftools
+
+Optimized code (the default `-O2`) keeps variables in registers and inlines
+small functions, so lines are skipped and some variables are
+`<optimized out>`. For stepping that follows the source, build at `-O0`:
+
+    make clean all OPT=-O0 && make flash
+    make gdb                                   # tools/dsc-gdb build/hello.bin
+
+A session:
+
+    (dsc-gdb) break hello.c:61
+    Breakpoint 1 at P:0002a8: hello.c:61
+    (dsc-gdb) run
+    Breakpoint 1, main () at hello.c:61
+    61          if (ticks % 8 == 7)
+    (dsc-gdb) print ticks
+    ticks = 0
+    (dsc-gdb) continue
+    Breakpoint 1, main () at hello.c:61
+    61          if (ticks % 8 == 7)
+    (dsc-gdb) print ticks
+    ticks = 1
+    (dsc-gdb) next
+    64              uart_putc('.');
+    (dsc-gdb) next
+    65          wait_tick();
+    (dsc-gdb) step
+    28      while (!(DSC_REG16(PIT0_BASE + PIT_CTRL) & PIT_CTRL_PRF))
+    (dsc-gdb) bt
+    *#0  P:0002ca in wait_tick () at hello.c:28
+     #1  P:0002c1 in main () at hello.c:66
+    (dsc-gdb) finish
+    Run till exit from wait_tick ()
+    66      }
+    (dsc-gdb) list
+    ...
+    (dsc-gdb) quit
+
+`run` resets the chip and runs to the first breakpoint; `start` runs to
+`main`. Ctrl-C stops a running program. The commands:
+
+| Command | What it does |
+|---|---|
+| `break LOC`, `tbreak LOC`, `delete [N]`, `info breakpoints` | breakpoints; LOC is `function`, `file.c:LINE`, `LINE` or `*ADDRESS` |
+| `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
+| `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
+| `stepi`, `nexti`, `disassemble` | machine instructions |
+| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`; no casts or function calls |
+| `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses) |
+| `backtrace`, `up`, `down`, `frame N` | call stack |
+| `list [LOC]` | source |
+| `monitor reset`, `monitor hwreset` | reset and stop at the reset vector; pulse the RESET pin |
+
+Batch use (scripts, CI): `dsc-gdb --batch -ex "break main" -ex run -ex
+"info locals" build/hello.bin`. `tests/gdb/run.py` tests the debugger this
+way.
+
+How breakpoints work, and their limits:
+
+- The core has one hardware breakpoint comparator (EOnCE). Code runs from
+  flash, so there are no software breakpoints. With several breakpoints set,
+  only the first enabled one is armed. `next` and `finish` use the
+  comparator while they run, so another breakpoint inside the called function
+  doesn't stop them.
+- The comparator triggers on instruction *fetches*, and the core stops after
+  the matching instruction has run. A breakpoint therefore stops just after
+  the first instruction of its line. The pipeline also fetches instructions
+  it doesn't execute (the one after a taken branch); dsc-gdb recognises such
+  stops by where the core halted and resumes silently.
+- Functions in the runtime (`printf`, the integer and float helpers) have no
+  debug information; `step` steps over them.
+
+### 7b. Low-level: dsc-probe
+
 The probe can stop the core, single-step and read registers and memory:
 
     make halt                  # stop the core
@@ -224,9 +308,6 @@ Other useful commands:
     make reset                           # software reset, then run
     python3 ../../tools/dsc-probe hwreset    # pulse the RESET pin, when the chip no longer answers
     make dis                             # disassemble build/hello.bin
-
-There is no source-level debugger (gdb) yet; the listing and `build/hello.s`
-take its place.
 
 ## 8. Change something
 

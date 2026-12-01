@@ -63,6 +63,7 @@ MEM_HEADER = 11
 REGS = ("x0 y0 y1 a0 a1 a2 b0 b1 b2 c0 c1 c2 d0 d1 d2 omr sr la la2 lc lc2 "
         "hws0 hws1 sp n3 m01 n r0 r1 r2 r3 r4 r5 shm01 shn shr0 shr1 pc").split()
 REG_OSR = 41
+REG_OB0CR = 52                          # EOnCE breakpoint unit control
 REG_CHIP_IDCODE = 0x1000
 OSR_DEBUG = 0x0030
 
@@ -132,6 +133,13 @@ class Probe:
         return self.read_reg(REG_OSR) & OSR_DEBUG == OSR_DEBUG
 
     def reset(self, mode):
+        # A breakpoint left armed by a debugger (EOnCE OB0CR) survives the
+        # reset and would stop the new program: disarm it first.
+        try:
+            self.cmd([CMD_HALT])
+            self.write_reg(REG_OB0CR, 0)
+        except ProbeError:
+            pass
         self.cmd([CMD_RESET_TARGET, mode])
 
     # Memory: data in packets is big-endian per 16-bit word.

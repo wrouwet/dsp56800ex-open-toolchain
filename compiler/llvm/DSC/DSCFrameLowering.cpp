@@ -44,6 +44,19 @@ void DSCFrameLowering::emitPrologue(MachineFunction &MF,
         .setMIFlag(MachineInstr::FrameSetup);
 }
 
+// For debug info (DW_OP_fbreg with SP as the frame base): the object's byte
+// address is 2*SP + offset once the prologue has run. Must agree with
+// DSCRegisterInfo::eliminateFrameIndex, which puts the object at word
+// SP - (Words - 1 - Byte/2).
+StackOffset DSCFrameLowering::getFrameIndexReference(const MachineFunction &MF,
+                                                     int FI,
+                                                     Register &FrameReg) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  FrameReg = DSC::SP;
+  return StackOffset::getFixed(MFI.getObjectOffset(FI) -
+                               (int64_t)MFI.getStackSize() + 2);
+}
+
 void DSCFrameLowering::emitEpilogue(MachineFunction &MF,
                                     MachineBasicBlock &MBB) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();

@@ -10,6 +10,7 @@ inspect a C program from the command line, with open tools only.
 | `bin/dsc-as` | assembler that also lays out the program (code in P flash, data in X RAM); there is no separate linker |
 | `bin/dsc-objdump` | disassembler |
 | `bin/dsc-probe` | talks to the board's on-board OSJTAG probe over USB: flash, run, halt, step, registers, memory |
+| `bin/dsc-gdb` | source-level debugger (gdb commands) using the probe and the `-g` debug info |
 | `bin/uart-console` | the board's UART (needs `picocom`) |
 | `runtime/` | startup code, libgcc-style helpers, `printf`, soft float |
 | `examples/hello-c` | blinks the green LED and prints over the UART with `printf` |
@@ -23,8 +24,8 @@ inspect a C program from the command line, with open tools only.
 `make flash`) talks to the board over USB with the **pyusb** module. Install
 it once:
 
-    sudo apt install python3 python3-usb picocom   # Debian/Ubuntu; picocom is the UART terminal
-    # Fedora: sudo dnf install python3-pyusb picocom
+    sudo apt install python3 python3-usb python3-pyelftools picocom   # Debian/Ubuntu; picocom: UART terminal, pyelftools: dsc-gdb
+    # Fedora: sudo dnf install python3-pyusb python3-pyelftools picocom
     # any distribution, or inside a virtualenv/conda: pip install pyusb
 
 Check: `python3 -c "import usb.core; print('pyusb ok')"`. Without it,
@@ -111,10 +112,12 @@ plugging in; wait, or `sudo systemctl stop ModemManager`.
 The step-by-step walk-through, including debugging, is `HOWTO.md` (in this
 directory). Sources: https://github.com/wrouwet/dsp56800ex-open-toolchain
 
-Debugging, minimal: `make halt`, `make step`, `make regs`, `make go`,
-`make reset`, and `bin/dsc-probe read x ADDR N` for memory. Source-level
-debugging (gdb) does not exist yet; `build/hello.lst` maps addresses to
-assembly and `build/hello.s` is the compiler output.
+Debugging: `make gdb` starts `bin/dsc-gdb`, a source-level debugger with
+gdb's commands (breakpoints, step/next/finish, print variables and structs,
+backtrace); it needs `python3-pyelftools`. Build with `make clean all
+OPT=-O0` for stepping that follows the source. See HOWTO.md step 7. Low
+level: `make halt`, `make step`, `make regs`, `make go`, `make reset`, and
+`bin/dsc-probe read x ADDR N` for memory.
 
 ## The C model
 
@@ -126,7 +129,7 @@ register at X word address `a` is `*(volatile uint16_t *)(a * 2)` (see
 and `docs/README.md`.
 
 Status: the compiler passes differential tests against gcc on the chip
-(about 11,500 results over integer, float and double arithmetic,
+(about 11,700 results over integer, float and double arithmetic,
 structs, calls, varargs, interrupts, printf). It is young: no debug info, no jump tables, no hardware
 multiply yet, and a single-file "link" by dsc-as.
 

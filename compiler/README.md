@@ -60,5 +60,8 @@ lays out the sections itself (code in P memory, data in X memory). See
 
 ## Not done yet
 
-- 64-bit va_arg, jump tables, the hardware multiplier (IMPY etc.), double
-  precision helpers, an ELF object format and linker, debug info.
+- Jump tables, the hardware multiplier (IMPY etc.), an ELF object format
+  and linker.
+- Debug information covers lines, variables and types (`-g`, see
+  docs/compiler-notes.md); there is no call frame information, so
+  tools/dsc-gdb unwinds the stack by reading each function's prologue.

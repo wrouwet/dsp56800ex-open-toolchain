@@ -2,6 +2,8 @@
 #   make         compile and assemble build/hello.bin (+ listing)
 #   make flash   program it with the on-board probe and run it
 #   make uart    open the UART console in this terminal (picocom, 115200 8N1)
+#   make gdb     source-level debugger (tools/dsc-gdb); make clean all OPT=-O0
+#                first for code that steps line by line like the source
 #   make halt | go | step | regs | reset     basic debugging through the probe
 #   make dis     disassemble the image; build/hello.lst has the listing
 
@@ -9,7 +11,9 @@ TOP     := ../..
 # clang/llc: bin/ of the release tarball, or compiler/setup.sh's build
 LLVM    ?= $(firstword $(wildcard $(abspath $(TOP)/bin)) $(abspath $(TOP)/../llvm-build/bin))
 PYTHON  ?= python3
-CC      := $(LLVM)/clang --target=dsc -O2 -ffreestanding -fno-builtin -I$(TOP)/include
+OPT     ?= -O2
+# -g adds debug info (build/hello.dbg); it doesn't change the code
+CC      := $(LLVM)/clang --target=dsc $(OPT) -g -ffreestanding -fno-builtin -I$(TOP)/include
 AS      := python3 $(TOP)/tools/dsc-as
 PROBE   := $(PYTHON) $(TOP)/tools/dsc-probe
 
@@ -40,6 +44,9 @@ flash: $(OUT).bin
 uart:
 	$(TOP)/tools/uart-console
 
+gdb: $(OUT).bin
+	$(PYTHON) $(TOP)/tools/dsc-gdb $<
+
 halt go step regs reset:
 	$(PROBE) $@
 
@@ -49,4 +56,4 @@ dis: $(OUT).bin
 clean:
 	rm -rf build
 
-.PHONY: all flash uart clean halt go step regs reset dis
+.PHONY: all flash uart gdb clean halt go step regs reset dis

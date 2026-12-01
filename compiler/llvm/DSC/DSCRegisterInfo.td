@@ -35,35 +35,42 @@ class DSCRegWithSubregs<bits<16> enc, string n, list<Register> subregs>
   let CoveredBySubRegs = 1;
 }
 
-def X0 : DSCReg<0, "X0">;
-def Y0 : DSCReg<1, "Y0">;
-def Y1 : DSCReg<2, "Y1">;
+// DWARF register numbers: there is no published numbering for this core.
+// 16-bit registers use the OSBDM probe's register numbers (tools/dsc-probe
+// REGS), the 32-bit pairs 64 and up; tools/dsc-gdb maps them back.
+def X0 : DSCReg<0, "X0">, DwarfRegNum<[0]>;
+def Y0 : DSCReg<1, "Y0">, DwarfRegNum<[1]>;
+def Y1 : DSCReg<2, "Y1">, DwarfRegNum<[2]>;
 
-foreach acc = ["A", "B", "C", "D"] in {
-  def acc#"0" : DSCReg<0, acc#"0">;
-  def acc#"1" : DSCReg<0, acc#"1">;
-}
+def A0 : DSCReg<0, "A0">, DwarfRegNum<[3]>;
+def A1 : DSCReg<0, "A1">, DwarfRegNum<[4]>;
+def B0 : DSCReg<0, "B0">, DwarfRegNum<[6]>;
+def B1 : DSCReg<0, "B1">, DwarfRegNum<[7]>;
+def C0 : DSCReg<0, "C0">, DwarfRegNum<[9]>;
+def C1 : DSCReg<0, "C1">, DwarfRegNum<[10]>;
+def D0 : DSCReg<0, "D0">, DwarfRegNum<[12]>;
+def D1 : DSCReg<0, "D1">, DwarfRegNum<[13]>;
 
 // A10 overlaps A1 and A0 but they are not sub-registers: a 16-bit write
 // to an accumulator (MOVE.W x,A) also clears FF0 and sign-extends into FF2,
 // so the register coalescer must never treat A1 as a part of a live A10.
-let Aliases = [A0, A1] in def A10 : DSCReg<0, "A10">;
-let Aliases = [B0, B1] in def B10 : DSCReg<1, "B10">;
-let Aliases = [C0, C1] in def C10 : DSCReg<2, "C10">;
-let Aliases = [D0, D1] in def D10 : DSCReg<3, "D10">;
-def Y   : DSCRegWithSubregs<4, "Y",   [Y0, Y1]>;
+let Aliases = [A0, A1] in def A10 : DSCReg<0, "A10">, DwarfRegNum<[64]>;
+let Aliases = [B0, B1] in def B10 : DSCReg<1, "B10">, DwarfRegNum<[65]>;
+let Aliases = [C0, C1] in def C10 : DSCReg<2, "C10">, DwarfRegNum<[66]>;
+let Aliases = [D0, D1] in def D10 : DSCReg<3, "D10">, DwarfRegNum<[67]>;
+def Y   : DSCRegWithSubregs<4, "Y",   [Y0, Y1]>, DwarfRegNum<[68]>;
 
-def R0 : DSCReg<0, "R0">;
-def R1 : DSCReg<1, "R1">;
-def R2 : DSCReg<2, "R2">;
-def R3 : DSCReg<3, "R3">;
-def R4 : DSCReg<4, "R4">;
-def R5 : DSCReg<5, "R5">;
-def N  : DSCReg<6, "N">;
-def SP : DSCReg<7, "SP">;
+def R0 : DSCReg<0, "R0">, DwarfRegNum<[27]>;
+def R1 : DSCReg<1, "R1">, DwarfRegNum<[28]>;
+def R2 : DSCReg<2, "R2">, DwarfRegNum<[29]>;
+def R3 : DSCReg<3, "R3">, DwarfRegNum<[30]>;
+def R4 : DSCReg<4, "R4">, DwarfRegNum<[31]>;
+def R5 : DSCReg<5, "R5">, DwarfRegNum<[32]>;
+def N  : DSCReg<6, "N">, DwarfRegNum<[26]>;
+def SP : DSCReg<7, "SP">, DwarfRegNum<[23]>;
 
-def SR : DSCReg<0, "SR">;
-def PC : DSCReg<0, "PC">;
+def SR : DSCReg<0, "SR">, DwarfRegNum<[16]>;
+def PC : DSCReg<0, "PC">, DwarfRegNum<[37]>;
 
 // Allocation order: argument registers first, callee-saved last.
 def DR16 : RegisterClass<"DSC", [i16], 16,

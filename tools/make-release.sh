@@ -40,14 +40,14 @@ for path in sys.argv[2:]:
 EOF
 
 # Tools (Python 3 + pyusb), with wrappers in bin/.
-cp -r "$REPO/tools/dsc-as" "$REPO/tools/dsc-objdump" "$REPO/tools/dsc-probe" \
+cp -r "$REPO/tools/dsc-as" "$REPO/tools/dsc-objdump" "$REPO/tools/dsc-probe" "$REPO/tools/dsc-gdb" \
       "$REPO/tools/uart-console" "$REPO/tools/osjtag-update" "$REPO/tools/inc2h" \
       "$REPO/tools/flash-agent" "$OUT/tools/"
 mkdir -p "$OUT/tools/isa"
 cp "$REPO"/tools/isa/*.py "$OUT/tools/isa/"
 mkdir -p "$OUT/isa"
 cp "$REPO/isa/opcodes.json" "$OUT/isa/"
-for t in dsc-as dsc-objdump dsc-probe uart-console osjtag-update; do
+for t in dsc-as dsc-objdump dsc-probe dsc-gdb uart-console osjtag-update; do
     printf '#!/bin/sh\nexec python3 "$(dirname "$0")/../tools/%s" "$@"\n' "$t" > "$OUT/bin/$t"
     chmod +x "$OUT/bin/$t"
 done

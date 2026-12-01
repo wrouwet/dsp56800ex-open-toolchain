@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""dsc-gdb test: build demo.c with -g (at -O0 and -O2), flash it, drive
+dsc-gdb in batch mode and check its answers. Needs the board.
+
+  tests/gdb/run.py [-O0|-O2 ...]
+"""
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.dirname(os.path.dirname(HERE))
+LLVM = os.environ.get("LLVM", os.path.join(os.path.dirname(TOP), "llvm-build", "bin"))
+BUILD = os.path.join(HERE, "build")
+
+# (commands, [regexes that must appear in the output, in order])
+SESSION_O0 = [
+    ("break area2", [r"Breakpoint 1 at P:\w+: area2 at demo.c:22"]),
+    ("run", [r"Breakpoint 1, area2 \(\) at demo.c:22", r"22\s+int16_t a = 0;"]),
+    ("print *s", [r"\*s = \{name = \"tri\", pts = \{\{x = 0, y = 0\}, \{x = 4, y = 0\}, "
+                  r"\{x = 0, y = 3\}\}, n = 3 '\\003', scale = 1.5\}"]),
+    ("print s->pts[2].y", [r"s->pts\[2\]\.y = 3"]),
+    ("bt", [r"#0\s+P:\w+ in area2 \(\) at demo.c:2\d", r"#1\s+P:\w+ in main \(\) at demo.c:48"]),
+    ("finish", [r"Run till exit from area2", r"Value returned: 12"]),
+    ("next", [r"49\s+int32_t s = sum\(table, 5\);"]),
+    ("next", [r"50\s+counter \+= "]),
+    ("print s", [r"s = 150"]),
+    ("print a", [r"a = 12"]),
+    ("print local", [r"local = 7"]),
+    ("print table", [r"table = \{10, 20, 30, 40, 50\}"]),
+    ("print table[3] + 0", [r"= 40"]),
+    ("print/x table[1]", [r"= 0x14"]),
+    ("print mode", [r"mode = FAST"]),
+    ("print greeting", [r"greeting = \(const char \*\) 0x\w+ \"hello\""]),
+    ("print tri.scale", [r"tri\.scale = 1\.5"]),
+    ("print &table[2]", [r"\(.*\*\) 0x\w+"]),
+    ("step", [r"41\s+return sum\(table, 2\)"]),
+    ("print v", [r"v = 7"]),
+    ("up", [r"#1\s+main \(\) at demo.c:50"]),
+    ("print local", [r"local = 7"]),
+    ("down", [r"#0\s+twice"]),
+    ("delete", []),
+    ("tbreak demo.c:51", [r"Temporary breakpoint 2 at P:\w+: demo.c:51"]),
+    ("continue", [r"Temporary breakpoint 2, main \(\) at demo.c:51"]),
+    ("set var local = 100", []),
+    ("print local", [r"local = 100"]),
+    ("info locals", [r"local = 100"]),
+    ("x/5dh &table", [r"10\s+20\s+30\s+40\s+50"]),
+    ("info registers sp pc", [r"sp = 0x\w+\s+pc = 0x\w+"]),
+]
+SESSION_O2 = [
+    # Everything is inlined into main at -O2.
+    ("break sum", [r"Breakpoint 1 at P:\w+: sum at demo.c:3\d"]),
+    ("run", [r"Breakpoint 1, sum \(\) \(inlined into main\) at demo.c:3\d"]),
+    ("bt", [r"#0\s+P:\w+ in sum \(\) \(inlined into main\)"]),
+    ("print tri.pts[1].x", [r"= 4"]),
+    ("print table", [r"table = \{10, 20, 30, 40, 50\}"]),
+    ("print greeting", [r"\"hello\""]),
+    ("info locals", []),
+    ("next", [r"\d+\s+"]),
+    ("delete", []),
+    ("break demo.c:51", [r"Breakpoint 2 at P:\w+: demo.c:5\d"]),
+    ("continue", [r"Breakpoint 2, main \(\) at demo.c:5\d"]),
+    ("print counter", [r"counter = -?\d+"]),
+]
+
+
+def sh(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode:
+        sys.exit(f"failed: {' '.join(cmd)}\n{r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def build(opt):
+    os.makedirs(BUILD, exist_ok=True)
+    s = os.path.join(BUILD, f"demo{opt}.s")
+    sh([os.path.join(LLVM, "clang"), "--target=dsc", opt, "-g", "-ffreestanding",
+        "-fno-builtin", "-S", os.path.join(HERE, "demo.c"), "-o", s])
+    rt = os.path.join(TOP, "runtime")
+    sh(["make", "-s", "-C", rt, f"LLVM={LLVM}"])
+    libs = sorted(os.path.join(rt, "build", f) for f in os.listdir(os.path.join(rt, "build"))
+                  if f.endswith(".s"))
+    image = os.path.join(BUILD, f"demo{opt}.bin")
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), "-o", image,
+        os.path.join(rt, "crt0.asm"), s] + [x for lib in libs for x in ("-L", lib)])
+    return image
+
+
+def session(image, steps):
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-probe"), "flash", "0", image])
+    args = [sys.executable, os.path.join(TOP, "tools", "dsc-gdb"), "--batch", image]
+    for c, _ in steps:
+        args += ["-ex", c]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=600)
+    out = r.stdout + r.stderr
+    # Split the transcript per command and check each part.
+    parts = re.split(r"^\(dsc-gdb\) ", out, flags=re.M)[1:]
+    fails = 0
+    for (c, pats), part in zip(steps, parts):
+        pos = 0
+        for pat in pats:
+            m = re.compile(pat).search(part, pos)
+            if not m:
+                fails += 1
+                print(f"  FAIL {c!r}: no /{pat}/ in:\n    " + part.strip().replace("\n", "\n    "))
+                break
+            pos = m.end()
+    if len(parts) < len(steps):
+        fails += 1
+        print(f"  FAIL: only {len(parts)} of {len(steps)} commands ran\n{out[-2000:]}")
+    return fails, out
+
+
+def main():
+    opts = sys.argv[1:] or ["-O0", "-O2"]
+    total = 0
+    for opt in opts:
+        image = build(opt)
+        steps = SESSION_O0 if opt == "-O0" else SESSION_O2
+        fails, out = session(image, steps)
+        if os.environ.get("SHOW"):
+            print(out)
+        print(f"dsc-gdb {opt}: {'ok' if not fails else f'FAIL {fails}'} ({len(steps)} commands)")
+        total += fails
+    sys.exit(1 if total else 0)
+
+
+if __name__ == "__main__":
+    main()

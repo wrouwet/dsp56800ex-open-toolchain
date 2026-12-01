@@ -29,7 +29,7 @@ DSCMCAsmInfo::DSCMCAsmInfo(const Triple &TT, const MCTargetOptions &Options)
   AsciiDirective = nullptr;
   AscizDirective = nullptr;
   UsesELFSectionDirectiveForBSS = true;
-  SupportsDebugInformation = false;
+  SupportsDebugInformation = true;   // DWARF as text; dsc-as collects it
   ExceptionsType = ExceptionHandling::DwarfCFI; // as Triple::dsc says
   // Output is always text for dsc-as: pass inline asm through verbatim.
   UseIntegratedAssembler = false;

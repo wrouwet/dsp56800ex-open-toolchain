@@ -20,6 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
 LLVM = os.environ.get("LLVM", os.path.join(os.path.dirname(TOP), "llvm-build", "bin"))
 BUILD = os.path.join(HERE, "build")
+# TFLAGS: extra flags for the target build only, e.g. TFLAGS="-O0 -g"
+TFLAGS = os.environ.get("TFLAGS", "").split()
 CFLAGS = ["-O2", "-fwrapv", "-I" + HERE, "-I" + os.path.join(os.path.dirname(TOP), "llvm-project", "compiler-rt", "lib", "builtins")]
 
 
@@ -78,7 +80,7 @@ def target_build(test, name, extra_c=()):
     for src in srcs:
         out = os.path.join(BUILD, f"{name}.{os.path.basename(src)[:-2]}.s")
         sh([os.path.join(LLVM, "clang"), "--target=dsc", "-ffreestanding", "-fno-builtin", "-S"]
-           + CFLAGS + [src, "-o", out])
+           + CFLAGS + TFLAGS + [src, "-o", out])
         asm.append(out)
     image = os.path.join(BUILD, name + ".bin")
     lst = os.path.join(BUILD, name + ".lst")

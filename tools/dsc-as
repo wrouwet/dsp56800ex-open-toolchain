@@ -41,6 +41,7 @@ used; the listing gives addresses, words and source.
 import argparse
 import ast
 import operator
+import json
 import os
 import re
 import struct
@@ -161,7 +162,7 @@ def expand_rept(lines):
     return out
 
 
-IGNORED_DIRECTIVES = (".globl", ".global", ".local", ".type", ".size", ".file",
+IGNORED_DIRECTIVES = (".globl", ".global", ".local", ".type", ".size",
                       ".ident", ".addrsig", ".addrsig_sym", ".hidden", ".protected",
                       ".cfi_sections", ".cfi_startproc", ".cfi_endproc", ".cfi_def_cfa_offset",
                       ".cfi_offset", ".cfi_def_cfa", ".cfi_restore")
@@ -177,7 +178,9 @@ def section_kind(name):
         return "bss"
     if name.startswith((".data", ".rodata", ".sdata", ".srodata")):
         return "data"
-    return None                         # .note.GNU-stack, .comment, .debug_*
+    if name.startswith(".debug_"):
+        return "debug"                  # assembled separately, see assemble_debug
+    return None                         # .note.GNU-stack, .comment
 
 
 class Layout:
@@ -196,6 +199,9 @@ class Layout:
                 "__data_end": self.xbase + data_words, "__data_words": data_words,
                 "__bss_start": bss_start, "__bss_end": bss_end,
                 "__bss_words": bss_end - bss_start, "__end": bss_end}
+
+
+files = {}                              # (source, .file number) -> path
 
 
 def assemble(lines, defines, hazard_nops=True, xbase=0x10):
@@ -230,12 +236,14 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
         section = "text"
         pc = 0
         text_end = 0
+        loc = None                      # current .loc: (path, file, line, is_stmt)
         prev = None                     # previous instruction, for hazards
         for ln in lines:
             text = ln.text.strip()
             ln.addr = pc
             ln.xaddr = None
             ln.words = []
+            ln.loc = None
             if not text:
                 continue
 
@@ -260,7 +268,24 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                 continue
             if low in IGNORED_DIRECTIVES:
                 continue
-            if section is None:
+            if low == ".file":
+                m = re.match(r'^\.file\s+(\d+)\s+"([^"]*)"(?:\s+"([^"]*)")?', text)
+                if m:
+                    d, name = (m.group(2), m.group(3)) if m.group(3) else ("", m.group(2))
+                    comp = files.get((ln.path, "dir"), "")
+                    if m.group(1) == "0":       # file 0's directory: the compilation dir
+                        files[(ln.path, "dir")] = comp = d
+                    elif d and not os.path.isabs(d):
+                        d = os.path.join(comp, d)
+                    files[(ln.path, int(m.group(1)))] = os.path.normpath(
+                        name if os.path.isabs(name) or not d else os.path.join(d, name))
+                continue
+            if low == ".loc":
+                f = text.split()
+                loc = (ln.path, int(f[1]), int(f[2]),
+                       0 if "is_stmt" in f and f[f.index("is_stmt") + 1] == "0" else 1)
+                continue
+            if section is None or section == "debug":
                 continue
             if low in (".comm", ".lcomm") and section == "text":
                 section_was, section = "text", "bss"
@@ -375,6 +400,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
             if final and len(words) < n:
                 words = words + [0xE700] * (n - len(words))     # pad with NOP
             ln.words = [0xE700] * ln.nops + words
+            ln.loc = loc
             pc += n
             text_end = max(text_end, pc)
         new = (xoff["data"], xoff["bss"], text_end)
@@ -390,6 +416,118 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
     if len(data) & 1:
         data.append(0)
     return symbols, layout, list(struct.unpack(f"<{len(data) // 2}H", bytes(data)))
+
+
+def _uleb(v):
+    out = bytearray()
+    while True:
+        b, v = v & 0x7F, v >> 7
+        out.append(b | (0x80 if v else 0))
+        if not v:
+            return bytes(out)
+
+
+def _sleb(v):
+    out = bytearray()
+    while True:
+        b, v = v & 0x7F, v >> 7
+        done = (v == 0 and not b & 0x40) or (v == -1 and b & 0x40)
+        out.append(b | (0 if done else 0x80))
+        if done:
+            return bytes(out)
+
+
+def assemble_debug(lines, symbols):
+    """Assemble the .debug_* sections of all files, concatenated per section
+    as a linker would. Labels in them are byte offsets into the merged
+    section; a section's name stands for the start of the current file's
+    contribution; code labels are P word addresses (so DW_AT_low_pc and
+    friends are word addresses, and lengths are in words)."""
+    labels = {}
+    for _ in range(10):
+        out = {}
+        starts = {}
+        new_labels = {}
+        section = None
+        for ln in lines:
+            text = ln.text.strip()
+            if not text:
+                continue
+            low = text.split(None, 1)[0].lower()
+            if low in (".text", ".data", ".bss"):
+                section = None
+                continue
+            if low == ".section":
+                name = text.split(None, 1)[1].split(",")[0].strip().strip('"')
+                section = name if name.startswith(".debug_") else None
+                if section:
+                    buf = out.setdefault(section, bytearray())
+                    starts.setdefault((ln.path, section), len(buf))
+                continue
+            if section is None or low in IGNORED_DIRECTIVES or low in (".file", ".loc", ".weak"):
+                continue
+            buf = out[section]
+            m = re.match(r"^([A-Za-z_.][\w.]*):\s*(.*)$", text)
+            if m:
+                new_labels[m.group(1)] = len(buf)
+                text = m.group(2).strip()
+                if not text:
+                    continue
+                low = text.split(None, 1)[0].lower()
+            args = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
+            env = dict(symbols)
+            env.update(labels)
+            env.update({sec: off for (path, sec), off in starts.items() if path == ln.path})
+
+            def ev(x):
+                try:
+                    return evaluate(x, env, False)
+                except Undefined:
+                    return 0
+            if low in DATA_SIZES:
+                size = DATA_SIZES[low]
+                for x in args.split(","):
+                    buf += (ev(x) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
+            elif low == ".uleb128":
+                for x in args.split(","):
+                    buf += _uleb(ev(x) & ((1 << 64) - 1))
+            elif low == ".sleb128":
+                for x in args.split(","):
+                    buf += _sleb(ev(x))
+            elif low in (".asciz", ".ascii", ".string"):
+                m = re.match(r'^"((?:[^"\\]|\\.)*)"$', args.strip())
+                buf += m.group(1).encode().decode("unicode_escape").encode("latin-1")
+                if low != ".ascii":
+                    buf.append(0)
+            elif low in (".p2align", ".align", ".balign"):
+                a = ev(args.split(",")[0])
+                n = 1 << a if low != ".balign" else a
+                buf += bytes(-len(buf) % n)
+            elif low in (".zero", ".space", ".skip"):
+                buf += bytes(ev(args.split(",")[0]))
+            else:
+                raise dsc_asm.AsmError(f"{ln.where()}: not allowed in a debug section: {text}")
+        if new_labels == labels:
+            break
+        labels = new_labels
+    return {k: bytes(v) for k, v in out.items()}
+
+
+def line_table(lines):
+    """(address, file, line, is_stmt) where the source position changes."""
+    names, table, last = [], [], None
+    for ln in lines:
+        if not ln.words or not getattr(ln, "loc", None):
+            continue
+        path, fno, line, stmt = ln.loc
+        name = files.get((path, fno), path)
+        if name not in names:
+            names.append(name)
+        entry = (names.index(name), line, stmt)
+        if entry != last:
+            table.append([ln.addr + getattr(ln, "nops", 0), *entry])
+            last = entry
+    return names, table
 
 
 _DEF = re.compile(r"^\s*([A-Za-z_][\w.]*)\s*(?::|=)")
@@ -444,6 +582,7 @@ def main():
     ap.add_argument("-D", dest="defines", action="append", default=[])
     ap.add_argument("-L", dest="libs", action="append", default=[],
                     help="library source, included only if needed")
+    ap.add_argument("-g", dest="debug", help="debug info output (default: OUT with .dbg)")
     ap.add_argument("--no-hazard-nops", action="store_true")
     ap.add_argument("--xdata", type=lambda v: int(v, 0), default=0x10,
                     help="X word address of the data sections (default 0x10)")
@@ -476,6 +615,23 @@ def main():
         hi = lo + len(image)
     if a.out:
         open(a.out, "wb").write(struct.pack(f"<{len(image)}H", *image))
+    names, table = line_table(lines)
+    if table:
+        # Debug information for tools/dsc-gdb: line table, symbols and the
+        # assembled DWARF sections (hex), next to the image.
+        try:
+            debug = assemble_debug(lines, symbols)
+        except dsc_asm.AsmError as err:
+            sys.exit(f"dsc-as: {err}")
+        dbg = a.debug or (os.path.splitext(a.out)[0] + ".dbg" if a.out else None)
+        if dbg:
+            x = layout.symbols()
+            with open(dbg, "w") as f:
+                json.dump({"format": "dsc-dbg 1", "files": names,
+                           "lines": table,
+                           "symbols": {k: v for k, v in symbols.items() if ".L" not in k},
+                           "data_start": x["__data_start"], "text_end": layout.text_end,
+                           "dwarf": {k: v.hex() for k, v in debug.items()}}, f)
     if a.listing:
         with open(a.listing, "w") as f:
             f.write(f"; image P:{lo:06x}..P:{hi - 1:06x}\n")

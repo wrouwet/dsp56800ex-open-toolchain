@@ -82,3 +82,29 @@ pointers).
 Multiply, divide and remainder use libgcc-named helpers (`runtime/libgcc.c`);
 64-bit helpers and soft float are compiler-rt's C sources, compiled with
 this compiler. `runtime/printf.c` provides the printf family.
+
+## Debug information
+
+`clang -g` emits DWARF 5 as assembler text; `dsc-as` turns it into
+`IMAGE.dbg` (JSON: the line table built from `.loc`, the symbols, and the
+`.debug_*` sections assembled as bytes, concatenated per section the way a
+linker would). `tools/dsc-gdb` reads it with pyelftools. `-g` does not
+change the generated code.
+
+Conventions a DWARF consumer needs:
+
+- Code addresses (`DW_AT_low_pc`, line table, location list ranges) are P
+  word addresses; `DW_AT_high_pc` and other lengths are in words.
+- `DW_OP_addr` / `DW_OP_addrx` give a data symbol's X *word* address; the C
+  (byte) address is twice that.
+- The frame base is SP (`DW_OP_reg23`). `DW_OP_fbreg N` means the byte
+  address 2*SP + N, valid once the prologue (`adda #k,SP`) has run.
+- Register values in `DW_OP_bregN` are byte addresses (pointers in R0-R5),
+  except SP, which holds a word address.
+- DWARF register numbers (there is no published numbering): the probe's
+  register numbers for 16-bit registers (X0 0, Y0 1, Y1 2, A0 3, A1 4, B0 6,
+  B1 7, C0 9, C1 10, D0 12, D1 13, SR 16, SP 23, N 26, R0-R5 27-32, PC 37)
+  and 64-68 for the 32-bit pairs A10, B10, C10, D10, Y (high word first).
+- JSR pushes the return address's low 16 bits, then SR; SR bits 14..10 hold
+  the return address's upper 5 bits. On entry to a function the return
+  address is at X:(SP-1) and SR at X:(SP); the caller's SP is SP-2.

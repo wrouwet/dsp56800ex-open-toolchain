@@ -1,0 +1,1845 @@
+#!/usr/bin/env python3
+"""dsc-gdb: source-level debugger for DSP56800E/EX programs on the board.
+
+Uses the on-board OSJTAG probe (like dsc-probe) and the debug information
+dsc-as writes next to the image (IMAGE.dbg, from code compiled with -g).
+
+Usage:
+  dsc-gdb [-ex CMD]... [-x FILE] [--batch] IMAGE.bin
+
+Commands (gdb-style; most have the usual short forms):
+  load                    flash IMAGE and stop at the reset vector
+  run | r                 reset the chip and run (breakpoints stay set)
+  start                   reset and run to main
+  continue | c            resume (Ctrl-C stops)
+  step | s  [N]           next source line, into functions with debug info
+  next | n  [N]           next source line, over calls
+  stepi | si [N]          one instruction
+  nexti | ni [N]          one instruction, over calls
+  finish                  run until the current function returns
+  until | advance LOC     run to LOC
+  break | b  LOC          breakpoint (LOC: function, FILE:LINE, LINE, *ADDR)
+  tbreak LOC              one-shot breakpoint
+  delete | d [N]          delete breakpoint N (or all)
+  info breakpoints | locals | args | registers | frame | line | source
+  backtrace | bt          call stack
+  up | down [N]           select a caller / callee frame
+  print | p [/x] EXPR     variable, member, element, *ptr, &var, $reg, number
+  set var LVALUE = VALUE  change a variable (or $reg)
+  display [/x] EXPR       print EXPR after every stop (undisplay N)
+  x/NFU ADDR              memory: N units, F x|d|u|c, U b|h|w; ADDR may be &var
+  list | l [LOC]          source around the current line or LOC
+  disassemble [LOC]       instructions around PC or of a function
+  halt                    stop the core now
+  monitor reset|hwreset   reset (halted at the reset vector) / pulse RESET
+  quit | q
+
+Hardware: one EOnCE breakpoint comparator. User breakpoints share it with
+next/finish (which use it for the return address); with several user
+breakpoints, only one is armed and the others are checked when the core
+stops, so prefer one breakpoint at a time. The core stops right after the
+first instruction of the breakpoint's line has run.
+
+Data pointers are byte addresses, as in C. X memory is shown as 16-bit
+words at word addresses (x/h), or bytes at byte addresses (x/b).
+"""
+import argparse
+import cmd
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import re
+import shlex
+import struct
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "isa"))
+import dsc56800ex as isa  # noqa: E402
+
+
+def _load_probe():
+    path = os.path.join(HERE, "dsc-probe")
+    loader = importlib.machinery.SourceFileLoader("dsc_probe", path)
+    spec = importlib.util.spec_from_loader("dsc_probe", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+dp = _load_probe()
+
+try:
+    from elftools.dwarf.dwarfinfo import DWARFInfo, DebugSectionDescriptor, DwarfConfig
+    from elftools.dwarf.locationlists import LocationParser, LocationExpr
+    from elftools.dwarf.descriptions import set_global_machine_arch  # noqa: F401
+except ImportError:
+    DWARFInfo = None
+
+# EOnCE registers, in the probe firmware's numbering (after the core
+# registers in dsc-probe's REGS).
+REG_OB0CR, REG_OB0AR1 = 52, 53
+OB0CR_FETCH_HALT = 0xC00000         # PAB fetch match -> enter debug mode
+PC = dp.REGS.index("pc")
+SP = dp.REGS.index("sp")
+# DWARF register numbers (compiler/llvm/DSC/DSCRegisterInfo.td): 0..37 are
+# the probe's register numbers, 64.. the 32-bit pairs as (high, low).
+PAIRS = {64: ("a1", "a0"), 65: ("b1", "b0"), 66: ("c1", "c0"), 67: ("d1", "d0"),
+         68: ("y1", "y0")}
+REG_ALIASES = {"a": 64, "b": 65, "c": 66, "d": 67, "y": 68, "a10": 64, "b10": 65,
+               "c10": 66, "d10": 67}
+
+CALL_RE = re.compile(r"^(jsr|bsr)\b", re.I)
+FLOW_RE = re.compile(r"^(jsr|bsr|jmp|bra|j[a-z]{1,2}|b[a-z]{2}|brset|brclr|rts|rti|frts|"
+                     r"rtid|do|dosp|bfsc|swi|debughlt|illegal|stop|wait)\b", re.I)
+
+
+class DebugError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------
+# Debug information
+
+
+class Function:
+    def __init__(self, name, lo, hi, die=None, cu=None):
+        self.name, self.lo, self.hi, self.die, self.cu = name, lo, hi, die, cu
+
+
+class DebugInfo:
+    def __init__(self, image_path):
+        data = open(image_path, "rb").read()
+        self.image = list(struct.unpack(f"<{len(data) // 2}H", data))
+        dbg_path = os.path.splitext(image_path)[0] + ".dbg"
+        self.lines, self.files, self.symbols, self.dwarf = [], [], {}, None
+        self.functions = []
+        self.dec = isa.Decoder()
+        if not os.path.exists(dbg_path):
+            print(f"no debug information ({dbg_path} not found): build with -g")
+            return
+        d = json.load(open(dbg_path))
+        self.files = d["files"]
+        self.lines = sorted(d["lines"])
+        self.symbols = d["symbols"]
+        self.text_end = d.get("text_end", len(self.image))
+        if DWARFInfo is None:
+            print("pyelftools is not installed: no variables or types "
+                  "(sudo apt install python3-pyelftools, or pip install pyelftools)")
+        elif d.get("dwarf", {}).get(".debug_info"):
+            self._load_dwarf({k: bytes.fromhex(v) for k, v in d["dwarf"].items()})
+        known = {f.lo for f in self.functions}
+        # Functions without DWARF (runtime, assembly): from the symbol table.
+        code = sorted((v, k) for k, v in self.symbols.items()
+                      if v < self.text_end and not k.startswith("__vec_") and
+                      re.match(r"^[A-Za-z_]\w*$", k))
+        for i, (v, k) in enumerate(code):
+            if v not in known:
+                hi = code[i + 1][0] if i + 1 < len(code) else self.text_end
+                self.functions.append(Function(k, v, hi))
+                known.add(v)
+        self.functions.sort(key=lambda f: (f.lo, -(f.die is not None)))
+
+    def _load_dwarf(self, secs):
+        def sd(name):
+            b = secs.get(name)
+            if b is None:
+                return None
+            return DebugSectionDescriptor(io.BytesIO(b), name, None, len(b), 0)
+        self.dwarf = DWARFInfo(
+            config=DwarfConfig(little_endian=True, machine_arch="dsc", default_address_size=4),
+            debug_info_sec=sd(".debug_info"), debug_aranges_sec=None,
+            debug_abbrev_sec=sd(".debug_abbrev"), debug_frame_sec=None, eh_frame_sec=None,
+            debug_str_sec=sd(".debug_str"), debug_loc_sec=None, debug_ranges_sec=None,
+            debug_line_sec=sd(".debug_line"), debug_pubtypes_sec=None,
+            debug_pubnames_sec=None, debug_addr_sec=sd(".debug_addr"),
+            debug_str_offsets_sec=sd(".debug_str_offsets"), debug_line_str_sec=None,
+            debug_loclists_sec=sd(".debug_loclists"),
+            debug_rnglists_sec=sd(".debug_rnglists"), debug_sup_sec=None,
+            gnu_debugaltlink_sec=None, debug_types_sec=None)
+        self.loc_parser = LocationParser(self.dwarf.location_lists())
+        self.globals = {}
+        self.inlines = []               # (lo, hi, name, die, cu)
+        for cu in self.dwarf.iter_CUs():
+            top = cu.get_top_DIE()
+            for die in top.iter_children():
+                name = die_name(die)
+                if die.tag == "DW_TAG_subprogram" and "DW_AT_low_pc" in die.attributes:
+                    lo = die.attributes["DW_AT_low_pc"].value
+                    hi = die.attributes["DW_AT_high_pc"]
+                    hi = lo + hi.value if hi.form != "DW_FORM_addr" else hi.value
+                    self.functions.append(Function(name, lo, hi, die, cu))
+                    self._collect_inlines(die, cu)
+                elif die.tag == "DW_TAG_variable" and name and "DW_AT_location" in die.attributes:
+                    self.globals.setdefault(name, (die, cu))
+
+    def ranges(self, die, cu):
+        """Address ranges [(lo, hi)] of a DIE with low/high pc or DW_AT_ranges."""
+        a = die.attributes
+        if "DW_AT_low_pc" in a and "DW_AT_high_pc" in a:
+            lo = a["DW_AT_low_pc"].value
+            hi = a["DW_AT_high_pc"]
+            return [(lo, lo + hi.value if hi.form != "DW_FORM_addr" else hi.value)]
+        if "DW_AT_ranges" in a:
+            base = cu.get_top_DIE().attributes.get("DW_AT_low_pc")
+            base = base.value if base else 0
+            out = []
+            try:
+                for r in self.dwarf.range_lists().get_range_list_at_offset(
+                        a["DW_AT_ranges"].value, cu=cu):
+                    if hasattr(r, "begin_offset"):
+                        off = 0 if getattr(r, "is_absolute", False) else base
+                        out.append((off + r.begin_offset, off + r.end_offset))
+                    elif hasattr(r, "base_address"):
+                        base = r.base_address
+            except Exception:
+                return []
+            return out
+        return None                     # no ranges: same as the parent
+
+    def _collect_inlines(self, die, cu):
+        for c in die.iter_children():
+            if c.tag == "DW_TAG_inlined_subroutine":
+                for lo, hi in self.ranges(c, cu) or []:
+                    self.inlines.append((lo, hi, die_name(c), c, cu))
+            if c.tag in ("DW_TAG_inlined_subroutine", "DW_TAG_lexical_block"):
+                self._collect_inlines(c, cu)
+
+    def inline_at(self, pc):
+        """Innermost inlined instance containing pc: (name, die, cu) or None."""
+        best = None
+        for lo, hi, name, die, cu in getattr(self, "inlines", []):
+            if lo <= pc < hi and (best is None or hi - lo <= best[1] - best[0]):
+                best = (lo, hi, name, die, cu)
+        return best
+
+    # Lines
+
+    def line_at(self, pc):
+        """(file, line, is_stmt, entry_addr) for pc, or None."""
+        lo, hi = 0, len(self.lines)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.lines[mid][0] <= pc:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo == 0:
+            return None
+        addr, f, line, stmt = self.lines[lo - 1]
+        fn = self.function_at(pc)
+        if fn is None or fn.die is None or not fn.lo <= addr < fn.hi:
+            return None
+        return self.files[f], line, stmt, addr
+
+    def is_line_start(self, pc):
+        i = self._index(pc)
+        return i is not None and self.lines[i][3] == 1
+
+    def _index(self, pc):
+        lo, hi = 0, len(self.lines)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.lines[mid][0] < pc:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo < len(self.lines) and self.lines[lo][0] == pc:
+            return lo
+        return None
+
+    def find_file(self, name):
+        cands = [i for i, f in enumerate(self.files)
+                 if f == name or f.endswith("/" + name) or os.path.basename(f) == name]
+        if not cands:
+            raise DebugError(f"no source file {name} in the debug information")
+        return cands
+
+    def line_addrs(self, file_ids, line):
+        """Address to stop at for a source line: the first statement entry of
+        the line, or of the next line that has code."""
+        best = None
+        for addr, f, ln, stmt in self.lines:
+            if f in file_ids and ln >= line and stmt:
+                if best is None or ln < best[0] or (ln == best[0] and addr < best[1]):
+                    best = (ln, addr)
+        if best is None:
+            raise DebugError(f"no code at or after line {line}")
+        return best[1], best[0]
+
+    # Functions
+
+    def function_at(self, pc):
+        best = None
+        for f in self.functions:
+            if f.lo <= pc < f.hi and (best is None or f.lo > best.lo or
+                                      (f.lo == best.lo and f.die is not None)):
+                best = f
+        return best
+
+    def function(self, name):
+        for f in self.functions:
+            if f.name == name and f.die is not None:
+                return f
+        for f in self.functions:
+            if f.name == name:
+                return f
+        if name in self.symbols:
+            return Function(name, self.symbols[name], self.symbols[name] + 1)
+        inl = sorted(i for i in getattr(self, "inlines", []) if i[2] == name)
+        if inl:
+            f = Function(name, inl[0][0], inl[0][1])
+            f.inlined = len(inl)
+            return f
+        raise DebugError(f"no function {name}")
+
+    def after_prologue(self, fn):
+        """First line entry after the function's first one (skips the frame setup)."""
+        entries = [e for e in self.lines if fn.lo <= e[0] < fn.hi and e[3]]
+        if len(entries) >= 2:
+            return entries[1][0]
+        return fn.lo
+
+    # Code
+
+    def insn(self, addr):
+        i = addr
+        if 0 <= i < len(self.image):
+            return self.dec.decode(addr, self.image[i:i + 4])
+        return None
+
+    def insn_text(self, addr):
+        ins = self.insn(addr)
+        return (ins.text, len(ins)) if ins else ("???", 1)
+
+
+def origin(die):
+    """The DIE that holds name and type: an inlined copy points to it."""
+    for attr in ("DW_AT_abstract_origin", "DW_AT_specification"):
+        if attr in die.attributes:
+            return origin(die.get_DIE_from_attribute(attr))
+    return die
+
+
+def die_name(die):
+    a = die.attributes.get("DW_AT_name")
+    if a is None:
+        o = origin(die)
+        if o is not die:
+            return die_name(o)
+        return ""
+    v = a.value
+    return v.decode() if isinstance(v, bytes) else str(v)
+
+
+def strip_type(t):
+    while t is not None and t.tag in ("DW_TAG_typedef", "DW_TAG_const_type",
+                                      "DW_TAG_volatile_type", "DW_TAG_restrict_type",
+                                      "DW_TAG_atomic_type"):
+        t = t.get_DIE_from_attribute("DW_AT_type") if "DW_AT_type" in t.attributes else None
+    return t
+
+
+def type_name(t):
+    if t is None:
+        return "void"
+    tag = t.tag
+    if tag == "DW_TAG_base_type":
+        return die_name(t)
+    if tag in ("DW_TAG_typedef",):
+        return die_name(t)
+    sub = t.get_DIE_from_attribute("DW_AT_type") if "DW_AT_type" in t.attributes else None
+    if tag == "DW_TAG_pointer_type":
+        return type_name(sub) + " *"
+    if tag == "DW_TAG_const_type":
+        return "const " + type_name(sub)
+    if tag == "DW_TAG_volatile_type":
+        return "volatile " + type_name(sub)
+    if tag == "DW_TAG_structure_type":
+        return "struct " + (die_name(t) or "{...}")
+    if tag == "DW_TAG_union_type":
+        return "union " + (die_name(t) or "{...}")
+    if tag == "DW_TAG_enumeration_type":
+        return "enum " + (die_name(t) or "{...}")
+    if tag == "DW_TAG_array_type":
+        return type_name(sub) + "".join(f"[{n}]" for n in array_dims(t))
+    if tag == "DW_TAG_subroutine_type":
+        return type_name(sub) + " (*)()"
+    return tag[7:]
+
+
+def type_size(t):
+    t = strip_type(t)
+    if t is None:
+        return 0
+    if "DW_AT_byte_size" in t.attributes:
+        return t.attributes["DW_AT_byte_size"].value
+    if t.tag == "DW_TAG_pointer_type":
+        return 4
+    if t.tag == "DW_TAG_array_type":
+        n = 1
+        for d in array_dims(t):
+            n *= d
+        return n * type_size(t.get_DIE_from_attribute("DW_AT_type"))
+    return 0
+
+
+def array_dims(t):
+    dims = []
+    for c in t.iter_children():
+        if c.tag == "DW_TAG_subrange_type":
+            if "DW_AT_count" in c.attributes:
+                dims.append(c.attributes["DW_AT_count"].value)
+            elif "DW_AT_upper_bound" in c.attributes:
+                dims.append(c.attributes["DW_AT_upper_bound"].value + 1)
+            else:
+                dims.append(0)
+    return dims
+
+
+# --------------------------------------------------------------------------
+# Target access
+
+
+class Target:
+    def __init__(self):
+        self.p = dp.Probe()
+        self.p.init()
+        self.regcache = {}
+        self.armed = None
+
+    def close(self):
+        try:
+            self.disarm()
+        except Exception:
+            pass
+        self.p.close()
+
+    def halted(self):
+        return self.p.halted()
+
+    def halt(self):
+        self.p.cmd([dp.CMD_HALT])
+        self.regcache = {}
+
+    def go(self):
+        self.regcache = {}
+        self.p.cmd([dp.CMD_GO])
+
+    def stepi(self):
+        self.regcache = {}
+        self.p.cmd([dp.CMD_STEP])
+
+    def reg(self, n):
+        if isinstance(n, str):
+            n = dp.REGS.index(n)
+        if n not in self.regcache:
+            self.regcache[n] = self.p.read_reg(n)
+        return self.regcache[n]
+
+    def set_reg(self, n, v):
+        if isinstance(n, str):
+            n = dp.REGS.index(n)
+        self.p.write_reg(n, v)
+        self.regcache.pop(n, None)
+
+    def dwarf_reg(self, n):
+        """Value of DWARF register n (see PAIRS)."""
+        if n in PAIRS:
+            hi, lo = PAIRS[n]
+            return ((self.reg(hi) & 0xFFFF) << 16) | (self.reg(lo) & 0xFFFF)
+        if n < len(dp.REGS):
+            return self.reg(n)
+        raise DebugError(f"unknown DWARF register {n}")
+
+    def set_dwarf_reg(self, n, v):
+        if n in PAIRS:
+            hi, lo = PAIRS[n]
+            self.set_reg(hi, (v >> 16) & 0xFFFF)
+            self.set_reg(lo, v & 0xFFFF)
+        else:
+            self.set_reg(n, v)
+
+    def words(self, space, addr, n):
+        out = []
+        while n > 0:
+            k = min(n, 512)
+            out += self.p.read_words(space, addr, k)
+            addr += k
+            n -= k
+        return out
+
+    def read_bytes(self, byte_addr, n):
+        """Bytes of X memory (byte addresses; low byte of word w is 2w)."""
+        if n <= 0:
+            return b""
+        w0, w1 = byte_addr // 2, (byte_addr + n + 1) // 2
+        raw = struct.pack(f"<{w1 - w0}H", *self.words("x", w0, w1 - w0))
+        off = byte_addr - 2 * w0
+        return raw[off:off + n]
+
+    def write_bytes(self, byte_addr, data):
+        w0, w1 = byte_addr // 2, (byte_addr + len(data) + 1) // 2
+        raw = bytearray(struct.pack(f"<{w1 - w0}H", *self.words("x", w0, w1 - w0)))
+        off = byte_addr - 2 * w0
+        raw[off:off + len(data)] = data
+        self.p.write_words("x", w0, list(struct.unpack(f"<{w1 - w0}H", bytes(raw))))
+
+    def arm(self, addr):
+        if self.armed == addr:
+            return
+        self.p.write_reg(REG_OB0CR, 0)
+        if addr is not None:
+            self.p.write_reg(REG_OB0AR1, addr)
+            self.p.write_reg(REG_OB0CR, OB0CR_FETCH_HALT)
+        self.armed = addr
+
+    def disarm(self):
+        self.p.write_reg(REG_OB0CR, 0)
+        self.armed = None
+
+
+# --------------------------------------------------------------------------
+# DWARF expressions
+
+
+class Loc:
+    """Where a value lives: list of pieces (kind, value, nbytes); kind is
+    'mem' (byte address), 'reg' (DWARF register), 'value' or 'none'."""
+    def __init__(self, pieces):
+        self.pieces = pieces
+
+    def is_mem(self):
+        return len(self.pieces) == 1 and self.pieces[0][0] == "mem"
+
+    def addr(self):
+        return self.pieces[0][1] if self.is_mem() else None
+
+
+def eval_expr(ops, target, frame, cu, dinfo, size):
+    stack = []
+    pieces = []
+    in_reg = None
+    for op in ops:
+        name, args = op.op_name, op.args
+        if name.startswith("DW_OP_lit"):
+            stack.append(int(name[9:]))
+        elif name.startswith("DW_OP_reg") and name != "DW_OP_regx" and name[9:].isdigit():
+            in_reg = int(name[9:])
+        elif name == "DW_OP_regx":
+            in_reg = args[0]
+        elif name.startswith("DW_OP_breg") and name != "DW_OP_bregx":
+            stack.append(reg_as_byte_ptr(target, int(name[10:])) + args[0])
+        elif name == "DW_OP_bregx":
+            stack.append(reg_as_byte_ptr(target, args[0]) + args[1])
+        elif name == "DW_OP_fbreg":
+            stack.append(2 * frame.sp + args[0])
+        elif name == "DW_OP_call_frame_cfa":
+            stack.append(2 * frame.sp)
+        elif name in ("DW_OP_addr", "DW_OP_addrx", "DW_OP_GNU_addr_index"):
+            a = args[0]
+            if name != "DW_OP_addr":
+                a = dinfo.dwarf.get_addr(cu, a)
+            stack.append(2 * a)                 # data symbols are word addresses
+        elif name in ("DW_OP_const1u", "DW_OP_const2u", "DW_OP_const4u", "DW_OP_const8u",
+                      "DW_OP_const1s", "DW_OP_const2s", "DW_OP_const4s", "DW_OP_const8s",
+                      "DW_OP_constu", "DW_OP_consts"):
+            stack.append(args[0])
+        elif name == "DW_OP_plus_uconst":
+            stack.append(stack.pop() + args[0])
+        elif name in ("DW_OP_plus", "DW_OP_minus", "DW_OP_mul", "DW_OP_div", "DW_OP_mod",
+                      "DW_OP_and", "DW_OP_or", "DW_OP_xor", "DW_OP_shl", "DW_OP_shr",
+                      "DW_OP_shra"):
+            b, a = stack.pop(), stack.pop()
+            stack.append({"DW_OP_plus": lambda: a + b, "DW_OP_minus": lambda: a - b,
+                          "DW_OP_mul": lambda: a * b,
+                          "DW_OP_div": lambda: int(a / b) if b else 0,
+                          "DW_OP_mod": lambda: a % b if b else 0,
+                          "DW_OP_and": lambda: a & b, "DW_OP_or": lambda: a | b,
+                          "DW_OP_xor": lambda: a ^ b, "DW_OP_shl": lambda: a << b,
+                          "DW_OP_shr": lambda: (a & 0xFFFFFFFF) >> b,
+                          "DW_OP_shra": lambda: a >> b}[name]())
+        elif name == "DW_OP_neg":
+            stack.append(-stack.pop())
+        elif name == "DW_OP_not":
+            stack.append(~stack.pop())
+        elif name == "DW_OP_dup":
+            stack.append(stack[-1])
+        elif name == "DW_OP_drop":
+            stack.pop()
+        elif name == "DW_OP_swap":
+            stack[-1], stack[-2] = stack[-2], stack[-1]
+        elif name == "DW_OP_over":
+            stack.append(stack[-2])
+        elif name in ("DW_OP_deref", "DW_OP_deref_size"):
+            n = args[0] if name == "DW_OP_deref_size" else 4
+            stack.append(int.from_bytes(target.read_bytes(stack.pop(), n), "little"))
+        elif name in ("DW_OP_convert", "DW_OP_GNU_convert", "DW_OP_nop"):
+            pass
+        elif name == "DW_OP_stack_value":
+            pieces_kind = ("value", stack.pop() if stack else 0)
+            stack.append(pieces_kind)
+        elif name == "DW_OP_implicit_value":
+            stack.append(("value", int.from_bytes(bytes(args[1]), "little")))
+        elif name == "DW_OP_piece":
+            n = args[0]
+            if in_reg is not None:
+                pieces.append(("reg", in_reg, n))
+            elif stack:
+                v = stack.pop()
+                pieces.append((v[0], v[1], n) if isinstance(v, tuple) else ("mem", v, n))
+            else:
+                pieces.append(("none", 0, n))
+            in_reg = None
+        else:
+            raise DebugError(f"unsupported DWARF operation {name}")
+    if pieces:
+        return Loc(pieces)
+    if in_reg is not None:
+        return Loc([("reg", in_reg, size)])
+    if not stack:
+        return Loc([("none", 0, size)])
+    v = stack.pop()
+    if isinstance(v, tuple):
+        return Loc([(v[0], v[1], size)])
+    return Loc([("mem", v, size)])
+
+
+def reg_as_byte_ptr(target, n):
+    """breg: the register holds an address; SP holds a word address."""
+    v = target.dwarf_reg(n)
+    if n == SP:
+        return 2 * v
+    return v
+
+
+# --------------------------------------------------------------------------
+# Values
+
+
+class Value:
+    def __init__(self, type_die, data=None, loc=None, name=""):
+        self.type, self.data, self.loc, self.name = type_die, data, loc, name
+
+
+class Frame:
+    def __init__(self, pc, sp, fn, level=0):
+        self.pc, self.sp, self.fn, self.level = pc, sp, fn, level
+
+
+class Debugger(cmd.Cmd):
+    prompt = "(dsc-gdb) "
+
+    def __init__(self, image):
+        super().__init__()
+        self.image_path = image
+        self.di = DebugInfo(image)
+        self.t = Target()
+        self.bps = []                   # dicts: num, addr, desc, temp, enabled
+        self.bp_num = 0
+        self.displays = []
+        self.frames = None
+        self.sel = 0
+        self.last_list = None
+        self.lastcmd_repeat = ("step", "next", "stepi", "nexti", "s", "n", "si", "ni",
+                               "continue", "c", "x", "list", "l")
+        self.src_cache = {}
+        self.batch = False
+
+    # Plumbing
+
+    def emptyline(self):
+        if self.lastcmd and self.lastcmd.split()[0] in self.lastcmd_repeat:
+            return self.onecmd(self.lastcmd)
+
+    def default(self, line):
+        print(f"unknown command: {line.split()[0]} (help: help)")
+
+    def onecmd(self, line):
+        try:
+            return super().onecmd(line)
+        except DebugError as e:
+            print(e)
+        except dp.ProbeError as e:
+            print(f"probe: {e}")
+        except KeyboardInterrupt:
+            self.t.halt()
+            print("\ninterrupted")
+            self.stopped()
+
+    def do_EOF(self, arg):
+        print()
+        return True
+
+    def do_quit(self, arg):
+        """Leave the debugger (the core keeps running if it was running)."""
+        return True
+    do_q = do_quit
+
+    def need_halted(self):
+        if not self.t.halted():
+            raise DebugError("the core is running: halt it first (halt, or Ctrl-C after continue)")
+
+    # Frames
+
+    def frame_size(self, fn, pc):
+        """Words the function's code has added to SP by pc (adda/suba #k,SP)."""
+        size = 0
+        if fn is None:
+            return 0
+        a = fn.lo
+        while a < pc:
+            text, n = self.di.insn_text(a)
+            m = re.match(r"^(adda|suba)\s+#(-?)\$?([0-9a-fA-F]+),SP(,SP)?$", text, re.I)
+            if m:
+                k = int(m.group(3), 16 if "$" in text else 10)
+                k = -k if m.group(2) else k
+                size += k if m.group(1).lower() == "adda" else -k
+            a += n
+        return size
+
+    def unwind(self, limit=32):
+        pc, sp = self.t.reg(PC), self.t.reg(SP)
+        frames = []
+        for level in range(limit):
+            fn = self.di.function_at(pc)
+            frames.append(Frame(pc, sp, fn, level))
+            if fn is None or fn.name in ("main", "_start", "__start", "start") or \
+                    fn.name.startswith("__vec"):
+                break
+            k = self.frame_size(fn, pc)
+            sp_in = sp - k                  # SP on entry: return address on top
+            ret = self.return_address(sp_in)
+            if ret is None or ret == 0 or ret >= len(self.di.image):
+                break
+            pc, sp = ret, sp_in - 2
+            if self.di.function_at(pc) is None:
+                break
+        return frames
+
+    def return_address(self, sp_in):
+        """JSR pushes the return address's low 16 bits, then SR, whose bits
+        14..10 hold the upper 5 bits of the PC: X:(SP-1) and X:(SP)."""
+        lo, sr = self.t.words("x", sp_in - 1, 2)
+        return lo | (((sr >> 10) & 0x1F) << 16)
+
+    def cur_frame(self):
+        if self.frames is None:
+            self.frames = self.unwind()
+            self.sel = 0
+        return self.frames[min(self.sel, len(self.frames) - 1)]
+
+    # Stopping
+
+    def where(self, frame, show_line=True):
+        fn = frame.fn
+        li = self.di.line_at(frame.pc)
+        name = fn.name if fn else "??"
+        inl = self.di.inline_at(frame.pc) if fn and fn.die is not None else None
+        if inl and frame.level == 0:
+            s = f"{inl[2]} () (inlined into {name})"
+        else:
+            s = f"{name} ()"
+        if li:
+            s += f" at {os.path.basename(li[0])}:{li[1]}"
+        else:
+            s += f" at P:{frame.pc:06x}"
+        return s, li
+
+    def stopped(self, reason=None):
+        self.frames = None
+        self.sel = 0
+        f = self.cur_frame()
+        s, li = self.where(f)
+        if reason:
+            print(f"{reason}, {s}")
+        if li:
+            print(self.source_line(li[0], li[1]))
+        else:
+            text, _ = self.di.insn_text(f.pc)
+            print(f"P:{f.pc:06x}  {text}")
+        for i, (fmt, expr) in enumerate(self.displays, 1):
+            try:
+                print(f"{i}: {expr} = {self.format_expr(expr, fmt)}")
+            except DebugError as e:
+                print(f"{i}: {expr}: {e}")
+
+    def source_line(self, path, line):
+        lines = self.source(path)
+        text = lines[line - 1].rstrip("\n") if lines and 0 < line <= len(lines) else ""
+        return f"{line}\t{text}"
+
+    def source(self, path):
+        if path not in self.src_cache:
+            try:
+                self.src_cache[path] = open(path, errors="replace").readlines()
+            except OSError:
+                self.src_cache[path] = None
+        return self.src_cache[path]
+
+    # Breakpoint logic
+
+    def is_real_hit(self, bp_addr, pc, sp_limit=None):
+        """The EOnCE trigger matches instruction fetches, also prefetches that
+        are then not executed (the word after a taken branch). When the
+        instruction at bp_addr really runs, the core stops right after it."""
+        text, n = self.di.insn_text(bp_addr)
+        if sp_limit is not None and self.t.reg(SP) > sp_limit:
+            return False
+        if FLOW_RE.match(text):
+            return True                 # can't tell where it went: accept
+        return pc == bp_addr + n
+
+    def pick_armed(self):
+        live = [b for b in self.bps if b["enabled"]]
+        return live[0]["addr"] if live else None
+
+    def resume(self, temp_addr=None, sp_limit=None, accept=None):
+        """Run until a breakpoint (or temp_addr) is really hit, or Ctrl-C.
+        accept(pc), if given, decides whether a stop at temp_addr counts."""
+        self.need_halted()
+        pc = self.t.reg(PC)
+        # Standing on a breakpoint: step off it first.
+        user = {b["addr"]: b for b in self.bps if b["enabled"]}
+        target_addr = temp_addr if temp_addr is not None else self.pick_armed()
+        if target_addr is None and self.batch:
+            raise DebugError("no breakpoint: the program would run until Ctrl-C")
+        if target_addr is not None and pc == target_addr:
+            self.t.stepi()
+        false_hits = 0
+        self.t.arm(target_addr)
+        self.t.go()
+        try:
+            while True:
+                time.sleep(0.01)
+                if not self.t.halted():
+                    continue
+                self.t.regcache = {}
+                pc = self.t.reg(PC)
+                if target_addr is not None:
+                    if accept is not None:
+                        if accept(pc):
+                            break
+                    elif self.is_real_hit(target_addr, pc, sp_limit):
+                        break
+                false_hits += 1
+                self.t.go()
+        except KeyboardInterrupt:
+            self.t.halt()
+            self.t.disarm()
+            print("\ninterrupted")
+            self.stopped()
+            return None
+        self.t.disarm()
+        return target_addr
+
+    def run_until_return(self, fn, ret, caller_sp):
+        """Run until fn returns to ret with SP back at caller_sp. With a single
+        RTS in fn, stop on it: the core halts right after it, at ret exactly.
+        Otherwise stop on ret itself (one instruction later)."""
+        rts = []
+        if fn is not None:
+            a = fn.lo
+            while a < fn.hi:
+                text, n = self.di.insn_text(a)
+                if re.match(r"^rts\b", text, re.I):
+                    rts.append(a)
+                a += n
+        if len(rts) == 1:
+            return self.resume(temp_addr=rts[0],
+                               accept=lambda pc: pc == ret and self.t.reg(SP) == caller_sp)
+        return self.resume(temp_addr=ret, sp_limit=caller_sp)
+
+    def bp_reason(self, addr):
+        for b in self.bps:
+            if b["addr"] == addr and b["enabled"]:
+                if b["temp"]:
+                    self.bps.remove(b)
+                    return f"Temporary breakpoint {b['num']}"
+                b["hits"] += 1
+                return f"Breakpoint {b['num']}"
+        return None
+
+    def run_to(self, addr, reason=None):
+        hit = self.resume(temp_addr=addr)
+        if hit is not None:
+            self.stopped(reason or self.bp_reason(hit))
+
+    # Location parsing
+
+    def parse_loc(self, arg):
+        arg = arg.strip()
+        if not arg:
+            raise DebugError("location needed")
+        if arg.startswith("*"):
+            return self.eval_number(arg[1:]), f"*{arg[1:]}"
+        m = re.match(r"^(.+):(\d+)$", arg)
+        if m:
+            fids = self.di.find_file(m.group(1))
+            addr, line = self.di.line_addrs(fids, int(m.group(2)))
+            return addr, f"{os.path.basename(self.di.files[fids[0]])}:{line}"
+        if arg.isdigit():
+            li = self.di.line_at(self.cur_frame().pc) if self.t.halted() else None
+            if li:
+                fids = self.di.find_file(li[0])
+            else:
+                fids = list(range(len(self.di.files)))
+            addr, line = self.di.line_addrs(fids, int(arg))
+            return addr, f"line {line}"
+        fn = self.di.function(arg)
+        if getattr(fn, "inlined", 0):
+            entries = [e[0] for e in self.di.lines if fn.lo <= e[0] < fn.hi and e[3]]
+            addr = entries[0] if entries else fn.lo
+            if fn.inlined > 1:
+                print(f"note: {arg} is inlined in {fn.inlined} places; breaking at the first")
+        else:
+            addr = self.di.after_prologue(fn) if fn.die is not None else fn.lo
+        li = self.di.line_at(addr)
+        return addr, (f"{arg} at {os.path.basename(li[0])}:{li[1]}" if li else arg)
+
+    def eval_number(self, s):
+        s = s.strip()
+        if re.match(r"^\$\w+$", s):
+            return self.reg_value(s[1:])
+        if re.match(r"^-?(0x[0-9a-fA-F]+|\d+)$", s):
+            return int(s, 0)
+        if s in self.di.symbols:
+            return self.di.symbols[s]
+        v = self.eval(s)
+        return self.as_int(v)
+
+    # Commands: running
+
+    def do_load(self, arg):
+        """Flash the image and stop at the reset vector."""
+        self.t.p.close()
+        subprocess.run([sys.executable, os.path.join(HERE, "dsc-probe"), "flash", "0",
+                        self.image_path, "--halt"], check=False)
+        self.t = Target()
+        self.frames = None
+
+    def do_run(self, arg):
+        """Reset the chip and run until a breakpoint."""
+        self.t.halt()
+        self.t.p.reset(dp.RESET_TO_DEBUG)
+        time.sleep(0.05)
+        self.t.regcache = {}
+        if not self.t.halted():
+            self.t.halt()
+        hit = self.resume()
+        if hit is not None:
+            self.stopped(self.bp_reason(hit))
+    do_r = do_run
+
+    def do_start(self, arg):
+        """Reset and run to main."""
+        addr, desc = self.parse_loc("main")
+        self.t.halt()
+        self.t.p.reset(dp.RESET_TO_DEBUG)
+        time.sleep(0.05)
+        self.t.regcache = {}
+        if not self.t.halted():
+            self.t.halt()
+        hit = self.resume(temp_addr=addr)
+        if hit is not None:
+            self.stopped("main")
+
+    def do_continue(self, arg):
+        """Resume until a breakpoint or Ctrl-C."""
+        hit = self.resume()
+        if hit is not None:
+            self.stopped(self.bp_reason(hit))
+    do_c = do_continue
+
+    def do_halt(self, arg):
+        """Stop the core."""
+        self.t.halt()
+        self.stopped("Stopped")
+
+    def do_stepi(self, arg):
+        """One machine instruction."""
+        self.need_halted()
+        for _ in range(int(arg or 1)):
+            self.t.stepi()
+        self.stopped()
+    do_si = do_stepi
+
+    def do_nexti(self, arg):
+        """One machine instruction, over calls."""
+        self.need_halted()
+        for _ in range(int(arg or 1)):
+            self.step_insn(over=True)
+        self.stopped()
+    do_ni = do_nexti
+
+    def step_insn(self, over):
+        pc = self.t.reg(PC)
+        text, n = self.di.insn_text(pc)
+        if CALL_RE.match(text):
+            target = self.call_target(pc, text)
+            has_lines = target is not None and self.di.line_at(target) is not None
+            if over or not has_lines:
+                callee = self.di.function_at(target) if target is not None else None
+                if self.run_until_return(callee, pc + n, self.t.reg(SP)) is None:
+                    raise KeyboardInterrupt
+                return
+        self.t.stepi()
+
+    def call_target(self, pc, text):
+        m = re.search(r"\$([0-9a-fA-F]+)\s*$", text) or re.search(r"(0x[0-9a-fA-F]+)\s*$", text)
+        if m:
+            return int(m.group(1), 16) if not m.group(1).startswith("0x") else int(m.group(1), 16)
+        return None
+
+    def do_step(self, arg):
+        """Next source line, entering functions that have debug info."""
+        for _ in range(int(arg or 1)):
+            if not self.step_line(over=False):
+                break
+        self.stopped()
+    do_s = do_step
+
+    def do_next(self, arg):
+        """Next source line, over calls."""
+        for _ in range(int(arg or 1)):
+            if not self.step_line(over=True):
+                break
+        self.stopped()
+    do_n = do_next
+
+    def step_line(self, over, limit=20000):
+        self.need_halted()
+        self.frames = None
+        pc0 = self.t.reg(PC)
+        start = self.di.line_at(pc0)
+        fn0 = self.di.function_at(pc0)
+        for _ in range(limit):
+            self.step_insn(over)
+            pc = self.t.reg(PC)
+            li = self.di.line_at(pc)
+            fn = self.di.function_at(pc)
+            if li is None or not self.di.is_line_start(pc):
+                continue
+            if fn is not fn0 and fn is not None and pc == fn.lo and fn.die is not None:
+                # Entered a function: run its prologue (gdb does the same).
+                body = self.di.after_prologue(fn)
+                for _ in range(64):
+                    if self.t.reg(PC) == body:
+                        break
+                    self.t.stepi()
+                return True
+            if start is None or (li[0], li[1]) != (start[0], start[1]) or fn is not fn0:
+                return True
+            if pc == start[3] and pc != pc0:
+                return True             # back at the top of the same line (loop)
+        print(f"stopped after {limit} instructions without reaching a new line")
+        return False
+
+    def do_finish(self, arg):
+        """Run until the selected function returns."""
+        self.need_halted()
+        frames = self.unwind()
+        f = frames[min(self.sel, len(frames) - 1)]
+        if f.level + 1 >= len(frames):
+            raise DebugError("no caller frame")
+        caller = frames[f.level + 1]
+        fn_name = f.fn.name if f.fn else "??"
+        if self.run_until_return(f.fn, caller.pc, caller.sp) is None:
+            return
+        print(f"Run till exit from {fn_name} ()")
+        self.stopped()
+        if f.fn and f.fn.die is not None and "DW_AT_type" in f.fn.die.attributes:
+            rt = f.fn.die.get_DIE_from_attribute("DW_AT_type")
+            print(f"Value returned: {self.format_value(self.return_value(rt), '')}")
+
+    def return_value(self, rt):
+        """Returns: 16-bit in Y0, 32-bit in A (A10), pointers in R2."""
+        t = strip_type(rt)
+        size = type_size(rt)
+        if t is not None and t.tag == "DW_TAG_pointer_type":
+            v = self.t.reg("r2")
+        elif size <= 2:
+            v = self.t.reg("y0")
+        else:
+            v = self.t.dwarf_reg(64)
+        return Value(rt, (v & ((1 << 8 * max(size, 1)) - 1)).to_bytes(max(size, 1), "little"))
+
+    def do_until(self, arg):
+        """Run to a location: until LOC."""
+        addr, desc = self.parse_loc(arg)
+        self.run_to(addr, reason=None)
+    do_advance = do_until
+
+    # Commands: breakpoints
+
+    def do_break(self, arg, temp=False):
+        """Set a breakpoint: break FUNCTION | FILE:LINE | LINE | *ADDRESS"""
+        if not arg:
+            if not self.t.halted():
+                raise DebugError("location needed")
+            addr, desc = self.cur_frame().pc, "here"
+        else:
+            addr, desc = self.parse_loc(arg)
+        self.bp_num += 1
+        self.bps.append(dict(num=self.bp_num, addr=addr, desc=desc, temp=temp, enabled=True,
+                             hits=0))
+        kind = "Temporary breakpoint" if temp else "Breakpoint"
+        print(f"{kind} {self.bp_num} at P:{addr:06x}: {desc}")
+        if len([b for b in self.bps if b["enabled"]]) > 1:
+            print("note: one hardware comparator; only the first enabled breakpoint is "
+                  "armed while running")
+    do_b = do_break
+
+    def do_tbreak(self, arg):
+        """One-shot breakpoint."""
+        self.do_break(arg, temp=True)
+
+    def do_delete(self, arg):
+        """Delete a breakpoint (or all)."""
+        if not arg:
+            self.bps = []
+        else:
+            for n in arg.split():
+                self.bps = [b for b in self.bps if b["num"] != int(n)]
+    do_d = do_delete
+
+    def do_disable(self, arg):
+        """Disable breakpoints."""
+        for b in self.bps:
+            if not arg or str(b["num"]) in arg.split():
+                b["enabled"] = False
+
+    def do_enable(self, arg):
+        """Enable breakpoints."""
+        for b in self.bps:
+            if not arg or str(b["num"]) in arg.split():
+                b["enabled"] = True
+
+    # Commands: inspection
+
+    def do_info(self, arg):
+        """info breakpoints | locals | args | registers | frame | line | source | functions"""
+        what = (arg.split() or [""])[0]
+        rest = arg[len(what):].strip()
+        if "breakpoints".startswith(what) and what:
+            if not self.bps:
+                print("No breakpoints.")
+            for b in self.bps:
+                print(f"{b['num']:<4}{'tbreak' if b['temp'] else 'break':<8}"
+                      f"{'y' if b['enabled'] else 'n':<4}P:{b['addr']:06x}  {b['desc']}"
+                      + (f"  (hit {b['hits']} time{'s' * (b['hits'] != 1)})" if b['hits'] else ""))
+        elif what in ("locals", "args"):
+            self.need_halted()
+            vs = self.scope_vars(self.cur_frame(), args=(what == "args"))
+            if not vs:
+                print(f"No {what}.")
+            for name, die, cu in vs:
+                print(f"{name} = {self.format_var(die, cu, self.cur_frame(), '')}")
+        elif what and "registers".startswith(what):
+            self.need_halted()
+            names = rest.lower().replace("$", "").split() or None
+            self.print_regs(names)
+        elif what == "frame":
+            self.need_halted()
+            f = self.cur_frame()
+            s, li = self.where(f)
+            print(f"#{f.level}  {s}\n  pc = P:{f.pc:06x}, sp = X:{f.sp:04x}, "
+                  f"frame {self.frame_size(f.fn, f.pc)} words")
+        elif what == "line":
+            self.need_halted()
+            s, li = self.where(self.cur_frame())
+            print(s)
+        elif what == "source":
+            for f in self.di.files:
+                print(f)
+        elif what == "functions":
+            for f in sorted(self.di.functions, key=lambda f: f.name):
+                if not rest or re.search(rest, f.name):
+                    print(f"P:{f.lo:06x}  {f.name}{'' if f.die is not None else '  (no debug info)'}")
+        else:
+            print(self.do_info.__doc__)
+
+    def print_regs(self, names=None):
+        regs = names or dp.REGS
+        out = []
+        for name in regs:
+            if name in REG_ALIASES:
+                v = self.t.dwarf_reg(REG_ALIASES[name])
+                out.append(f"{name:>5} = 0x{v:08x}")
+            elif name in dp.REGS:
+                out.append(f"{name:>5} = 0x{self.t.reg(name):06x}")
+            else:
+                raise DebugError(f"no register {name}")
+        for i in range(0, len(out), 4):
+            print("   ".join(out[i:i + 4]))
+
+    def do_backtrace(self, arg):
+        """Call stack."""
+        self.need_halted()
+        self.frames = self.unwind()
+        for f in self.frames:
+            s, _ = self.where(f)
+            mark = "*" if f.level == self.sel else " "
+            print(f"{mark}#{f.level:<2} P:{f.pc:06x} in {s}")
+    do_bt = do_backtrace
+    do_where = do_backtrace
+
+    def do_frame(self, arg):
+        """Select frame N."""
+        self.need_halted()
+        self.cur_frame()
+        if arg:
+            self.sel = max(0, min(int(arg), len(self.frames) - 1))
+        f = self.frames[self.sel]
+        s, li = self.where(f)
+        print(f"#{f.level}  {s}")
+        if li:
+            print(self.source_line(li[0], li[1]))
+
+    def do_up(self, arg):
+        """Select the caller's frame."""
+        self.cur_frame()
+        self.do_frame(str(self.sel + int(arg or 1)))
+
+    def do_down(self, arg):
+        """Select the callee's frame."""
+        self.cur_frame()
+        self.do_frame(str(max(0, self.sel - int(arg or 1))))
+
+    def do_list(self, arg):
+        """Source around the current line, or LOC."""
+        if arg:
+            if arg.strip() == "-" and self.last_list:
+                path, first = self.last_list[0], max(1, self.last_list[1] - 20)
+            else:
+                addr, _ = self.parse_loc(arg)
+                li = self.di.line_at(addr)
+                if not li:
+                    raise DebugError("no source for that location")
+                path, first = li[0], max(1, li[1] - 5)
+        elif self.last_list and self.lastcmd.strip() in ("list", "l", ""):
+            path, first = self.last_list[0], self.last_list[1]
+        else:
+            self.need_halted()
+            li = self.di.line_at(self.cur_frame().pc)
+            if not li:
+                raise DebugError("no source for the current location")
+            path, first = li[0], max(1, li[1] - 5)
+        lines = self.source(path)
+        if not lines:
+            raise DebugError(f"can't read {path}")
+        cur = self.di.line_at(self.cur_frame().pc) if self.t.halted() else None
+        for n in range(first, min(first + 10, len(lines) + 1)):
+            mark = "=>" if cur and cur[0] == path and cur[1] == n else "  "
+            print(f"{mark}{n:<5} {lines[n - 1].rstrip()}")
+        self.last_list = (path, first + 10)
+    do_l = do_list
+
+    def do_disassemble(self, arg):
+        """Instructions of a function, or around PC."""
+        if arg:
+            fn = self.di.function(arg.strip())
+            lo, hi = fn.lo, fn.hi
+        else:
+            self.need_halted()
+            pc = self.cur_frame().pc
+            fn = self.di.function_at(pc)
+            lo, hi = (fn.lo, fn.hi) if fn and fn.hi - fn.lo < 200 else (pc - 8, pc + 12)
+        pc = self.t.reg(PC) if self.t.halted() else None
+        a = lo
+        last_line = None
+        while a < hi:
+            text, n = self.di.insn_text(a)
+            li = self.di.line_at(a)
+            if li and (li[0], li[1]) != last_line and self.di._index(a) is not None:
+                print(f"  {os.path.basename(li[0])}:{self.source_line(li[0], li[1])}")
+                last_line = (li[0], li[1])
+            words = " ".join(f"{w:04x}" for w in self.di.image[a:a + n])
+            print(f"{'=>' if a == pc else '  '} P:{a:06x}  {words:<15} {text}")
+            a += n
+
+    def do_x(self, arg):
+        """x/NFU ADDR: N units of format F (x d u c) and size U (b h w).
+        ADDR is a byte address for b, a word address for h and w; &var works."""
+        m = re.match(r"^/(\d*)([xduc]?)([bhw]?)\s+(.*)$", arg.strip()) or \
+            re.match(r"^()()()(.*)$", arg.strip())
+        n = int(m.group(1) or 8)
+        fmt = m.group(2) or "x"
+        unit = m.group(3) or "h"
+        expr = m.group(4)
+        self.need_halted()
+        if expr.startswith("&") or re.match(r"^[A-Za-z_]\w*$", expr):
+            v = self.eval(expr if expr.startswith("&") else "&" + expr)
+            byte_addr = self.as_int(v)
+            addr = byte_addr if unit == "b" else byte_addr // 2
+        else:
+            addr = self.eval_number(expr)
+        if unit == "b":
+            data = self.t.read_bytes(addr, n)
+            vals = list(data)
+            step, width = 1, 2
+        else:
+            per = 2 if unit == "w" else 1
+            ws = self.t.words("x", addr, n * per)
+            vals = [ws[i] | (ws[i + 1] << 16) if per == 2 else ws[i] for i in range(0, len(ws), per)]
+            step, width = per, 4 * per
+        row = 8 if unit != "w" else 4
+        for i in range(0, len(vals), row):
+            cells = []
+            for v in vals[i:i + row]:
+                bits = width * 4
+                if fmt == "d":
+                    cells.append(str(v - (1 << bits) if v >> (bits - 1) else v))
+                elif fmt == "u":
+                    cells.append(str(v))
+                elif fmt == "c":
+                    cells.append(repr(chr(v & 0xFF)))
+                else:
+                    cells.append(f"0x{v:0{width}x}")
+            label = f"{addr + i * step:#06x}" + (" (bytes)" if unit == "b" and i == 0 else "")
+            print(f"X:{label}:  " + "  ".join(cells))
+
+    def do_print(self, arg):
+        """print [/x] EXPR"""
+        fmt, expr = self.split_fmt(arg)
+        if not expr:
+            raise DebugError("expression needed")
+        self.need_halted()
+        print(f"{expr} = {self.format_expr(expr, fmt)}")
+    do_p = do_print
+
+    def do_display(self, arg):
+        """Print EXPR after every stop: display [/x] EXPR"""
+        fmt, expr = self.split_fmt(arg)
+        if not expr:
+            for i, (f, e) in enumerate(self.displays, 1):
+                print(f"{i}: {e}")
+            return
+        self.displays.append((fmt, expr))
+        if self.t.halted():
+            print(f"{len(self.displays)}: {expr} = {self.format_expr(expr, fmt)}")
+
+    def do_undisplay(self, arg):
+        """Remove a display: undisplay N (or all)."""
+        if not arg:
+            self.displays = []
+        else:
+            del self.displays[int(arg) - 1]
+
+    def do_set(self, arg):
+        """set var LVALUE = VALUE"""
+        arg = re.sub(r"^(var|variable)\s+", "", arg.strip())
+        m = re.match(r"^(.+?)\s*=\s*(.+)$", arg)
+        if not m:
+            raise DebugError("usage: set var LVALUE = VALUE")
+        self.need_halted()
+        lhs, rhs = m.group(1).strip(), m.group(2).strip()
+        if lhs.startswith("$"):
+            name = lhs[1:].lower()
+            v = self.eval_number(rhs)
+            if name in REG_ALIASES:
+                self.t.set_dwarf_reg(REG_ALIASES[name], v)
+            else:
+                self.t.set_reg(name, v & 0xFFFFFF)
+            return
+        dst = self.eval(lhs)
+        t = strip_type(dst.type)
+        size = type_size(dst.type)
+        if t is not None and t.tag == "DW_TAG_base_type" and t.attributes["DW_AT_encoding"].value == 4:
+            data = struct.pack("<f", float(rhs)) if size == 4 else struct.pack("<d", float(rhs))
+        else:
+            data = (self.eval_number(rhs) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
+        self.store(dst.loc, data)
+        self.frames = None
+
+    def split_fmt(self, arg):
+        m = re.match(r"^/([xdcutf])\s*(.*)$", arg.strip())
+        if m:
+            return m.group(1), m.group(2).strip()
+        return "", arg.strip()
+
+    def do_monitor(self, arg):
+        """monitor reset (stop at the reset vector) | monitor hwreset (pulse RESET)"""
+        if arg.strip() == "reset":
+            self.t.p.reset(dp.RESET_TO_DEBUG)
+            time.sleep(0.05)
+            self.t.halt()
+            self.stopped("Reset")
+        elif arg.strip() == "hwreset":
+            self.t.p.hw_reset()
+            time.sleep(0.2)
+            self.t.p.init()
+            print("RESET pulsed; the program runs")
+        else:
+            print(self.do_monitor.__doc__)
+
+    # Variables
+
+    def scope_vars(self, frame, args=False):
+        fn = frame.fn
+        if fn is None or fn.die is None:
+            return []
+        out = []
+        pc = frame.pc
+
+        def contains(die):
+            r = self.di.ranges(die, fn.cu)
+            return True if r is None else any(lo <= pc < hi for lo, hi in r)
+
+        def walk(die):
+            for c in die.iter_children():
+                if c.tag == "DW_TAG_formal_parameter":
+                    if args and die_name(c):
+                        out.append((die_name(c), c, fn.cu))
+                elif c.tag == "DW_TAG_variable":
+                    if not args and die_name(c):
+                        out.append((die_name(c), c, fn.cu))
+                elif c.tag == "DW_TAG_lexical_block" and not args and contains(c):
+                    walk(c)
+                elif c.tag == "DW_TAG_inlined_subroutine" and contains(c):
+                    walk(c)
+        walk(fn.die)
+        return out
+
+    def find_var(self, name, frame):
+        for f_name, die, cu in reversed(self.scope_vars(frame) +
+                                        self.scope_vars(frame, args=True)):
+            if f_name == name:
+                return die, cu
+        if self.di.dwarf is not None and name in self.di.globals:
+            return self.di.globals[name]
+        return None
+
+    def var_loc(self, die, cu, frame):
+        if "DW_AT_location" not in die.attributes:
+            if "DW_AT_const_value" in die.attributes:
+                v = die.attributes["DW_AT_const_value"].value
+                return Loc([("value", v if isinstance(v, int) else 0, type_size(self.var_type(die)))])
+            return Loc([("none", 0, 0)])
+        attr = die.attributes["DW_AT_location"]
+        size = type_size(self.var_type(die))
+        loc = self.di.loc_parser.parse_from_attribute(attr, cu.header["version"], die)
+        if isinstance(loc, LocationExpr):
+            exprs = loc.loc_expr
+        else:
+            base = cu.get_top_DIE().attributes.get("DW_AT_low_pc")
+            base = base.value if base else 0
+            exprs = None
+            for e in loc:
+                if hasattr(e, "begin_offset"):
+                    lo = e.begin_offset + (0 if getattr(e, "is_absolute", False) else base)
+                    hi = e.end_offset + (0 if getattr(e, "is_absolute", False) else base)
+                    if lo <= frame.pc < hi:
+                        exprs = e.loc_expr
+                        break
+            if exprs is None:
+                return Loc([("none", 0, size)])
+        from elftools.dwarf.dwarf_expr import DWARFExprParser
+        ops = DWARFExprParser(cu.structs).parse_expr(exprs)
+        return eval_expr(ops, self, frame, cu, self.di, size)
+
+    # eval_expr calls these through `target`
+    def dwarf_reg(self, n):
+        f = self.cur_frame()
+        if n == SP and f.level:
+            return f.sp
+        if n == PC:
+            return f.pc
+        return self.t.dwarf_reg(n)
+
+    def read_bytes(self, a, n):
+        return self.t.read_bytes(a, n)
+
+    def var_type(self, die):
+        die = origin(die) if "DW_AT_type" not in die.attributes else die
+        return die.get_DIE_from_attribute("DW_AT_type") if "DW_AT_type" in die.attributes else None
+
+    def fetch(self, loc, size):
+        out = bytearray()
+        for kind, v, n in loc.pieces:
+            n = n or size
+            if kind == "mem":
+                out += self.t.read_bytes(v, n)
+            elif kind == "reg":
+                rv = self.dwarf_reg(v)
+                out += (rv & ((1 << 8 * n) - 1)).to_bytes(n, "little")
+            elif kind == "value":
+                out += (v & ((1 << 8 * n) - 1)).to_bytes(n, "little")
+            else:
+                return None
+        return bytes(out[:size]) if size else bytes(out)
+
+    def store(self, loc, data):
+        if loc is None:
+            raise DebugError("not an lvalue")
+        pos = 0
+        for kind, v, n in loc.pieces:
+            n = n or len(data)
+            chunk = data[pos:pos + n]
+            if kind == "mem":
+                self.t.write_bytes(v, chunk)
+            elif kind == "reg":
+                old = self.dwarf_reg(v)
+                mask = (1 << 8 * len(chunk)) - 1
+                self.t.set_dwarf_reg(v, (old & ~mask) | int.from_bytes(chunk, "little"))
+            else:
+                raise DebugError("the value has no location (optimized out?)")
+            pos += n
+
+    def format_var(self, die, cu, frame, fmt):
+        t = self.var_type(die)
+        loc = self.var_loc(die, cu, frame)
+        size = type_size(t)
+        data = self.fetch(loc, size)
+        if data is None:
+            return "<optimized out>"
+        return self.format_value(Value(t, data, loc), fmt)
+
+    # Expressions: NAME, $reg, number, &e, *e, e.m, e->m, e[i], (e)
+
+    def tokens(self, s):
+        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\]()+-]", s)
+
+    def eval(self, s):
+        self.toks = self.tokens(s)
+        self.pos = 0
+        v = self.parse_sum()
+        if self.pos != len(self.toks):
+            raise DebugError(f"can't parse: {s}")
+        return v
+
+    def peek(self):
+        return self.toks[self.pos] if self.pos < len(self.toks) else None
+
+    def take(self, want=None):
+        t = self.peek()
+        if want is not None and t != want:
+            raise DebugError(f"expected {want}")
+        self.pos += 1
+        return t
+
+    def parse_sum(self):
+        v = self.parse_unary()
+        while self.peek() in ("+", "-"):
+            op = self.take()
+            w = self.parse_unary()
+            st = strip_type(v.type) if not isinstance(v.type, tuple) else None
+            if (isinstance(v.type, tuple) and v.type[0] == "ptr") or \
+                    (st is not None and st.tag == "DW_TAG_pointer_type"):
+                target = v.type[1] if isinstance(v.type, tuple) else st.get_DIE_from_attribute("DW_AT_type")
+                es = type_size(target) if not isinstance(target, tuple) else 1
+                n = int.from_bytes(v.data[:4], "little") + (1 if op == "+" else -1) * self.as_int(w) * max(es, 1)
+                v = Value(v.type, (n & 0xFFFFFFFF).to_bytes(4, "little"))
+            else:
+                n = self.as_int(v) + (1 if op == "+" else -1) * self.as_int(w)
+                v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
+        return v
+
+    def parse_unary(self):
+        t = self.peek()
+        if t == "&":
+            self.take()
+            v = self.parse_unary()
+            if v.loc is None or not v.loc.is_mem():
+                raise DebugError("can't take the address of that")
+            return Value(("ptr", v.type), v.loc.addr().to_bytes(4, "little"))
+        if t == "*":
+            self.take()
+            return self.deref(self.parse_unary())
+        if t == "-":
+            self.take()
+            v = self.parse_unary()
+            return Value(("int", 4), (-self.as_int(v) & 0xFFFFFFFF).to_bytes(4, "little"))
+        return self.parse_postfix()
+
+    def parse_postfix(self):
+        v = self.parse_primary()
+        while True:
+            t = self.peek()
+            if t == ".":
+                self.take()
+                v = self.member(v, self.take())
+            elif t == "->":
+                self.take()
+                v = self.member(self.deref(v), self.take())
+            elif t == "[":
+                self.take()
+                idx = self.as_int(self.parse_sum())
+                self.take("]")
+                v = self.index(v, idx)
+            else:
+                return v
+
+    def parse_primary(self):
+        t = self.take()
+        if t is None:
+            raise DebugError("expression expected")
+        if t == "(":
+            v = self.parse_sum()
+            self.take(")")
+            return v
+        if re.match(r"^(0x[0-9a-fA-F]+|\d+)$", t):
+            return Value(("int", 4), int(t, 0).to_bytes(4, "little"))
+        if t.startswith("$"):
+            v = self.reg_value(t[1:])
+            return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"))
+        frame = self.cur_frame()
+        found = self.find_var(t, frame)
+        if found:
+            die, cu = found
+            ty = self.var_type(die)
+            loc = self.var_loc(die, cu, frame)
+            data = self.fetch(loc, type_size(ty))
+            if data is None:
+                raise DebugError(f"{t}: <optimized out>")
+            return Value(ty, data, loc, t)
+        if t in self.di.symbols:
+            a = self.di.symbols[t]
+            return Value(("int", 4), a.to_bytes(4, "little"))
+        raise DebugError(f"no symbol \"{t}\" in current context")
+
+    def reg_value(self, name):
+        name = name.lower()
+        if name in REG_ALIASES:
+            return self.t.dwarf_reg(REG_ALIASES[name])
+        if name in dp.REGS:
+            f = self.cur_frame()
+            if name == "pc":
+                return f.pc
+            if name == "sp":
+                return f.sp
+            return self.t.reg(name)
+        raise DebugError(f"no register ${name}")
+
+    def as_int(self, v):
+        t = v.type
+        if isinstance(t, tuple):
+            return int.from_bytes(v.data, "little")
+        st = strip_type(t)
+        n = int.from_bytes(v.data, "little")
+        if st is not None and st.tag == "DW_TAG_base_type" and \
+                st.attributes["DW_AT_encoding"].value in (5, 6, 13):   # signed
+            bits = 8 * len(v.data)
+            if n >> (bits - 1):
+                n -= 1 << bits
+        return n
+
+    def deref(self, v):
+        t = v.type
+        if isinstance(t, tuple) and t[0] == "ptr":
+            target_t = t[1]
+        else:
+            st = strip_type(t)
+            if st is None or st.tag not in ("DW_TAG_pointer_type", "DW_TAG_array_type"):
+                raise DebugError("not a pointer")
+            if st.tag == "DW_TAG_array_type":
+                return self.index(v, 0)
+            target_t = st.get_DIE_from_attribute("DW_AT_type") if "DW_AT_type" in st.attributes else None
+        addr = int.from_bytes(v.data[:4], "little")
+        size = type_size(target_t) if not isinstance(target_t, tuple) else 2
+        loc = Loc([("mem", addr, size)])
+        return Value(target_t, self.t.read_bytes(addr, size), loc)
+
+    def member(self, v, name):
+        st = strip_type(v.type) if not isinstance(v.type, tuple) else None
+        if st is None or st.tag not in ("DW_TAG_structure_type", "DW_TAG_union_type"):
+            raise DebugError(f"not a struct or union (member {name})")
+        for m in st.iter_children():
+            if m.tag == "DW_TAG_member" and die_name(m) == name:
+                off = m.attributes["DW_AT_data_member_location"].value \
+                    if "DW_AT_data_member_location" in m.attributes else 0
+                mt = m.get_DIE_from_attribute("DW_AT_type")
+                size = type_size(mt)
+                data = v.data[off:off + size]
+                loc = None
+                if v.loc is not None and v.loc.is_mem():
+                    loc = Loc([("mem", v.loc.addr() + off, size)])
+                val = Value(mt, data, loc)
+                bits = m.attributes.get("DW_AT_bit_size")
+                if bits is not None:
+                    val.bitfield = (m.attributes["DW_AT_data_bit_offset"].value
+                                    if "DW_AT_data_bit_offset" in m.attributes else 0, bits.value)
+                    whole = int.from_bytes(v.data, "little")
+                    raw = (whole >> val.bitfield[0]) & ((1 << bits.value) - 1)
+                    sz = max(1, (bits.value + 7) // 8)
+                    val.data = raw.to_bytes(sz, "little")
+                    val.loc = None
+                return val
+        raise DebugError(f"no member {name}")
+
+    def index(self, v, i):
+        st = strip_type(v.type) if not isinstance(v.type, tuple) else None
+        if st is not None and st.tag == "DW_TAG_array_type":
+            et = st.get_DIE_from_attribute("DW_AT_type")
+            dims = array_dims(st)
+            es = type_size(et)
+            if len(dims) > 1:
+                es *= 1
+                for d in dims[1:]:
+                    es *= d
+                inner = ("subarray", et, dims[1:])
+            else:
+                inner = et
+            data = v.data[i * es:(i + 1) * es]
+            loc = Loc([("mem", v.loc.addr() + i * es, es)]) if v.loc is not None and v.loc.is_mem() else None
+            if isinstance(inner, tuple):
+                raise DebugError("multi-dimensional arrays: index with a pointer instead")
+            if len(data) < es and loc is not None:
+                data = self.t.read_bytes(loc.addr(), es)
+            return Value(inner, data, loc)
+        if st is not None and st.tag == "DW_TAG_pointer_type":
+            et = st.get_DIE_from_attribute("DW_AT_type")
+            es = type_size(et)
+            addr = int.from_bytes(v.data[:4], "little") + i * es
+            return Value(et, self.t.read_bytes(addr, es), Loc([("mem", addr, es)]))
+        raise DebugError("not an array or pointer")
+
+    def format_expr(self, expr, fmt):
+        return self.format_value(self.eval(expr), fmt)
+
+    def format_value(self, v, fmt, depth=0):
+        t = v.type
+        if isinstance(t, tuple):
+            n = int.from_bytes(v.data, "little")
+            if t[0] == "ptr":
+                return f"({type_name(t[1]) if not isinstance(t[1], tuple) else 'int'} *) 0x{n:x}"
+            return f"0x{n:x}" if fmt == "x" else str(n - (1 << 32) if n >> 31 else n)
+        st = strip_type(t)
+        if st is None:
+            return "void"
+        tag = st.tag
+        if tag == "DW_TAG_base_type":
+            enc = st.attributes["DW_AT_encoding"].value
+            size = len(v.data)
+            n = int.from_bytes(v.data, "little")
+            if enc == 4 and fmt not in ("x",):          # float
+                f = struct.unpack("<f", v.data[:4])[0] if size == 4 else struct.unpack("<d", v.data[:8])[0]
+                return f"{f:.9g}"
+            signed = enc in (5, 6, 13)
+            if fmt == "x":
+                return f"0x{n:x}"
+            if signed and n >> (8 * size - 1):
+                n -= 1 << 8 * size
+            if enc == 2:                                 # bool
+                return "true" if n else "false"
+            if enc in (6, 8) and fmt != "d":             # char
+                c = n & 0xFF
+                ch = chr(c) if 32 <= c < 127 else f"\\{c:03o}"
+                return f"{n} '{ch}'"
+            return str(n)
+        if tag == "DW_TAG_pointer_type":
+            n = int.from_bytes(v.data[:4], "little")
+            target = st.get_DIE_from_attribute("DW_AT_type") if "DW_AT_type" in st.attributes else None
+            s = f"({type_name(target)} *) 0x{n:x}"
+            tt = strip_type(target)
+            if tt is not None and tt.tag == "DW_TAG_base_type" and type_size(tt) == 1 and n:
+                s += " " + self.c_string(n)
+            elif n and n // 2 < 0x10000:
+                sym = self.data_symbol(n)
+                if sym:
+                    s += f" <{sym}>"
+            return s
+        if tag == "DW_TAG_enumeration_type":
+            n = self.as_int(Value(st, v.data))
+            for e in st.iter_children():
+                if e.tag == "DW_TAG_enumerator" and e.attributes["DW_AT_const_value"].value == n:
+                    return die_name(e)
+            return str(n)
+        if tag in ("DW_TAG_structure_type", "DW_TAG_union_type"):
+            if depth > 3:
+                return "{...}"
+            parts = []
+            for m in st.iter_children():
+                if m.tag != "DW_TAG_member":
+                    continue
+                try:
+                    mv = self.member(v, die_name(m))
+                    parts.append(f"{die_name(m)} = {self.format_value(mv, fmt, depth + 1)}")
+                except DebugError as e:
+                    parts.append(f"{die_name(m)} = <{e}>")
+            return "{" + ", ".join(parts) + "}"
+        if tag == "DW_TAG_array_type":
+            et = st.get_DIE_from_attribute("DW_AT_type")
+            dims = array_dims(st)
+            es = type_size(et)
+            if len(dims) != 1 or es == 0:
+                return f"<{type_name(st)}>"
+            ett = strip_type(et)
+            if ett is not None and ett.tag == "DW_TAG_base_type" and es == 1 and fmt != "x":
+                raw = v.data.split(b"\0")[0]
+                return '"' + raw.decode("latin-1").encode("unicode_escape").decode() + '"'
+            items = []
+            limit = min(dims[0], 64)
+            for i in range(limit):
+                items.append(self.format_value(Value(et, v.data[i * es:(i + 1) * es]), fmt, depth + 1))
+            more = "..." if dims[0] > limit else ""
+            return "{" + ", ".join(items) + more + "}"
+        return f"<{tag[7:]}>"
+
+    def c_string(self, byte_addr, limit=80):
+        try:
+            data = self.t.read_bytes(byte_addr, limit)
+        except Exception:
+            return ""
+        raw = data.split(b"\0")[0]
+        s = raw.decode("latin-1").encode("unicode_escape").decode()
+        return f'"{s}"' + ("..." if len(raw) == limit else "")
+
+    def data_symbol(self, byte_addr):
+        best = None
+        for k, a in self.di.symbols.items():
+            if 2 * a <= byte_addr and a < 0x10000 and (best is None or a > best[1]) and \
+                    not k.startswith("__"):
+                best = (k, a)
+        if best and byte_addr - 2 * best[1] < 512:
+            off = byte_addr - 2 * best[1]
+            return best[0] + (f"+{off}" if off else "")
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description="source-level debugger for the MC56F83000-EVK")
+    ap.add_argument("image", help="flash image (IMAGE.dbg next to it holds the debug info)")
+    ap.add_argument("-ex", action="append", default=[], help="run a command (repeatable)")
+    ap.add_argument("-x", dest="script", help="run commands from a file")
+    ap.add_argument("--batch", action="store_true", help="exit after -ex/-x commands")
+    a = ap.parse_args()
+    try:
+        d = Debugger(a.image)
+    except dp.ProbeError as e:
+        sys.exit(f"dsc-gdb: {e}")
+    d.batch = a.batch
+    cmds = list(a.ex)
+    if a.script:
+        cmds += [ln.rstrip("\n") for ln in open(a.script) if ln.strip() and not ln.startswith("#")]
+    try:
+        for c in cmds:
+            print(f"{d.prompt}{c}")
+            if d.onecmd(c):
+                return
+        if a.batch:
+            return
+        if d.t.halted():
+            d.stopped()
+        else:
+            print("core running; break/continue/halt")
+        try:
+            import readline  # noqa: F401
+        except ImportError:
+            pass
+        while True:
+            try:
+                d.cmdloop()
+                break
+            except KeyboardInterrupt:
+                print()
+    finally:
+        d.t.close()
+
+
+if __name__ == "__main__":
+    main()
