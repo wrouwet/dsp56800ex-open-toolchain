@@ -1,7 +1,7 @@
 # hello-c for the MC56F83000-EVK, compiled with clang (DSC backend).
 #   make         compile and assemble build/hello.bin (+ listing)
 #   make flash   program it with the on-board probe and run it
-#   make uart    open the UART console in this terminal
+#   make uart    open the UART console in this terminal (picocom, 115200 8N1)
 #   make halt | go | step | regs | reset     basic debugging through the probe
 #   make dis     disassemble the image; build/hello.lst has the listing
 

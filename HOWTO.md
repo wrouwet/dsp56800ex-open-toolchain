@@ -157,15 +157,41 @@ program starts: the green LED blinks four times a second.
 
 ## 6. Watch the UART
 
-    make uart                  # tools/uart-console: picocom on /dev/mc56f-uart, 115200 8N1
+The board has no separate serial cable: the chip's UART (QSCI2) is wired to
+the on-board OSJTAG probe, which also appears on the PC as a USB serial port
+(USB CDC-ACM, driver `cdc_acm`, built into all common distributions). Plug in
+J8 and Linux creates `/dev/ttyACM0` (or ACM1, ...); with the udev rule from
+step 2 it is also called `/dev/mc56f-uart`. Check:
 
-You should see:
+    ls -l /dev/mc56f-uart /dev/ttyACM*
+    # lrwxrwxrwx ... /dev/mc56f-uart -> ttyACM0
+    # crw-rw----+ 1 root plugdev 166, 0 ... /dev/ttyACM0
 
-    hello world from MC56F83789, built with clang on Linux
-    ....... 2 s
-    ....... 4 s
+The settings are 115200 baud, 8 data bits, no parity, 1 stop bit (8N1), no
+flow control. `make uart` runs `tools/uart-console`, which opens the port
+with **picocom** in this terminal (and reconnects after a reset or replug):
 
-Quit picocom with Ctrl-A Ctrl-X. Only one program can have the port open.
+    sudo apt install picocom          # Fedora: sudo dnf install picocom
+    make uart
+    # [uart-console] /dev/mc56f-uart at 115200 8N1; quit with Ctrl-A Ctrl-X, then Ctrl-C
+    # hello world from MC56F83789, built with clang on Linux
+    # ....... 2 s
+    # ....... 4 s
+
+Quit picocom with **Ctrl-A Ctrl-X**, then Ctrl-C to stop `uart-console`.
+Press the board's reset button (or `make reset`) to see the banner again.
+
+Any other terminal program works the same way, for example:
+
+    picocom -b 115200 --imap lfcrlf /dev/mc56f-uart
+    screen /dev/mc56f-uart 115200                  # quit: Ctrl-A k
+    python3 -m serial.tools.miniterm /dev/mc56f-uart 115200   # needs pyserial
+
+Only one program can have the port open at a time. If it opens but stays
+silent: you may not be allowed to open it (step 2: the udev rule, or the
+`dialout` group and a new login), another program has it, or on some
+distributions ModemManager probes new serial ports for a few seconds after
+plugging in; wait, or `sudo systemctl stop ModemManager`.
 
 ## 7. Debug
 
@@ -221,7 +247,8 @@ to `/ 8`, then:
 | `probe 15a2:005e not found` | board not plugged in at J8, or no udev rule / plugdev membership (step 2) |
 | `command 0x30 failed` | the chip doesn't answer JTAG (e.g. a program that ran away): `dsc-probe hwreset`, or unplug and replug |
 | `make: .../bin/clang: No such file` | set `LLVM=` to the directory with clang: `make LLVM=/path/to/llvm-build/bin` |
-| UART shows nothing | another program has `/dev/mc56f-uart` open; or you're not in `dialout`/`plugdev` |
+| UART shows nothing | another program has `/dev/mc56f-uart` open; you're not in `dialout`/`plugdev`; or ModemManager is probing the port (step 6) |
+| `uart-console needs picocom` | `sudo apt install picocom` |
 | LED blinks but text is garbled | wrong baud rate: use 115200 |
 | `dsc-probe info` works but the chip ID is wrong or 0 | probe firmware: `docs/probe-firmware.md` |
 

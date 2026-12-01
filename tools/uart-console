@@ -1,15 +1,49 @@
 #!/bin/sh
-# Show the EVK's UART (115200 8N1). Waits for the board and reconnects after
-# resets or replugs. Quit with Ctrl-A Ctrl-X, then Ctrl-C.
-PORT=${1:-/dev/mc56f-uart}
+# Show the EVK's UART (115200 8N1) in this terminal with picocom.
+#
+# The chip's UART (QSCI2) is wired to the on-board OSJTAG probe, which shows
+# up on the PC as a USB serial port (CDC-ACM): /dev/ttyACM<n>. The udev rule
+# in udev/ gives it the stable name /dev/mc56f-uart. Waits for the board and
+# reconnects after resets or replugs. Quit with Ctrl-A Ctrl-X, then Ctrl-C.
+#   uart-console [PORT]        BAUD=... to change the baud rate
 BAUD=${BAUD:-115200}
+
+if ! command -v picocom >/dev/null 2>&1; then
+    echo "uart-console needs picocom: sudo apt install picocom  (Fedora: sudo dnf install picocom)" >&2
+    exit 1
+fi
+
+find_port() {
+    if [ -n "$1" ]; then echo "$1"; return; fi
+    if [ -e /dev/mc56f-uart ]; then echo /dev/mc56f-uart; return; fi
+    # No udev rule: find the ttyACM that belongs to the probe (USB 15a2:005e).
+    for t in /sys/class/tty/ttyACM*; do
+        [ -e "$t" ] || continue
+        d=$(readlink -f "$t/device/..")
+        if [ "$(cat "$d/idVendor" 2>/dev/null)" = 15a2 ] &&
+           [ "$(cat "$d/idProduct" 2>/dev/null)" = 005e ]; then
+            echo "/dev/${t##*/}"; return
+        fi
+    done
+}
+
+warned=
 while :; do
-    if [ -r "$PORT" ] && [ -w "$PORT" ]; then
+    PORT=$(find_port "$1")
+    if [ -n "$PORT" ] && [ -r "$PORT" ] && [ -w "$PORT" ]; then
+        warned=
         printf '\033]0;MC56F83000-EVK UART\007'
+        echo "[uart-console] $PORT at $BAUD 8N1; quit with Ctrl-A Ctrl-X, then Ctrl-C"
         picocom -q -b "$BAUD" --imap lfcrlf "$PORT"
         echo "[uart-console] $PORT closed, waiting..."
-    else
-        echo "[uart-console] waiting for $PORT (exists and accessible)..."
+    elif [ -z "$warned" ]; then
+        warned=1
+        if [ -z "$PORT" ]; then
+            echo "[uart-console] waiting for the board's serial port (plug the board in at J8)..."
+        else
+            echo "[uart-console] $PORT exists but you may not open it: install the udev rule"
+            echo "  (udev/60-mc56f83000-evk.rules) or join the dialout group, log in again; waiting..."
+        fi
     fi
     sleep 1
 done
