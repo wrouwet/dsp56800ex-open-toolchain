@@ -33,8 +33,11 @@ import struct
 import sys
 import time
 
-import usb.core
-import usb.util
+try:
+    import usb.core
+    import usb.util
+except ImportError:
+    sys.exit("dsc-probe needs pyusb: sudo apt install python3-usb  (or: pip install pyusb)")
 
 VID, PID = 0x15A2, 0x005E
 EP_OUT, EP_IN = 0x01, 0x82
@@ -487,6 +490,12 @@ def main(argv):
             sys.exit(__doc__)
         if op in ("info", "read", "write", "dump", "erase") and was_running:
             p.cmd([CMD_GO])
+    except usb.core.USBError as e:
+        hint = ""
+        if e.errno == 13:
+            hint = ("\n  no permission for the probe: install udev/60-mc56f83000-evk.rules,"
+                    "\n  add yourself to plugdev, log in again and replug the board")
+        sys.exit("dsc-probe: USB error: %s%s" % (e, hint))
     except ProbeError as e:
         sys.exit(f"dsc-probe: {e}")
     finally:
@@ -494,4 +503,11 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    try:
+        main(sys.argv)
+    except ProbeError as e:
+        hint = ""
+        if "not found" in str(e):
+            hint = ("\n  is the board plugged in at J8? lsusb should list 15a2:005e;"
+                    "\n  without the udev rule (udev/60-mc56f83000-evk.rules) only root can open it")
+        sys.exit("dsc-probe: %s%s" % (e, hint))

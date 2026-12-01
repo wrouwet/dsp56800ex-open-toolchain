@@ -71,7 +71,10 @@ def runs(addrs):
 
 class Bootloader:
     def __init__(self):
-        import usb.core
+        try:
+            import usb.core
+        except ImportError:
+            sys.exit("osjtag-update needs pyusb: sudo apt install python3-usb  (or: pip install pyusb)")
         self.dev = usb.core.find(idVendor=VID, idProduct=PID_BOOT)
         if self.dev is None:
             if usb.core.find(idVendor=VID, idProduct=PID_PROBE) is not None:
