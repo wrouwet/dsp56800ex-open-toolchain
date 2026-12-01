@@ -14,17 +14,60 @@ inspect a C program from the command line, with open tools only.
 | `runtime/` | startup code, libgcc-style helpers, `printf`, soft float |
 | `examples/hello-c` | blinks the green LED and prints over the UART with `printf` |
 
-## Quick start
+## Getting started
 
-    sudo apt install python3-usb picocom       # pyusb and a terminal for the UART
-    sudo cp udev/60-mc56f83000-evk.rules /etc/udev/rules.d/ && sudo udevadm control --reload
-    # plug the board in at J8 (USB only; leave the barrel jack alone);
-    # if it was already plugged in, unplug and replug it so the rule applies
+### 1. Python 3 and pyusb
+
+`clang` and `llc` are native programs, but `dsc-as`, `dsc-probe`,
+`uart-console` and `osjtag-update` are Python 3 scripts. `dsc-probe` (used by
+`make flash`) talks to the board over USB with the **pyusb** module. Install
+it once:
+
+    sudo apt install python3 python3-usb picocom   # Debian/Ubuntu; picocom is the UART terminal
+    # Fedora: sudo dnf install python3-pyusb picocom
+    # any distribution, or inside a virtualenv/conda: pip install pyusb
+
+Check: `python3 -c "import usb.core; print('pyusb ok')"`. Without it,
+`make flash` fails with *No module named 'usb'*. If `python3` on your PATH is
+a virtualenv or conda Python, install pyusb with that environment's `pip`;
+the apt package is only seen by the system Python.
+
+### 2. Permission to use the board's USB probe
+
+By default only root may open USB devices. The udev rule in `udev/` gives
+access to members of the `plugdev` group and to the user logged in at the
+desktop, and names the board's serial port `/dev/mc56f-uart`. From this
+directory:
+
+    sudo cp udev/60-mc56f83000-evk.rules /etc/udev/rules.d/
+    sudo udevadm control --reload
+    sudo usermod -aG plugdev,dialout $USER     # needed over SSH / without a desktop session
+
+Then **unplug and replug the board** at J8 (USB only; leave the barrel jack
+alone): the rule only applies when the device appears. The group change
+needs a new login (log out and in, or a new SSH session).
+
+Check: `lsusb -d 15a2:005e` lists the probe, and `bin/dsc-probe info` prints
+the chip's JTAG ID 0x0b34561d. Without the rule you get *usb.core.USBError:
+access denied (insufficient permissions)*.
+
+### 3. Build, flash, run
 
     cd examples/hello-c
     make            # C -> assembly (clang) -> image (dsc-as): build/hello.bin
-    make flash      # program the flash through the probe and run
-    make uart       # watch the output: banner, dots, seconds
+    make flash      # program the flash through the probe and run: the green LED blinks
+    make uart       # watch the output: banner, dots, seconds (quit: Ctrl-A Ctrl-X)
+
+| Error | Fix |
+|---|---|
+| `No module named 'usb'` | step 1 |
+| `access denied (insufficient permissions)` | step 2, then replug the board |
+| `probe 15a2:005e not found` | board not plugged in at J8, or a charge-only cable |
+| `command 0x30 failed` | the chip doesn't answer JTAG: `bin/dsc-probe hwreset`, or replug |
+| UART: `Permission denied` on `/dev/mc56f-uart` | step 2 (`dialout`/`plugdev`, new login) |
+
+The step-by-step walk-through, including debugging, is `HOWTO.md` (in this
+directory). Sources: https://github.com/wrouwet/dsp56800ex-open-toolchain
 
 Debugging, minimal: `make halt`, `make step`, `make regs`, `make go`,
 `make reset`, and `bin/dsc-probe read x ADDR N` for memory. Source-level

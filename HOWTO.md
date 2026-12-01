@@ -10,10 +10,18 @@ Every command is shown, plus what it does and what you should see.
   on-board OSJTAG debug probe, which also provides the UART). The board is
   powered from USB; leave the barrel jack alone.
 - A Linux PC, x86-64.
-- Python 3 with pyusb, and picocom for the UART:
+- Python 3 with **pyusb**, `make`, and picocom for the UART. The compiler
+  is native, but the assembler, the probe tool and the UART helper are
+  Python scripts, and the probe tool uses pyusb to reach the board:
 
-      sudo apt install python3-usb picocom make
-      # or: pip install pyusb
+      sudo apt install python3 python3-usb picocom make      # Debian/Ubuntu
+      # Fedora: sudo dnf install python3-pyusb picocom make
+      # in a virtualenv/conda, or any distribution: pip install pyusb
+
+  Check: `python3 -c "import usb.core; print('pyusb ok')"`. If `python3`
+  is a virtualenv or conda Python, install pyusb with its `pip`: it does not
+  see the apt package. Without pyusb, `make flash` stops with
+  *No module named 'usb'*.
 
 ## 1. Get the toolchain
 
@@ -41,9 +49,17 @@ Makefiles find them there.
 
 ## 2. Give your user access to the board
 
+Linux lets only root open USB devices unless a udev rule says otherwise.
+The rule in `udev/` opens the probe to the `plugdev` group and to whoever
+is logged in at the desktop, and names the board's UART `/dev/mc56f-uart`:
+
     sudo cp udev/60-mc56f83000-evk.rules /etc/udev/rules.d/
     sudo udevadm control --reload
-    sudo usermod -aG plugdev,dialout $USER     # then log out and in again
+    sudo usermod -aG plugdev,dialout $USER     # for SSH / no desktop session; then log in again
+
+A rule applies when the device is plugged in, so **unplug and replug** the
+board if it was already connected. Without this step `make flash` stops
+with *usb.core.USBError: access denied (insufficient permissions)*.
 
 Plug the board in at J8 and check:
 
@@ -200,6 +216,8 @@ to `/ 8`, then:
 
 | Symptom | Cause, fix |
 |---|---|
+| `No module named 'usb'` | pyusb is missing (step 0) |
+| `access denied (insufficient permissions)` | udev rule missing or board not replugged (step 2) |
 | `probe 15a2:005e not found` | board not plugged in at J8, or no udev rule / plugdev membership (step 2) |
 | `command 0x30 failed` | the chip doesn't answer JTAG (e.g. a program that ran away): `dsc-probe hwreset`, or unplug and replug |
 | `make: .../bin/clang: No such file` | set `LLVM=` to the directory with clang: `make LLVM=/path/to/llvm-build/bin` |

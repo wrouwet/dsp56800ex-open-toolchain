@@ -70,6 +70,7 @@ cp "$REPO/docs/hardware-findings.md" "$REPO/docs/probe-firmware.md" "$REPO/docs/
    "$REPO/compiler/README.md" "$OUT/docs/"
 cp "$REPO/release/README.md" "$OUT/README.md"
 cp "$REPO/release/LICENSES.md" "$OUT/LICENSES.md"
+cp "$REPO/HOWTO.md" "$OUT/HOWTO.md"
 
 mkdir -p "$REPO/dist"
 tar -C "$REPO/dist" -cJf "$REPO/dist/$NAME.tar.xz" "$NAME"
