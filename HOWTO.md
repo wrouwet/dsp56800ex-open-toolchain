@@ -264,11 +264,11 @@ way.
 
 How breakpoints work, and their limits:
 
-- The core has one hardware breakpoint comparator (EOnCE). Code runs from
-  flash, so there are no software breakpoints. With several breakpoints set,
-  only the first enabled one is armed. `next` and `finish` use the
-  comparator while they run, so another breakpoint inside the called function
-  doesn't stop them.
+- The core's EOnCE unit gives two hardware breakpoints. Code runs from
+  flash, so there are no software breakpoints. With more breakpoints set,
+  the first two enabled ones are armed. `next`, `finish` and `until` use one
+  comparator for their own stop; a breakpoint in the called function still
+  stops them (with the first enabled breakpoint on the other comparator).
 - The comparator triggers on instruction *fetches*, and the core stops after
   the matching instruction has run. A breakpoint therefore stops just after
   the first instruction of its line. The pipeline also fetches instructions

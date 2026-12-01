@@ -48,6 +48,18 @@ SESSION_O0 = [
     ("info locals", [r"local = 100"]),
     ("x/5dh &table", [r"10\s+20\s+30\s+40\s+50"]),
     ("info registers sp pc", [r"sp = 0x\w+\s+pc = 0x\w+"]),
+    # Two hardware comparators: two breakpoints, and a breakpoint that
+    # stops a next over the call containing it.
+    ("break area2", [r"Breakpoint 3"]),
+    ("break sum", [r"Breakpoint 4"]),
+    ("continue", [r"Breakpoint 3, area2 \(\)"]),
+    ("continue", [r"Breakpoint 4, sum \(\)"]),
+    ("disable", []),
+    ("tbreak demo.c:49", [r"Temporary breakpoint 5"]),
+    ("continue", [r"Temporary breakpoint 5, main \(\) at demo.c:49"]),
+    ("enable 4", []),
+    ("next", [r"Breakpoint 4, sum \(\) at demo.c:3\d"]),
+    ("info breakpoints", [r"4\s+break\s+y\s+P:\w+\s+sum at demo.c:3\d\s+\(hit 2 times\)"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

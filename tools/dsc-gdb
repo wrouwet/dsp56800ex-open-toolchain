@@ -34,11 +34,10 @@ Commands (gdb-style; most have the usual short forms):
   monitor reset|hwreset   reset (halted at the reset vector) / pulse RESET
   quit | q
 
-Hardware: one EOnCE breakpoint comparator. User breakpoints share it with
-next/finish (which use it for the return address); with several user
-breakpoints, only one is armed and the others are checked when the core
-stops, so prefer one breakpoint at a time. The core stops right after the
-first instruction of the breakpoint's line has run.
+Hardware: two EOnCE breakpoint comparators. Without next/finish running,
+the first two enabled breakpoints are armed; next/finish/until use one for
+their own stop, leaving one for a user breakpoint. The core stops right
+after the first instruction of the breakpoint's line has run.
 
 Data pointers are byte addresses, as in C. X memory is shown as 16-bit
 words at word addresses (x/h), or bytes at byte addresses (x/b).
@@ -82,8 +81,10 @@ except ImportError:
 
 # EOnCE registers, in the probe firmware's numbering (after the core
 # registers in dsc-probe's REGS).
-REG_OB0CR, REG_OB0AR1 = 52, 53
-OB0CR_FETCH_HALT = 0xC00000         # PAB fetch match -> enter debug mode
+REG_OB0CR, REG_OB0AR1, REG_OB0AR2 = 52, 53, 54
+# OB0CR values found by experiment on the MC56F83789 (tools/experiments):
+OB0CR_FETCH_HALT = 0xC00000         # fetch from OB0AR1 -> enter debug mode
+OB0CR_FETCH2_HALT = 0xC00200        # fetch from OB0AR1 or OB0AR2 -> debug mode
 PC = dp.REGS.index("pc")
 SP = dp.REGS.index("sp")
 # DWARF register numbers (compiler/llvm/DSC/DSCRegisterInfo.td): 0..37 are
@@ -100,6 +101,13 @@ FLOW_RE = re.compile(r"^(jsr|bsr|jmp|bra|j[a-z]{1,2}|b[a-z]{2}|brset|brclr|rts|r
 
 class DebugError(Exception):
     pass
+
+
+class BreakpointHit(Exception):
+    """A user breakpoint stopped a next/finish/until."""
+    def __init__(self, addr):
+        super().__init__(addr)
+        self.addr = addr
 
 
 # --------------------------------------------------------------------------
@@ -489,14 +497,18 @@ class Target:
         raw[off:off + len(data)] = data
         self.p.write_words("x", w0, list(struct.unpack(f"<{w1 - w0}H", bytes(raw))))
 
-    def arm(self, addr):
-        if self.armed == addr:
+    def arm(self, addrs):
+        """Arm the breakpoint unit for up to two fetch addresses."""
+        addrs = list(addrs)[:2]
+        if self.armed == addrs:
             return
         self.p.write_reg(REG_OB0CR, 0)
-        if addr is not None:
-            self.p.write_reg(REG_OB0AR1, addr)
-            self.p.write_reg(REG_OB0CR, OB0CR_FETCH_HALT)
-        self.armed = addr
+        if addrs:
+            self.p.write_reg(REG_OB0AR1, addrs[0])
+            if len(addrs) > 1:
+                self.p.write_reg(REG_OB0AR2, addrs[1])
+            self.p.write_reg(REG_OB0CR, OB0CR_FETCH2_HALT if len(addrs) > 1 else OB0CR_FETCH_HALT)
+        self.armed = addrs
 
     def disarm(self):
         self.p.write_reg(REG_OB0CR, 0)
@@ -664,6 +676,8 @@ class Debugger(cmd.Cmd):
             return super().onecmd(line)
         except DebugError as e:
             print(e)
+        except BreakpointHit as e:
+            self.stopped(self.bp_reason(e.addr))
         except dp.ProbeError as e:
             print(f"probe: {e}")
         except KeyboardInterrupt:
@@ -794,40 +808,42 @@ class Debugger(cmd.Cmd):
             return True                 # can't tell where it went: accept
         return pc == bp_addr + n
 
-    def pick_armed(self):
-        live = [b for b in self.bps if b["enabled"]]
-        return live[0]["addr"] if live else None
-
     def resume(self, temp_addr=None, sp_limit=None, accept=None):
-        """Run until a breakpoint (or temp_addr) is really hit, or Ctrl-C.
-        accept(pc), if given, decides whether a stop at temp_addr counts."""
+        """Run until temp_addr or a user breakpoint is really hit, or Ctrl-C.
+        Returns the address hit (None after Ctrl-C). accept(pc), if given,
+        decides whether a stop at temp_addr counts. Two comparators: the
+        temporary address and the first enabled user breakpoint, or the first
+        two user breakpoints."""
         self.need_halted()
-        pc = self.t.reg(PC)
-        # Standing on a breakpoint: step off it first.
-        user = {b["addr"]: b for b in self.bps if b["enabled"]}
-        target_addr = temp_addr if temp_addr is not None else self.pick_armed()
-        if target_addr is None and self.batch:
+        watch = [temp_addr] if temp_addr is not None else []
+        for b in self.bps:
+            if b["enabled"] and b["addr"] not in watch and len(watch) < 2:
+                watch.append(b["addr"])
+        if not watch and self.batch:
             raise DebugError("no breakpoint: the program would run until Ctrl-C")
-        if target_addr is not None and pc == target_addr:
-            self.t.stepi()
-        false_hits = 0
-        self.t.arm(target_addr)
+        if self.t.reg(PC) in watch:
+            self.t.stepi()              # standing on a breakpoint: step off it
+        self.t.arm(watch)
         self.t.go()
+        hit = None
         try:
-            while True:
+            while hit is None:
                 time.sleep(0.01)
                 if not self.t.halted():
                     continue
                 self.t.regcache = {}
                 pc = self.t.reg(PC)
-                if target_addr is not None:
-                    if accept is not None:
-                        if accept(pc):
-                            break
-                    elif self.is_real_hit(target_addr, pc, sp_limit):
+                for a in watch:
+                    if a == temp_addr:
+                        ok = accept(pc) if accept is not None else \
+                            self.is_real_hit(a, pc, sp_limit)
+                    else:
+                        ok = self.is_real_hit(a, pc)
+                    if ok:
+                        hit = a
                         break
-                false_hits += 1
-                self.t.go()
+                else:
+                    self.t.go()         # a prefetch, not an executed match
         except KeyboardInterrupt:
             self.t.halt()
             self.t.disarm()
@@ -835,7 +851,7 @@ class Debugger(cmd.Cmd):
             self.stopped()
             return None
         self.t.disarm()
-        return target_addr
+        return hit
 
     def run_until_return(self, fn, ret, caller_sp):
         """Run until fn returns to ret with SP back at caller_sp. With a single
@@ -850,9 +866,15 @@ class Debugger(cmd.Cmd):
                     rts.append(a)
                 a += n
         if len(rts) == 1:
-            return self.resume(temp_addr=rts[0],
-                               accept=lambda pc: pc == ret and self.t.reg(SP) == caller_sp)
-        return self.resume(temp_addr=ret, sp_limit=caller_sp)
+            temp = rts[0]
+            hit = self.resume(temp_addr=temp,
+                              accept=lambda pc: pc == ret and self.t.reg(SP) == caller_sp)
+        else:
+            temp = ret
+            hit = self.resume(temp_addr=ret, sp_limit=caller_sp)
+        if hit is not None and hit != temp:
+            raise BreakpointHit(hit)
+        return hit
 
     def bp_reason(self, addr):
         for b in self.bps:
@@ -867,7 +889,7 @@ class Debugger(cmd.Cmd):
     def run_to(self, addr, reason=None):
         hit = self.resume(temp_addr=addr)
         if hit is not None:
-            self.stopped(reason or self.bp_reason(hit))
+            self.stopped(reason if hit == addr else self.bp_reason(hit))
 
     # Location parsing
 
@@ -1089,9 +1111,10 @@ class Debugger(cmd.Cmd):
                              hits=0))
         kind = "Temporary breakpoint" if temp else "Breakpoint"
         print(f"{kind} {self.bp_num} at P:{addr:06x}: {desc}")
-        if len([b for b in self.bps if b["enabled"]]) > 1:
-            print("note: one hardware comparator; only the first enabled breakpoint is "
-                  "armed while running")
+        n = len([b for b in self.bps if b["enabled"]])
+        if n > 2:
+            print("note: two hardware comparators; only the first two enabled "
+                  "breakpoints are armed (one during next/finish)")
     do_b = do_break
 
     def do_tbreak(self, arg):

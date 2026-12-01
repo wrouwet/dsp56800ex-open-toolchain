@@ -7,6 +7,7 @@ loader = importlib.machinery.SourceFileLoader("dp", os.path.join(HERE, "..", "ds
 spec = importlib.util.spec_from_loader("dp", loader); dp = importlib.util.module_from_spec(spec); loader.exec_module(dp)
 OCR, OSR, OB0CR, OB0AR1, OB0AR2, OB0MSK, OB0CNTR, PC = 39, 41, 52, 53, 54, 55, 56, 37
 ADDR = int(sys.argv[1], 0)
+AR2 = int(os.environ['AR2'], 0) if os.environ.get('AR2') else None
 cands = [int(v, 0) for v in sys.argv[2:]] or [1 << b for b in range(24)]
 p = dp.Probe(); p.init()
 
@@ -22,6 +23,8 @@ for v in cands:
     p.write_reg(OB0CR, 0)
     p.write_reg(OB0CNTR, 0)
     p.write_reg(OB0AR1, ADDR)
+    if AR2 is not None:
+        p.write_reg(OB0AR2, AR2)
     p.write_reg(OB0CR, v)
     rb = p.read_reg(OB0CR)
     p.cmd([dp.CMD_GO])
