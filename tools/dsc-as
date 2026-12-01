@@ -3,7 +3,7 @@
 
 Usage: dsc-as [-o OUT.bin] [-l OUT.lst] [-D NAME=VALUE]... [--no-hazard-nops] SOURCE...
 
-Like CodeWarrior's assembler, dsc-as inserts NOPs between instructions the
+dsc-as inserts NOPs between instructions the
 pipeline doesn't interlock in hardware (tools/isa/hazards.py); the listing
 marks them. --no-hazard-nops turns that off, for experiments on the chip.
 
