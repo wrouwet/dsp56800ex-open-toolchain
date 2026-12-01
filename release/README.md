@@ -18,7 +18,8 @@ inspect a C program from the command line, with open tools only.
 
     sudo apt install python3-usb picocom       # pyusb and a terminal for the UART
     sudo cp udev/60-mc56f83000-evk.rules /etc/udev/rules.d/ && sudo udevadm control --reload
-    # plug the board in at J8 (USB only; leave the barrel jack alone)
+    # plug the board in at J8 (USB only; leave the barrel jack alone);
+    # if it was already plugged in, unplug and replug it so the rule applies
 
     cd examples/hello-c
     make            # C -> assembly (clang) -> image (dsc-as): build/hello.bin
