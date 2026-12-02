@@ -249,12 +249,13 @@ A session:
 | Command | What it does |
 |---|---|
 | `break LOC`, `tbreak LOC`, `delete [N]`, `info breakpoints` | breakpoints; LOC is `function`, `file.c:LINE`, `LINE` or `*ADDRESS` |
+| `break LOC if COND`, `condition N [COND]`, `ignore N COUNT` | stop only when COND is true (e.g. `n == 2 && !done`); pass the next COUNT crossings. The core stops at each crossing to test it, a few milliseconds each |
 | `watch EXPR` | software watchpoint: `continue` then single-steps (a few hundred instructions a second) and stops when the value changes |
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `jump LOC` | continue at LOC (registers and stack unchanged, so stay in the current function) |
 | `stepi`, `nexti`, `disassemble` | machine instructions |
-| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100), `table + 1`, function calls such as `sum(table, 5)`, `table[1]@3` (three elements from `table[1]`) |
+| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100), `table + 1`, function calls such as `sum(table, 5)`, `table[1]@3` (three elements from `table[1]`), comparisons and `&& || !` |
 | `call FUNC(ARGS)` | run a function of the program and print what it returns |
 | `ptype EXPR`, `whatis EXPR` | the type of an expression; `ptype` lists struct members and enum values |
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses, `x/s p` the string a `char *` points to) |

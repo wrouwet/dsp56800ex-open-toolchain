@@ -100,6 +100,19 @@ SESSION_O0 = [
     ("jump demo.c:51", [r"Continuing at P:\w+", r"Temporary breakpoint \d+, main \(\) at demo.c:48"]),
     ("print counter", [r"counter = 5"]),
     ("print local", [r"local = 101"]),
+    # Comparisons, conditional breakpoints, ignore counts.
+    ("print tri.scale > 1 && !(table[1] != 20)", [r"= 1"]),
+    ("print table[0] >= 11 || local == 101", [r"= 1"]),
+    ("break sum if n == 2", [r"Breakpoint 8 at P:\w+: sum"]),
+    ("continue", [r"Breakpoint 8, sum \(\)"]),
+    ("bt", [r"#1\s+P:\w+ in twice \(\)"]),
+    ("info breakpoints", [r"stop only if n == 2"]),
+    ("delete", []),
+    ("break area2", [r"Breakpoint 9"]),
+    ("ignore 9 2", [r"Will ignore next 2 crossings of breakpoint 9"]),
+    ("continue", [r"Breakpoint 9, area2 \(\)"]),
+    ("up", [r"main \(\) at demo.c:48"]),
+    ("print local", [r"local = 104"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

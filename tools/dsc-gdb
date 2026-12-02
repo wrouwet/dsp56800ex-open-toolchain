@@ -1008,7 +1008,7 @@ class Debugger(cmd.Cmd):
                         ok = accept(pc) if accept is not None else \
                             self.is_real_hit(a, pc, sp_limit)
                     else:
-                        ok = self.is_real_hit(a, pc)
+                        ok = self.is_real_hit(a, pc) and self.bp_wants_stop(a)
                     if ok:
                         hit = a
                         break
@@ -1322,7 +1322,11 @@ class Debugger(cmd.Cmd):
     # Commands: breakpoints
 
     def do_break(self, arg, temp=False):
-        """Set a breakpoint: break FUNCTION | FILE:LINE | LINE | *ADDRESS"""
+        """Set a breakpoint: break FUNCTION | FILE:LINE | LINE | *ADDRESS [if COND]"""
+        cond = None
+        m = re.match(r"^(.*?)\s*\bif\b\s*(.+)$", arg.strip())
+        if m:
+            arg, cond = m.group(1), m.group(2)
         if not arg:
             if not self.t.halted():
                 raise DebugError("location needed")
@@ -1331,7 +1335,7 @@ class Debugger(cmd.Cmd):
             addr, desc = self.parse_loc(arg)
         self.bp_num += 1
         self.bps.append(dict(num=self.bp_num, addr=addr, desc=desc, temp=temp, enabled=True,
-                             hits=0))
+                             hits=0, cond=cond, ignore=0))
         kind = "Temporary breakpoint" if temp else "Breakpoint"
         print(f"{kind} {self.bp_num} at P:{addr:06x}: {desc}")
         n = len([b for b in self.bps if b["enabled"]])
@@ -1339,6 +1343,54 @@ class Debugger(cmd.Cmd):
             print("note: two hardware comparators; only the first two enabled "
                   "breakpoints are armed (one during next/finish)")
     do_b = do_break
+
+    def find_bp(self, num):
+        for b in self.bps:
+            if b["num"] == num:
+                return b
+        raise DebugError(f"no breakpoint number {num}")
+
+    def do_condition(self, arg):
+        """Stop at breakpoint N only when COND is true: condition N COND
+        (condition N alone removes the condition)."""
+        m = re.match(r"^(\d+)\s*(.*)$", arg.strip())
+        if not m:
+            raise DebugError("usage: condition N [COND]")
+        b = self.find_bp(int(m.group(1)))
+        b["cond"] = m.group(2) or None
+        if not b["cond"]:
+            print(f"Breakpoint {b['num']} now unconditional.")
+
+    def do_ignore(self, arg):
+        """Pass breakpoint N the next COUNT times it is reached: ignore N COUNT"""
+        m = re.match(r"^(\d+)\s+(\d+)$", arg.strip())
+        if not m:
+            raise DebugError("usage: ignore N COUNT")
+        b = self.find_bp(int(m.group(1)))
+        b["ignore"] = int(m.group(2))
+        print(f"Will ignore next {b['ignore']} crossings of breakpoint {b['num']}.")
+
+    def bp_wants_stop(self, addr):
+        """Ignore counts and conditions of the breakpoints at addr; the core is
+        halted just after the breakpoint's instruction."""
+        stop = False
+        for b in self.bps:
+            if b["addr"] != addr or not b["enabled"]:
+                continue
+            if b.get("cond"):
+                self.frames = None
+                try:
+                    if not self.number(self.eval(b["cond"])):
+                        continue
+                except DebugError as e:
+                    print(f"Error in testing condition for breakpoint {b['num']}: {e}")
+            if b.get("ignore"):
+                b["ignore"] -= 1
+                b["hits"] += 1
+                continue
+            stop = True
+        self.frames = None
+        return stop
 
     def do_watch(self, arg):
         """Software watchpoint: watch EXPR (a variable, s->field, a[i], *p).
@@ -1398,6 +1450,10 @@ class Debugger(cmd.Cmd):
                 print(f"{b['num']:<4}{'tbreak' if b['temp'] else 'break':<8}"
                       f"{'y' if b['enabled'] else 'n':<4}P:{b['addr']:06x}  {b['desc']}"
                       + (f"  (hit {b['hits']} time{'s' * (b['hits'] != 1)})" if b['hits'] else ""))
+                if b.get("cond"):
+                    print(f"        stop only if {b['cond']}")
+                if b.get("ignore"):
+                    print(f"        will ignore next {b['ignore']} crossings")
         elif what in ("locals", "args"):
             self.need_halted()
             vs = self.scope_vars(self.cur_frame(), args=(what == "args"))
@@ -1835,12 +1891,12 @@ class Debugger(cmd.Cmd):
     # Expressions: NAME, $reg, number, &e, *e, e.m, e->m, e[i], (e)
 
     def tokens(self, s):
-        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@]", s)
+        return re.findall(r"->|==|!=|<=|>=|&&|\|\||[<>!]|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
         self.pos = 0
-        v = self.parse_sum()
+        v = self.parse_or()
         if self.pos != len(self.toks):
             raise DebugError(f"can't parse: {s}")
         return v
@@ -1864,6 +1920,43 @@ class Debugger(cmd.Cmd):
                 raise DebugError("division by zero")
             n = a * b if op == "*" else int(a / b) if op == "/" else a - int(a / b) * b
             v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
+        return v
+
+    def number(self, v):
+        """An int, or a float for floating-point values (for comparisons)."""
+        st = strip_type(v.type) if not isinstance(v.type, tuple) else None
+        if st is not None and st.tag == "DW_TAG_base_type" and \
+                st.attributes["DW_AT_encoding"].value == 4:
+            return struct.unpack("<f" if len(v.data) == 4 else "<d", v.data)[0]
+        return self.as_int(self.decay(v))
+
+    def truth(self, b):
+        return Value(("int", 4), (1 if b else 0).to_bytes(4, "little"))
+
+    def parse_or(self):
+        v = self.parse_and()
+        while self.peek() == "||":
+            self.take()
+            w = self.parse_and()
+            v = self.truth(self.number(v) or self.number(w))
+        return v
+
+    def parse_and(self):
+        v = self.parse_cmp()
+        while self.peek() == "&&":
+            self.take()
+            w = self.parse_cmp()
+            v = self.truth(self.number(v) and self.number(w))
+        return v
+
+    def parse_cmp(self):
+        v = self.parse_sum()
+        ops = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b, "<": lambda a, b: a < b,
+               ">": lambda a, b: a > b, "<=": lambda a, b: a <= b, ">=": lambda a, b: a >= b}
+        while self.peek() in ops:
+            op = ops[self.take()]
+            w = self.parse_sum()
+            v = self.truth(op(self.number(v), self.number(w)))
         return v
 
     def decay(self, v):
@@ -1903,6 +1996,9 @@ class Debugger(cmd.Cmd):
         if t == "*":
             self.take()
             return self.deref(self.parse_unary())
+        if t == "!":
+            self.take()
+            return self.truth(not self.number(self.parse_unary()))
         if t == "-":
             self.take()
             v = self.parse_unary()
@@ -1938,7 +2034,7 @@ class Debugger(cmd.Cmd):
                 self.take(")")
                 return self.cast(self.parse_unary(), ty)
             self.pos = save
-            v = self.parse_sum()
+            v = self.parse_or()
             self.take(")")
             return v
         if re.match(r"^(0x[0-9a-fA-F]+|\d+)$", t):
@@ -1950,7 +2046,7 @@ class Debugger(cmd.Cmd):
             self.take("(")
             args = []
             while self.peek() != ")":
-                args.append(self.parse_sum())
+                args.append(self.parse_or())
                 if self.peek() != ")":
                     self.take(",")
             self.take(")")
