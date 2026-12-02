@@ -39,3 +39,7 @@ def RetCC_DSC : CallingConv<[
 
 // Callee-saved registers.
 def CSR_DSC : CalleeSavedRegs<(add C10, D10, R4, R5)>;
+// __attribute__((interrupt)): every allocatable register (SR and PC are
+// stacked by the hardware); only those the handler modifies are saved.
+def CSR_DSC_Interrupt : CalleeSavedRegs<(add A10, B10, C10, D10, Y0, Y1, X0,
+                                             R0, R1, R2, R3, N, R4, R5)>;
