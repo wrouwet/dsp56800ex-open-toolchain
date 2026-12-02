@@ -44,6 +44,9 @@ public:
     IntPtrType = SignedLong;
     IntMaxType = SignedLongLong;
     SigAtomicType = SignedInt;
+    // Atomics up to 32 bits keep their natural layout; the backend turns
+    // them into __atomic_* calls (runtime/atomic.c masks interrupts).
+    MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 32;
     resetDataLayout();
   }
 

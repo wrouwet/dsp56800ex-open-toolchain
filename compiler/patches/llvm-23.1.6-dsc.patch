@@ -78,7 +78,7 @@ index 6b8f86139..117f1f126 100644
  
  /// Initialize the set of available library functions based on the specified
 diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
-index 18f0c1390..d89bcfadc 100644
+index 18f0c1390..548e8c6fe 100644
 --- a/llvm/lib/TargetParser/TargetDataLayout.cpp
 +++ b/llvm/lib/TargetParser/TargetDataLayout.cpp
 @@ -590,6 +590,10 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
@@ -88,7 +88,7 @@ index 18f0c1390..d89bcfadc 100644
 +  case Triple::dsc:
 +    // NXP DSP56800E/EX: byte pointers in 32-bit containers, 32-bit values on
 +    // even words (MOVE.L traps on odd addresses).
-+    return "e-m:e-p:32:32-i16:16-i32:32-i64:32-f32:32-f64:32-a:16-n16:32-S32";
++    return "e-m:e-p:32:32-i16:16-i32:32-i64:32-f32:32-f64:32-n16:32-S32";
    case Triple::msp430:
      return "e-m:e-p:16:16-i32:16-i64:16-f32:16-f64:16-a:8-n8:16-S16";
    case Triple::ppc:

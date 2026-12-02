@@ -74,7 +74,8 @@ def builtins_asm():
 
 def target_build(test, name, extra_c=()):
     srcs = [test, os.path.join(HERE, "target_main.c"), os.path.join(TOP, "runtime", "libgcc.c"),
-            os.path.join(TOP, "runtime", "string.c"), os.path.join(TOP, "runtime", "printf.c")]
+            os.path.join(TOP, "runtime", "string.c"), os.path.join(TOP, "runtime", "printf.c"),
+            os.path.join(TOP, "runtime", "atomic.c")]
     srcs += list(extra_c)
     asm = []
     for src in srcs:

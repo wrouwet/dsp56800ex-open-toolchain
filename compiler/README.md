@@ -60,6 +60,10 @@ lays out the sections itself (code in P memory, data in X memory). See
 - Variable-length arrays and `alloca` use R5 as a frame pointer (SP+1);
   SP is only read and written with TFRA/ADDA, because MOVE.L between SP
   and an accumulator doesn't work on the chip. Computed goto jumps through N.
+- Atomics become calls to runtime/atomic.c, which masks interrupts.
+- The DataLayout has no aggregate alignment (`a:16` would make LLVM pad
+  structs of chars differently from clang); globals and stack slots are
+  word-aligned by MinGlobalAlign and the frame lowering instead.
 
 ## Not done yet
 

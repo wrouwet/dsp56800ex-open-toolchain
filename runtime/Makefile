@@ -10,7 +10,7 @@ LLVM    ?= $(firstword $(wildcard $(abspath $(TOP)/bin)) $(abspath $(TOP)/../llv
 CRT     ?= $(abspath $(TOP)/../llvm-project/compiler-rt/lib/builtins)
 CC      := $(LLVM)/clang --target=dsc -O2 -ffreestanding -fno-builtin
 
-OURS    := libgcc string printf
+OURS    := libgcc string printf atomic
 CRT_SRC := addsf3 subsf3 mulsf3 divsf3 negsf2 comparesf2 floatsisf floatunsisf \
            fixsfsi fixunssfsi ashldi3 lshrdi3 ashrdi3 muldi3 udivmoddi4 divdi3 \
            udivdi3 moddi3 umoddi3 fp_mode \

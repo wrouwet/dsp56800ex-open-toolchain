@@ -32,6 +32,10 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   computeRegisterProperties(STI.getRegisterInfo());
 
   setStackPointerRegisterToSaveRestore(DSC::SP);
+  // No atomic instructions: AtomicExpand turns every atomic operation into
+  // a sized __atomic_* call (runtime/atomic.c, interrupts masked).
+  setMaxAtomicSizeInBitsSupported(0);
+  setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
   setBooleanContents(ZeroOrOneBooleanContent);
   setBooleanVectorContents(ZeroOrOneBooleanContent);
 
@@ -105,6 +109,9 @@ SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerVASTART(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
+  case ISD::ATOMIC_FENCE:
+    // One core: a fence only has to stop the compiler moving memory accesses.
+    return DAG.getNode(ISD::MEMBARRIER, SDLoc(Op), MVT::Other, Op.getOperand(0));
   case ISD::STACKSAVE: {
     SDLoc DL(Op);
     SDNode *N = DAG.getMachineNode(DSC::RDSP, DL, MVT::i32, MVT::Other,

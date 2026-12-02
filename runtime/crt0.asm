@@ -390,6 +390,26 @@ __vec_110 = unexpected_irq
         .weak __vec_111
 __vec_111 = unexpected_irq
 
+; Interrupt masking for runtime/atomic.c.
+; __dsc_irq_save: Y0 = SR, then mask interrupts (level 3).
+        .globl  __dsc_irq_save
+__dsc_irq_save:
+        move.w  SR,Y0
+        bfset   #SR_I_MASK,SR
+        nop
+        nop
+        rts
+; __dsc_irq_restore: put back the interrupt mask bits of Y0 (a value from
+; __dsc_irq_save); the rest of SR is left as it is.
+        .globl  __dsc_irq_restore
+__dsc_irq_restore:
+        move.w  SR,Y1
+        bfclr   #SR_I_MASK,Y1
+        bfclr   #~SR_I_MASK&$ffff,Y0
+        or.w    Y0,Y1
+        moveu.w Y1,SR
+        rts
+
 ; Any interrupt we didn't expect: stop in the debugger.
 unexpected_irq:
         debughlt

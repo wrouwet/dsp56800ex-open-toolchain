@@ -83,6 +83,14 @@ Multiply, divide and remainder use libgcc-named helpers (`runtime/libgcc.c`);
 64-bit helpers and soft float are compiler-rt's C sources, compiled with
 this compiler. `runtime/printf.c` provides the printf family.
 
+Atomics (`_Atomic`, `<stdatomic.h>`, `__atomic_*`, `__sync_*`) up to 32
+bits are lock-free and lay out like the plain types. The core has no
+atomic read-modify-write instructions, so every atomic access becomes a
+call to `runtime/atomic.c` (`__atomic_fetch_add_2` and so on), which masks
+interrupts around it (`__dsc_irq_save` / `__dsc_irq_restore` in crt0):
+safe against interrupt handlers on this single core. Fences only stop the
+compiler from moving memory accesses.
+
 ## Debug information
 
 `clang -g` emits DWARF 5 as assembler text; `dsc-as` turns it into
