@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmarks on the MC56F83789: build, flash, run, report.
 
-Usage: bench/run.py [timer] [coremark] [--opt "-O2"]
+Usage: bench/run.py [timer] [coremark] [dsp] [--opt=-O2]
 
 Each program calls board_init() (100 MHz core, cycle counter), prints its
 results with printf() and returns from main(), where crt0 halts the core.
@@ -188,14 +188,29 @@ def bench_coremark(probe_mod, opt):
               f"code {code_words(syms)} words; host saw {secs:.1f} s")
 
 
+def bench_dsp(probe_mod, opt):
+    """DSP kernels; their checksums must match a host (gcc) build."""
+    src = os.path.join(HERE, "dsp", "dsp.c")
+    image, syms = build("dsp", [src, os.path.join(HERE, "board.c")], opt)
+    log, secs = run(probe_mod, image, syms, 60)
+    print(log.rstrip())
+    exe = os.path.join(BUILD, "dsp.host")
+    sh(["gcc", "-O2", "-I" + HERE, src, os.path.join(HERE, "dsp", "host_board.c"), "-o", exe])
+    want = dict(re.findall(r"^(\S+) .* hash (\w+)$", sh([exe]), re.M))
+    got = dict(re.findall(r"^(\S+) .* hash (\w+)$", log, re.M))
+    bad = [k for k in want if got.get(k) != want[k]]
+    print(f"checksums: {'all match the host build' if not bad else 'MISMATCH in ' + ', '.join(bad)}"
+          f" ({opt}, code {code_words(syms)} words)")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("which", nargs="*", default=["timer", "coremark"])
+    ap.add_argument("which", nargs="*", default=["timer", "coremark", "dsp"])
     ap.add_argument("--opt", default="-O2")
     a = ap.parse_args()
     probe_mod = load_probe()
     for w in a.which:
-        {"timer": bench_timer, "coremark": bench_coremark}[w](probe_mod, a.opt)
+        {"timer": bench_timer, "coremark": bench_coremark, "dsp": bench_dsp}[w](probe_mod, a.opt)
 
 
 if __name__ == "__main__":

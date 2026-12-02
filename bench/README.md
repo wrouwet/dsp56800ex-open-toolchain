@@ -56,3 +56,43 @@ report in a set format. Some lines of CoreMark's own output (Total time,
 Iterations/Sec) show wrong values, because CoreMark prints 32-bit numbers
 with `%d` and `int` is 16 bits here. `run.py` computes the score from the
 iteration count and the cycle count, which are printed correctly.
+
+## DSP kernels
+
+    bench/run.py dsp [--opt=-Os]
+
+`dsp/dsp.c` times Q15/Q31 kernels written in plain C, the way application
+code would write them. Each kernel's outputs are hashed, and `run.py`
+compares the hashes with a gcc build of the same file on the host
+(`dsp/host_board.c`), so every run is also a correctness test. Inputs are
+scaled so that no 32-bit sum overflows.
+
+Cycles at -O2 (average of 10 calls, 100 MHz, code from flash):
+
+| Kernel  | Work                                | Cycles | Per unit           |
+|---------|-------------------------------------|-------:|--------------------|
+| fir     | 64 outputs x 32 taps, Q15           | 86632  | 42.3 per tap       |
+| dot     | 256 Q15 products, 32-bit sum        | 9511   | 37.2 per MAC       |
+| biquad  | 64 samples, Q31 data, 64-bit sums   | 38297  | 598 per sample     |
+| fft64   | radix-2, Q15, 192 butterflies       | 44915  | 234 per butterfly  |
+| matmul8 | 8x8 Q15                             | 17041  | 33.3 per MAC       |
+
+Hand-written code on this core can come close to one MAC per cycle, so
+these loops are 20 to 40 times slower than the hardware allows. The
+generated code (`clang -S`) shows why. These are the backend's main
+targets for performance work:
+
+- **Addresses:** pointers are byte addresses computed in accumulators. Each
+  load adds the index in an accumulator, moves it to R0, shifts it to a word
+  address (`lsra`) and loads: about five instructions instead of one
+  `X:(R0)+` with post-increment.
+- **Register pressure:** with those address calculations the four
+  accumulators run out, so loop values are spilled to the stack, and
+  `impy32` falls back to saving registers on the stack around itself.
+- **No MAC:** products are formed with `impy32` and added separately. Q15
+  data also needs a sign extension (`asr16`) before each multiply. The
+  core's MAC instructions (16x16 into a 36-bit accumulator, with parallel
+  moves) are not used.
+- **No hardware loops:** loops count and compare in software; `DO`/`REP`
+  aren't used.
+- **64-bit products** (biquad) go through `__muldi3` calls.
