@@ -550,7 +550,9 @@ DSCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   RetOps[0] = Chain;
   if (Glue.getNode())
     RetOps.push_back(Glue);
-  return DAG.getNode(DSCISD::RET_GLUE, DL, MVT::Other, RetOps);
+  bool Interrupt = DAG.getMachineFunction().getFunction().hasFnAttribute("interrupt");
+  return DAG.getNode(Interrupt ? DSCISD::RETI_GLUE : DSCISD::RET_GLUE, DL,
+                     MVT::Other, RetOps);
 }
 
 //===----------------------------------------------------------------------===//

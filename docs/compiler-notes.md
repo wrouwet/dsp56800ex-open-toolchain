@@ -150,3 +150,20 @@ C pointers hold byte addresses: before using one in `X:(Rn)`, shift it
 
 Inline assembly is passed to dsc-as as text, so dsc-as checks it and inserts
 the pipeline NOPs. Memory operands (`"m"`) are not supported.
+
+## Interrupt handlers
+
+`__attribute__((interrupt))` makes a C function an interrupt handler: it
+saves every register it modifies (all caller-saved registers too if it calls
+other functions), and returns with `RTI`; the hardware stacks PC and SR.
+Name it after the vector so it replaces crt0's weak default
+(tests/c/t_irq2.c):
+
+    __attribute__((interrupt)) void __vec_95(void)   /* PIT0 roll-over */
+    {
+        DSC_REG16(PIT0_BASE + PIT_CTRL) &= ~PIT_CTRL_PRF;
+        ticks++;
+    }
+
+The accumulator extension registers (A2, B2...) and the hardware loop
+registers are not saved; compiled code doesn't depend on them.

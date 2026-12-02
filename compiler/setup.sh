@@ -21,6 +21,7 @@ fi
 ln -sfn "$REPO/compiler/llvm/DSC" llvm/lib/Target/DSC
 ln -sf "$REPO/compiler/clang/DSC.h" clang/lib/Basic/Targets/DSC.h
 ln -sf "$REPO/compiler/clang/DSC.cpp" clang/lib/Basic/Targets/DSC.cpp
+ln -sf "$REPO/compiler/clang/DSCCodeGen.cpp" clang/lib/CodeGen/Targets/DSC.cpp
 
 mkdir -p "$BUILD"
 cd "$BUILD"

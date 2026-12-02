@@ -67,6 +67,8 @@ lays out the sections itself (code in P memory, data in X memory). See
 - Dense switches use jump tables: `.long` code labels in .rodata, the entry
   loaded through its byte address and jumped to with JMP (N).
 - Atomics become calls to runtime/atomic.c, which masks interrupts.
+- `__attribute__((interrupt))` handlers: save what they modify, return with
+  RTI (docs/compiler-notes.md).
 - Inline assembly with operands: "r" (Y0/Y1/X0, or an accumulator for
   32-bit values), "a" (address registers), immediates; see
   docs/compiler-notes.md.

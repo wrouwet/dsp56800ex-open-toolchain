@@ -1,3 +1,51 @@
+diff --git a/clang/include/clang/Basic/Attr.td b/clang/include/clang/Basic/Attr.td
+index 2c62f46d4..c7f564183 100644
+--- a/clang/include/clang/Basic/Attr.td
++++ b/clang/include/clang/Basic/Attr.td
+@@ -480,6 +480,7 @@ def TargetAArch64 : TargetArch<["aarch64", "aarch64_be", "aarch64_32"]>;
+ def TargetAMDGPU : TargetArch<["amdgpu", "r600"]>;
+ def TargetAnyArm : TargetArch<!listconcat(TargetARM.Arches, TargetAArch64.Arches)>;
+ def TargetAVR : TargetArch<["avr"]>;
++def TargetDSC : TargetArch<["dsc"]>;
+ def TargetBPF : TargetArch<["bpfel", "bpfeb"]>;
+ def TargetLoongArch : TargetArch<["loongarch32", "loongarch64"]>;
+ def TargetMips32 : TargetArch<["mips", "mipsel"]>;
+@@ -1087,6 +1088,13 @@ def AVRInterrupt : InheritableAttr, TargetSpecificAttr<TargetAVR> {
+   let Documentation = [AVRInterruptDocs];
+ }
+ 
++def DSCInterrupt : InheritableAttr, TargetSpecificAttr<TargetDSC> {
++  let Spellings = [GCC<"interrupt">];
++  let Subjects = SubjectList<[Function]>;
++  let ParseKind = "Interrupt";
++  let Documentation = [DSCInterruptDocs];
++}
++
+ def AVRSignal : InheritableAttr, TargetSpecificAttr<TargetAVR> {
+   let Spellings = [GCC<"signal">];
+   let Subjects = SubjectList<[Function]>;
+diff --git a/clang/include/clang/Basic/AttrDocs.td b/clang/include/clang/Basic/AttrDocs.td
+index 0fe41671c..214324b41 100644
+--- a/clang/include/clang/Basic/AttrDocs.td
++++ b/clang/include/clang/Basic/AttrDocs.td
+@@ -3282,6 +3282,17 @@ the type is not supported for that value of ``__riscv_v_fixed_vlen``.
+ }];
+ }
+ 
++def DSCInterruptDocs : Documentation {
++  let Category = DocCatFunction;
++  let Heading = "interrupt (DSC)";
++  let Content = [{
++On the NXP DSP56800E/EX, ``__attribute__((interrupt))`` makes a function an
++interrupt handler: it saves every register it uses (and all caller-saved
++registers if it calls other functions) and returns with ``RTI``. The function
++takes no arguments; put its address in the vector table.
++  }];
++}
++
+ def AVRInterruptDocs : Documentation {
+   let Category = DocCatFunction;
+   let Heading = "interrupt (AVR)";
 diff --git a/clang/lib/Basic/CMakeLists.txt b/clang/lib/Basic/CMakeLists.txt
 index 21851e79b..d61c60efb 100644
 --- a/clang/lib/Basic/CMakeLists.txt
@@ -32,6 +80,61 @@ index 8c01cfca8..663f7e83e 100644
    case llvm::Triple::msp430:
      return std::make_unique<MSP430TargetInfo>(Triple, Opts);
  
+diff --git a/clang/lib/CodeGen/CMakeLists.txt b/clang/lib/CodeGen/CMakeLists.txt
+index 853f038c4..41a6174c2 100644
+--- a/clang/lib/CodeGen/CMakeLists.txt
++++ b/clang/lib/CodeGen/CMakeLists.txt
+@@ -140,6 +140,7 @@ add_clang_library(clangCodeGen
+   Targets/ARC.cpp
+   Targets/ARM.cpp
+   Targets/AVR.cpp
++  Targets/DSC.cpp
+   Targets/BPF.cpp
+   Targets/CSKY.cpp
+   Targets/DirectX.cpp
+diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
+index a910e5e0c..edb605b38 100644
+--- a/clang/lib/CodeGen/CodeGenModule.cpp
++++ b/clang/lib/CodeGen/CodeGenModule.cpp
+@@ -125,6 +125,8 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
+ 
+   case llvm::Triple::m68k:
+     return createM68kTargetCodeGenInfo(CGM);
++  case llvm::Triple::dsc:
++    return createDSCTargetCodeGenInfo(CGM);
+   case llvm::Triple::mips:
+   case llvm::Triple::mipsel:
+     if (Triple.getOS() == llvm::Triple::Win32)
+diff --git a/clang/lib/CodeGen/TargetInfo.h b/clang/lib/CodeGen/TargetInfo.h
+index 9405cf012..5c147ea20 100644
+--- a/clang/lib/CodeGen/TargetInfo.h
++++ b/clang/lib/CodeGen/TargetInfo.h
+@@ -507,6 +507,9 @@ createWindowsARMTargetCodeGenInfo(CodeGenModule &CGM, ARMABIKind K);
+ std::unique_ptr<TargetCodeGenInfo>
+ createAVRTargetCodeGenInfo(CodeGenModule &CGM, unsigned NPR, unsigned NRR);
+ 
++std::unique_ptr<TargetCodeGenInfo>
++createDSCTargetCodeGenInfo(CodeGenModule &CGM);
++
+ std::unique_ptr<TargetCodeGenInfo>
+ createBPFTargetCodeGenInfo(CodeGenModule &CGM);
+ 
+diff --git a/clang/lib/Sema/SemaDeclAttr.cpp b/clang/lib/Sema/SemaDeclAttr.cpp
+index 1b272b541..828e0478f 100644
+--- a/clang/lib/Sema/SemaDeclAttr.cpp
++++ b/clang/lib/Sema/SemaDeclAttr.cpp
+@@ -6682,6 +6682,11 @@ static void handleInterruptAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+   case llvm::Triple::avr:
+     S.AVR().handleInterruptAttr(D, AL);
+     break;
++  case llvm::Triple::dsc:
++    if (!AL.checkExactlyNumArgs(S, 0))
++      return;
++    D->addAttr(::new (S.Context) DSCInterruptAttr(S.Context, AL));
++    break;
+   case llvm::Triple::riscv32:
+   case llvm::Triple::riscv64:
+   case llvm::Triple::riscv32be:
 diff --git a/llvm/include/llvm/IR/RuntimeLibcalls.td b/llvm/include/llvm/IR/RuntimeLibcalls.td
 index d5f38b967..54107aee0 100644
 --- a/llvm/include/llvm/IR/RuntimeLibcalls.td

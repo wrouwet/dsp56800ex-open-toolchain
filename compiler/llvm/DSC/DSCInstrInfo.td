@@ -57,6 +57,9 @@ def SDT_DSCSelectCC     : SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>,
 // Return from a function.
 def DSCret : SDNode<"DSCISD::RET_GLUE", SDTNone,
                     [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+// Return from an interrupt handler.
+def DSCreti : SDNode<"DSCISD::RETI_GLUE", SDTNone,
+                     [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 // Subroutine call (JSR).
 def DSCcall : SDNode<"DSCISD::CALL", SDT_DSCCall,
                      [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue, SDNPVariadic]>;
@@ -488,6 +491,8 @@ def : Pat<(DSCcall (i32 texternalsym:$dst)), (JSR texternalsym:$dst)>;
 
 let isReturn = 1, isTerminator = 1, isBarrier = 1 in
 def RTS : DSCInst<(outs), (ins), "rts", [(DSCret)]>;
+let isReturn = 1, isTerminator = 1, isBarrier = 1 in
+def RTI : DSCInst<(outs), (ins), "rti", [(DSCreti)]>;
 
 let hasSideEffects = 0 in
 def NOP : DSCInst<(outs), (ins), "nop", []>;
