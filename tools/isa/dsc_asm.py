@@ -356,11 +356,18 @@ _REG_NAMES = re.compile(r"^\(?(R[0-5]|N|N3|SP|M01|[XY][01]|Y|[A-D][012]?|[A-D]10
                         r"LA2?|LC2?|HWS|OMR|SR|PC)\)?$", re.I)
 
 
+# Symbols the program defines that are spelled like a register (a C
+# function c0 or variable n). A bare name in an address or immediate operand
+# that matches one exactly is that symbol; the compiler prints registers in
+# upper case, so C0 stays the register. Set by dsc-as.
+REG_NAMED_SYMBOLS = set()
+
+
 def _num(s, evaluate):
     s = s.strip()
     if s.startswith("#"):
         s = s[1:]
-    if _REG_NAMES.match(s):
+    if _REG_NAMES.match(s) and s not in REG_NAMED_SYMBOLS:
         raise NoMatch               # a register, e.g. JSR (R0), not an address
     try:
         return evaluate(s)

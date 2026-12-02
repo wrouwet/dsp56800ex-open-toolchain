@@ -600,6 +600,8 @@ def main():
     try:
         sources = select_libraries(a.sources, a.libs) if a.libs else a.sources
         lines = [ln for s in sources for ln in read_source(s)]
+        dsc_asm.REG_NAMED_SYMBOLS = {m.group(1) for ln in lines for m in [_DEF.match(ln.text)]
+                                     if m and dsc_asm._REG_NAMES.match(m.group(1))}
         symbols, layout, data = assemble(lines, defines, hazard_nops=not a.no_hazard_nops,
                                          xbase=a.xdata)
     except dsc_asm.AsmError as err:

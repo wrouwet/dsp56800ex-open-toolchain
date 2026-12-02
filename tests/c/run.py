@@ -41,6 +41,10 @@ def sh(cmd):
     return r.stdout
 
 
+MAX_RESULTS = int(re.search(r"#define MAX_RESULTS (\d+)",
+                            open(os.path.join(HERE, "target_main.c")).read()).group(1))
+
+
 def host_results(test, name):
     exe = os.path.join(BUILD, name + ".host")
     sh(["gcc"] + CFLAGS + ["-o", exe, os.path.join(HERE, "host_main.c"), test])
@@ -133,6 +137,9 @@ def target_results(probe_mod, image, syms, timeout=30):
                                    f"{n} from line {line}")
             p.cmd([probe_mod.CMD_GO])
         n = p.read_words("x", syms["n_results"], 1)[0]
+        if n > MAX_RESULTS:
+            raise RuntimeError(f"{n} results, but target_main.c keeps only {MAX_RESULTS}: "
+                               "split the test")
         raw = []
         for i in range(0, 2 * n, 512):
             raw += p.read_words("x", syms["results"] + i, min(512, 2 * n - i))
