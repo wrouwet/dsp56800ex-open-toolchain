@@ -1634,7 +1634,7 @@ class Debugger(cmd.Cmd):
     # Expressions: NAME, $reg, number, &e, *e, e.m, e->m, e[i], (e)
 
     def tokens(self, s):
-        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\]()+-]", s)
+        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\]()+\-/%]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
@@ -1654,11 +1654,22 @@ class Debugger(cmd.Cmd):
         self.pos += 1
         return t
 
-    def parse_sum(self):
+    def parse_term(self):
         v = self.parse_unary()
+        while self.peek() in ("*", "/", "%"):
+            op = self.take()
+            a, b = self.as_int(v), self.as_int(self.parse_unary())
+            if op != "*" and b == 0:
+                raise DebugError("division by zero")
+            n = a * b if op == "*" else int(a / b) if op == "/" else a - int(a / b) * b
+            v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
+        return v
+
+    def parse_sum(self):
+        v = self.parse_term()
         while self.peek() in ("+", "-"):
             op = self.take()
-            w = self.parse_unary()
+            w = self.parse_term()
             st = strip_type(v.type) if not isinstance(v.type, tuple) else None
             if (isinstance(v.type, tuple) and v.type[0] == "ptr") or \
                     (st is not None and st.tag == "DW_TAG_pointer_type"):
@@ -1802,7 +1813,7 @@ class Debugger(cmd.Cmd):
     def as_int(self, v):
         t = v.type
         if isinstance(t, tuple):
-            return int.from_bytes(v.data, "little")
+            return int.from_bytes(v.data, "little", signed=(t[0] == "int"))
         st = strip_type(t)
         n = int.from_bytes(v.data, "little")
         if st is not None and st.tag == "DW_TAG_base_type" and \

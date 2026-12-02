@@ -72,6 +72,9 @@ SESSION_O0 = [
     ("print *(struct point *)&tri.pts[1]", [r"= \{x = 4, y = 0\}"]),
     ("print/x *(unsigned short *)0x1c200", [r"= 0x\w+"]),
     ("print ((int16_t *)&table)[4]", [r"= 50"]),
+    ("print (table[1] + 1) * 2 / 3", [r"= 14"]),
+    ("print -7 / 2", [r"= -3"]),
+    ("print table[4] % 7", [r"= 1"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
