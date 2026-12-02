@@ -79,8 +79,12 @@ SESSION_O0 = [
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
     ("break sum", [r"Breakpoint 1 at P:\w+: sum at demo.c:3\d"]),
-    ("run", [r"Breakpoint 1, sum \(\) \(inlined into main\) at demo.c:3\d"]),
-    ("bt", [r"#0\s+P:\w+ in sum \(\) \(inlined into main\)"]),
+    ("run", [r"Breakpoint 1, sum \(\) \(inlined into (main|twice)\) at demo.c:3\d"]),
+    ("bt", [r"#0\s+P:\w+ in sum \(\) \(inlined into (main|twice)\) at demo.c:3\d",
+            r"#\d\s+P:\w+ in main \(\) at demo.c:(49|50)"]),
+    ("up", [r"#1\s+(main \(\) at demo.c:49|twice \(\) \(inlined into main\) at demo.c:41)"]),
+    ("finish", [r"finish from an inlined function is not supported"]),
+    ("frame 0", [r"#0\s+sum \(\) \(inlined into (main|twice)\)"]),
     ("print tri.pts[1].x", [r"= 4"]),
     ("print table", [r"table = \{10, 20, 30, 40, 50\}"]),
     ("print greeting", [r"\"hello\""]),

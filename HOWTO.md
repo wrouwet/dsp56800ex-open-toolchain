@@ -260,8 +260,14 @@ A session:
 | `monitor reset`, `monitor hwreset` | reset and stop at the reset vector; pulse the RESET pin |
 
 Batch use (scripts, CI): `dsc-gdb --batch -ex "break main" -ex run -ex
-"info locals" build/hello.bin`. `tests/gdb/run.py` tests the debugger this
-way.
+"info locals" build/hello.bin`. In batch mode a `run` or `continue` gives up
+after 120 s (`--timeout`). `tests/gdb/run.py` tests the debugger this way.
+
+At `-O2` small functions are inlined. A breakpoint on such a function stops
+in its first inlined copy, and `bt` shows each inlined call as its own frame
+(`sum () (inlined into twice)`), with the caller at the call's line; `up`
+and `down` move between them. `finish` doesn't work in an inlined frame
+(use `next` or `until`).
 
 How breakpoints work, and their limits:
 

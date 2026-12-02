@@ -236,6 +236,21 @@ class DebugInfo:
             if c.tag in ("DW_TAG_inlined_subroutine", "DW_TAG_lexical_block"):
                 self._collect_inlines(c, cu)
 
+    def inline_chain(self, pc):
+        """Inlined calls containing pc, innermost first."""
+        def depth(die):
+            n = 0
+            while die is not None:
+                die = die.get_parent()
+                n += 1
+            return n
+        seen, out = set(), []
+        for lo, hi, name, die, cu in getattr(self, "inlines", []):
+            if lo <= pc < hi and die.offset not in seen:
+                seen.add(die.offset)
+                out.append(die)
+        return sorted(out, key=depth, reverse=True)     # deepest = innermost
+
     def inline_at(self, pc):
         """Innermost inlined instance containing pc: (name, die, cu) or None."""
         best = None
@@ -702,6 +717,9 @@ class Value:
 class Frame:
     def __init__(self, pc, sp, fn, level=0):
         self.pc, self.sp, self.fn, self.level = pc, sp, fn, level
+        self.inline = None              # DIE of an inlined call, for inline frames
+        self.line = None                # (file, line) shown instead of pc's line
+        self.phys = level               # index of the physical frame
 
 
 class Debugger(cmd.Cmd):
@@ -722,6 +740,7 @@ class Debugger(cmd.Cmd):
                                "continue", "c", "x", "list", "l")
         self.src_cache = {}
         self.batch = False
+        self.timeout = None             # seconds a run/continue may take (batch)
 
     # Plumbing
 
@@ -796,6 +815,30 @@ class Debugger(cmd.Cmd):
                 break
         return frames
 
+    def expand(self, phys):
+        """Display frames: each physical frame, preceded by one frame per
+        inlined call at its pc (innermost first); a caller of an inlined call
+        shows the call's line (DW_AT_call_line)."""
+        out = []
+        for i, f in enumerate(phys):
+            chain = self.di.inline_chain(f.pc) if f.fn and f.fn.die is not None else []
+            line = None
+            for k, die in enumerate(chain):
+                fr = Frame(f.pc, f.sp, f.fn)
+                fr.inline, fr.line, fr.phys = die, line, i
+                fr.into = die_name(chain[k + 1]) if k + 1 < len(chain) else \
+                    (f.fn.name if f.fn else "??")
+                out.append(fr)
+                cl = die.attributes.get("DW_AT_call_line")
+                li = self.di.line_at(f.pc)
+                line = (li[0], cl.value) if cl is not None and li else None
+            fr = Frame(f.pc, f.sp, f.fn)
+            fr.line, fr.phys = line, i
+            out.append(fr)
+        for k, fr in enumerate(out):
+            fr.level = k
+        return out
+
     def return_address(self, sp_in):
         """JSR pushes the return address's low 16 bits, then SR, whose bits
         14..10 hold the upper 5 bits of the PC: X:(SP-1) and X:(SP)."""
@@ -804,7 +847,7 @@ class Debugger(cmd.Cmd):
 
     def cur_frame(self):
         if self.frames is None:
-            self.frames = self.unwind()
+            self.frames = self.expand(self.unwind())
             self.sel = 0
         return self.frames[min(self.sel, len(self.frames) - 1)]
 
@@ -812,11 +855,10 @@ class Debugger(cmd.Cmd):
 
     def where(self, frame, show_line=True):
         fn = frame.fn
-        li = self.di.line_at(frame.pc)
+        li = frame.line or self.di.line_at(frame.pc)
         name = fn.name if fn else "??"
-        inl = self.di.inline_at(frame.pc) if fn and fn.die is not None else None
-        if inl and frame.level == 0:
-            s = f"{inl[2]} () (inlined into {name})"
+        if frame.inline is not None:
+            s = f"{die_name(frame.inline)} () (inlined into {getattr(frame, 'into', name)})"
         else:
             s = f"{name} ()"
         if li:
@@ -887,9 +929,15 @@ class Debugger(cmd.Cmd):
         self.t.arm(watch)
         self.t.go()
         hit = None
+        deadline = time.monotonic() + self.timeout if self.timeout else None
         try:
             while hit is None:
                 time.sleep(0.01)
+                if deadline and time.monotonic() > deadline:
+                    self.t.halt()
+                    self.t.disarm()
+                    self.stopped(f"Timeout after {self.timeout:g} s")
+                    raise DebugError("no breakpoint was hit (--timeout)")
                 if not self.t.halted():
                     continue
                 self.t.regcache = {}
@@ -1126,7 +1174,10 @@ class Debugger(cmd.Cmd):
         """Run until the selected function returns."""
         self.need_halted()
         frames = self.unwind()
-        f = frames[min(self.sel, len(frames) - 1)]
+        disp = self.cur_frame()
+        if disp.inline is not None:
+            raise DebugError("finish from an inlined function is not supported: use next or until")
+        f = frames[min(disp.phys, len(frames) - 1)]
         if f.level + 1 >= len(frames):
             raise DebugError("no caller frame")
         caller = frames[f.level + 1]
@@ -1264,7 +1315,7 @@ class Debugger(cmd.Cmd):
     def do_backtrace(self, arg):
         """Call stack."""
         self.need_halted()
-        self.frames = self.unwind()
+        self.frames = self.expand(self.unwind())
         for f in self.frames:
             s, _ = self.where(f)
             mark = "*" if f.level == self.sel else " "
@@ -1577,7 +1628,7 @@ class Debugger(cmd.Cmd):
     # eval_expr calls these through `target`
     def dwarf_reg(self, n):
         f = self.cur_frame()
-        if n == SP and f.level:
+        if n == SP and f.phys:
             return f.sp
         if n == PC:
             return f.pc
@@ -2002,12 +2053,15 @@ def main():
     ap.add_argument("-ex", action="append", default=[], help="run a command (repeatable)")
     ap.add_argument("-x", dest="script", help="run commands from a file")
     ap.add_argument("--batch", action="store_true", help="exit after -ex/-x commands")
+    ap.add_argument("--timeout", type=float, default=None,
+                    help="stop a run/continue after this many seconds (default 120 with --batch)")
     a = ap.parse_args()
     try:
         d = Debugger(a.image)
     except dp.ProbeError as e:
         sys.exit(f"dsc-gdb: {e}")
     d.batch = a.batch
+    d.timeout = a.timeout if a.timeout is not None else (120.0 if a.batch else None)
     cmds = list(a.ex)
     if a.script:
         cmds += [ln.rstrip("\n") for ln in open(a.script) if ln.strip() and not ln.startswith("#")]
