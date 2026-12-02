@@ -60,6 +60,10 @@ lays out the sections itself (code in P memory, data in X memory). See
 - Variable-length arrays and `alloca` use R5 as a frame pointer (SP+1);
   SP is only read and written with TFRA/ADDA, because MOVE.L between SP
   and an accumulator doesn't work on the chip. Computed goto jumps through N.
+- 16- and 32-bit multiplies use IMPY.W and IMPY32 (low half of the
+  product, no saturation, measured on the chip). Only some register pairs
+  encode IMPY.W; MUL16P is expanded after register allocation into an
+  encodable form, saving Y0/X0 on the stack in the rare worst case.
 - Dense switches use jump tables: `.long` code labels in .rodata, the entry
   loaded through its byte address and jumped to with JMP (N).
 - Atomics become calls to runtime/atomic.c, which masks interrupts.
@@ -72,7 +76,8 @@ lays out the sections itself (code in P memory, data in X memory). See
 
 ## Not done yet
 
-- The hardware multiplier (IMPY etc.), an ELF object format and linker.
+- An ELF object format and linker; MAC/fractional multiplies for DSP
+  code are only reachable through inline assembly.
 - Debug information covers lines, variables and types (`-g`, see
   docs/compiler-notes.md); there is no call frame information, so
   tools/dsc-gdb unwinds the stack by reading each function's prologue.

@@ -64,7 +64,7 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::SETCC, VT, Expand);
     setOperationAction(ISD::SELECT, VT, Expand);
 
-    setOperationAction(ISD::MUL, VT, LibCall);
+    setOperationAction(ISD::MUL, VT, Legal);    // IMPY.W / IMPY32
     setOperationAction(ISD::SDIV, VT, LibCall);
     setOperationAction(ISD::UDIV, VT, LibCall);
     setOperationAction(ISD::SREM, VT, LibCall);

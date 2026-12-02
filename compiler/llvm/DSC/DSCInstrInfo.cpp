@@ -48,6 +48,69 @@ void DSCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       .addReg(SrcReg, getKillRegState(KillSrc));
 }
 
+// Encodable source pairs of IMPY.W (instruction tables, checked with dsc-as).
+static bool impyWPair(Register A, Register B) {
+  static const std::pair<unsigned, unsigned> Pairs[] = {
+      {DSC::A1, DSC::Y0}, {DSC::B1, DSC::Y1}, {DSC::C1, DSC::Y0}, {DSC::C1, DSC::Y1},
+      {DSC::X0, DSC::Y0}, {DSC::X0, DSC::Y1}, {DSC::Y0, DSC::A1}, {DSC::Y0, DSC::C1},
+      {DSC::Y0, DSC::X0}, {DSC::Y0, DSC::Y0}, {DSC::Y0, DSC::Y1}, {DSC::Y1, DSC::B1},
+      {DSC::Y1, DSC::C1}, {DSC::Y1, DSC::X0}, {DSC::Y1, DSC::Y0}};
+  for (auto &P : Pairs)
+    if (P.first == A.id() && P.second == B.id())
+      return true;
+  return false;
+}
+
+// MUL16P D = A * B with any data registers: use an encodable IMPY.W form,
+// with D as scratch where that works, else save Y0 and X0 on the stack and
+// multiply Y0 * X0 (rare).
+bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  if (MI.getOpcode() != DSC::MUL16P)
+    return false;
+  MachineBasicBlock &MBB = *MI.getParent();
+  DebugLoc DL = MI.getDebugLoc();
+  Register D = MI.getOperand(0).getReg();
+  Register A = MI.getOperand(1).getReg();
+  Register B = MI.getOperand(2).getReg();
+  auto Copy = [&](Register Dst, Register Src) {
+    if (Dst != Src)
+      copyPhysReg(MBB, MI, DL, Dst, Src, false);
+  };
+  auto Impy = [&](Register P, Register Q) {
+    BuildMI(MBB, MI, DL, get(DSC::IMPYW), D).addReg(P).addReg(Q);
+  };
+  bool DFree = D != A && D != B;
+  if (impyWPair(A, B)) {
+    Impy(A, B);
+  } else if (impyWPair(B, A)) {
+    Impy(B, A);
+  } else if (DFree && impyWPair(D, B)) {
+    Copy(D, A);
+    Impy(D, B);
+  } else if (DFree && impyWPair(D, A)) {
+    Copy(D, B);
+    Impy(D, A);
+  } else {
+    // Save Y0 (X:(SP)) and X0 (X:(SP-1)), multiply in Y0 * X0, restore.
+    BuildMI(MBB, MI, DL, get(DSC::ADDSPi)).addImm(2);
+    BuildMI(MBB, MI, DL, get(DSC::ST16fi)).addReg(DSC::Y0).addReg(DSC::SP).addImm(0);
+    BuildMI(MBB, MI, DL, get(DSC::ST16fi)).addReg(DSC::X0).addReg(DSC::SP).addImm(1);
+    Copy(DSC::Y0, A);                   // A may be X0: still intact here
+    if (B == DSC::Y0)                   // Y0 may be overwritten: reload it
+      BuildMI(MBB, MI, DL, get(DSC::LD16fi), DSC::X0).addReg(DSC::SP).addImm(0);
+    else
+      Copy(DSC::X0, B);
+    Impy(DSC::Y0, DSC::X0);
+    if (D != DSC::Y0)
+      BuildMI(MBB, MI, DL, get(DSC::LD16fi), DSC::Y0).addReg(DSC::SP).addImm(0);
+    if (D != DSC::X0)
+      BuildMI(MBB, MI, DL, get(DSC::LD16fi), DSC::X0).addReg(DSC::SP).addImm(1);
+    BuildMI(MBB, MI, DL, get(DSC::SUBSPi)).addImm(2);
+  }
+  MBB.erase(MI);
+  return true;
+}
+
 static unsigned spillOpcode(const TargetRegisterClass *RC, bool Store) {
   if (DSC::DR16RegClass.hasSubClassEq(RC))
     return Store ? DSC::ST16fi : DSC::LD16fi;

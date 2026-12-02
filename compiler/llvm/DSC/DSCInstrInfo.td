@@ -410,6 +410,23 @@ def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
                      "adda\t$imm,$src,$dst", []>;
 }
 
+// Integer multiplies: the low 16 / 32 bits of the product, no saturation
+// (OMR.SA is clear), as measured on the chip. The operand classes allow
+// only encodable register pairs (no scratch registers or clobbers needed:
+// implicit defs of Y0/X0 tripped LLVM's register pressure tracking).
+def ACCACf : RegisterOperand<ACCAC, "printFullReg">;
+def ACCABCf : RegisterOperand<ACCABC, "printFullReg">;
+// 16-bit: arguments arrive in Y0/Y1, so constraining operands to Y0/Y1 at
+// selection time can be impossible at the function entry; MUL16P takes any
+// data registers and expandPostRAPseudo picks an encodable form.
+def IMPYW : DSCInst<(outs DRf:$d), (ins DR16:$a, DR16:$b), "impy.w\t$a,$b,$d", []>;
+let isPseudo = 1 in
+def MUL16P : DSCInst<(outs DR16:$d), (ins DR16:$a, DR16:$b), "#MUL16P",
+                     [(set DR16:$d, (mul DR16:$a, DR16:$b))]>;
+def IMPY32 : DSCInst<(outs ACCABCf:$d), (ins ACCACf:$a, ACCABCf:$b),
+                     "impy32\t$a,$b,$d",
+                     [(set ACCABCf:$d, (mul ACCACf:$a, ACCABCf:$b))]>;
+
 // Indirect branch (computed goto): the target, a P word address, in N.
 let isBranch = 1, isIndirectBranch = 1, isTerminator = 1, isBarrier = 1 in
 def JMPN : DSCInst<(outs), (ins NR:$n), "jmp\t(N)", [(brind NR:$n)]>;
