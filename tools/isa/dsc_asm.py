@@ -14,6 +14,7 @@ from dsc56800ex import (T_SSS32, T_DD32, T_SS32, T_GG32, T_qqq_IMPY, T_qqq_IMAC,
                         T_QQQ_SU, T_RR, T_RRR, T_ccc, T_dd, T_dddd_L, T_ddddd, T_fff,
                         T_hhh, T_hhhh, T_iii_SP, T_vvvv, QQQ_SHIFT_OPS, QQQ_SU_OPS)
 
+AGU24_REGS = {"R0", "R1", "R2", "R3", "R4", "R5", "N", "SP"}
 UNSIGNED_REGS = {"R0", "R1", "R2", "R3", "R4", "R5", "N", "SP", "M01", "N3",
                  "LA", "LC", "HWS", "OMR", "SR"}
 
@@ -307,6 +308,7 @@ def _match(e, core, pmove, addr, evaluate, cond):
         t_ops[1].startswith(("X:", "P:"))
     reg_move = e.mnemonic.startswith("MOVE") and len(t_ops) == 2 and \
         not any(o.startswith(("X:", "P:", "#")) for o in t_ops)
+    fl.dest = ops[-1].strip().upper() if ops else ""
     for i, (t_op, op) in enumerate(zip(t_ops, ops)):
         side = "src" if (regs_to_mem or reg_move) and i == 0 else "dst"
         _match_op(fl, e, t_op, op, i, side, addr, evaluate)
@@ -483,8 +485,11 @@ def _match_token(fl, e, t, s, pos, side, addr, evaluate):
     if t in ("#xxxx", "#<MASK16>"):
         v = _num(s, evaluate)
         if t == "#xxxx" and isa.sign_extends_imm16(e.mnemonic):
-            # Sign-extended: accept the 24- or 32-bit form of a negative value.
-            if 0xFF8000 <= v <= 0xFFFFFF:
+            # Sign-extended: accept the 32-bit form of a negative value, and
+            # the 24-bit form for a 24-bit register (Rn, N, SP). For a 32-bit
+            # destination $00FF8000..$00FFFFFF are positive and need the
+            # long form.
+            if 0xFF8000 <= v <= 0xFFFFFF and getattr(fl, "dest", "") in AGU24_REGS:
                 v -= 0x1000000
             elif 0xFFFF8000 <= v <= 0xFFFFFFFF:
                 v -= 0x100000000
