@@ -128,3 +128,25 @@ size is rounded up to an even number of words, so SP stays odd and longs
 stay aligned. R5 is even because long accesses through X:(Rn+d) need even
 addresses (see docs/hardware-findings.md, 7). Computed goto (`goto *p`)
 loads the target, a P word address, into N for `jmp (N)`.
+
+## Inline assembly
+
+GCC-style `__asm__` with operands is supported (tests/c/t_asm.c):
+
+| Constraint | Register | Printed as |
+|---|---|---|
+| `"r"`, 16-bit value | Y0, Y1 or X0 | `Y0` |
+| `"r"`, 32-bit value | an accumulator | `A` (the full accumulator, as ALU instructions take it); `%L0` prints `A10` for `move.l` |
+| `"a"` | address register R0-R5, N | `R2` |
+| `"i"`, `"n"` | constant | `#5` |
+| `"{Y0}"` etc. | that register | its name |
+
+C pointers hold byte addresses: before using one in `X:(Rn)`, shift it
+(`lsra`), as the compiler does. Example:
+
+    __asm__("add %1,%0" : "+r"(a) : "r"(b));                 /* long a, b: add B,A */
+    __asm__ volatile("move.w SR,%0" : "=r"(sr));
+    __asm__ volatile("lsra %0\n\tmove.l %L1,X:(%0)" : "+a"(p) : "r"(v) : "memory");
+
+Inline assembly is passed to dsc-as as text, so dsc-as checks it and inserts
+the pipeline NOPs. Memory operands (`"m"`) are not supported.

@@ -315,6 +315,39 @@ SDValue DSCTargetLowering::LowerFormalArguments(
   return Chain;
 }
 
+// Inline asm: "r" is Y0/Y1/X0 for 16-bit values and an accumulator for
+// 32-bit ones; "a" is an address register (R0-R5, N).
+TargetLowering::ConstraintType
+DSCTargetLowering::getConstraintType(StringRef Constraint) const {
+  if (Constraint.size() == 1)
+    switch (Constraint[0]) {
+    case 'r':
+    case 'a':
+      return C_RegisterClass;
+    default:
+      break;
+    }
+  return TargetLowering::getConstraintType(Constraint);
+}
+
+std::pair<unsigned, const TargetRegisterClass *>
+DSCTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                                                StringRef Constraint,
+                                                MVT VT) const {
+  if (Constraint.size() == 1)
+    switch (Constraint[0]) {
+    case 'r':
+      if (VT == MVT::i32)
+        return std::make_pair(0U, &DSC::ACCRegClass);
+      return std::make_pair(0U, &DSC::DRXYRegClass);
+    case 'a':
+      return std::make_pair(0U, &DSC::AGURegClass);
+    default:
+      break;
+    }
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+}
+
 // The stack grows up and SP points at the last used word: the new block
 // starts at word SP+1. Its size is rounded up to an even number of words
 // so SP stays odd and longs stay aligned. Returns the C (byte) address.

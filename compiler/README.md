@@ -61,6 +61,9 @@ lays out the sections itself (code in P memory, data in X memory). See
   SP is only read and written with TFRA/ADDA, because MOVE.L between SP
   and an accumulator doesn't work on the chip. Computed goto jumps through N.
 - Atomics become calls to runtime/atomic.c, which masks interrupts.
+- Inline assembly with operands: "r" (Y0/Y1/X0, or an accumulator for
+  32-bit values), "a" (address registers), immediates; see
+  docs/compiler-notes.md.
 - The DataLayout has no aggregate alignment (`a:16` would make LLVM pad
   structs of chars differently from clang); globals and stack slots are
   word-aligned by MinGlobalAlign and the frame lowering instead.

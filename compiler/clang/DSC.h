@@ -67,6 +67,11 @@ public:
 
   bool validateAsmConstraint(const char *&Name,
                              TargetInfo::ConstraintInfo &Info) const override {
+    switch (*Name) {
+    case 'a':                           // address register R0-R5, N
+      Info.setAllowsRegister();
+      return true;
+    }
     return false;
   }
 

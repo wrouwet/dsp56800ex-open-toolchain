@@ -12,6 +12,7 @@
 
 #include "DSC.h"
 #include "DSCMCInstLower.h"
+#include "MCTargetDesc/DSCInstPrinter.h"
 #include "DSCTargetMachine.h"
 #include "TargetInfo/DSCTargetInfo.h"
 #include "llvm/CodeGen/AsmPrinter.h"
@@ -36,12 +37,48 @@ public:
   StringRef getPassName() const override { return "DSC Assembly Printer"; }
 
   void emitInstruction(const MachineInstr *MI) override;
+  bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                       const char *ExtraCode, raw_ostream &O) override;
   const MCExpr *lowerConstant(const Constant *CV, const Constant *BaseCV,
                               uint64_t Offset) override;
 
   static char ID;
 };
 } // end anonymous namespace
+
+// Inline asm operands: registers by name, accumulators by their full name
+// (A, as ALU instructions take them; %L0 gives A10 for MOVE.L), immediates
+// as #n.
+bool DSCAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                                    const char *ExtraCode, raw_ostream &O) {
+  const MachineOperand &MO = MI->getOperand(OpNo);
+  bool Long = ExtraCode && ExtraCode[0] == 'L';
+  if (ExtraCode && ExtraCode[0] && !Long)
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, O);
+  switch (MO.getType()) {
+  case MachineOperand::MO_Register: {
+    Register R = MO.getReg();
+    const char *Full = nullptr;
+    switch (R.id()) {
+    case DSC::A10: Full = "A"; break;
+    case DSC::B10: Full = "B"; break;
+    case DSC::C10: Full = "C"; break;
+    case DSC::D10: Full = "D"; break;
+    }
+    if (Full && !Long) {
+      O << Full;
+    } else {
+      O << DSCInstPrinter::getRegisterName(R);
+    }
+    return false;
+  }
+  case MachineOperand::MO_Immediate:
+    O << '#' << MO.getImm();
+    return false;
+  default:
+    return true;
+  }
+}
 
 void DSCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   DSCMCInstLower Lower(OutContext, *this);

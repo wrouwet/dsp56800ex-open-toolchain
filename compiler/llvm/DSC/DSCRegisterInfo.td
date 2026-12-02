@@ -81,6 +81,9 @@ def ACCAB : RegisterClass<"DSC", [i32], 32, (add A10, B10)>;
 def AGU : RegisterClass<"DSC", [i32], 32,
                         (add R0, R1, R2, R3, N, R4, R5)>;
 def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;
+// Inline asm "r" for 16-bit values: the plain data registers (the
+// accumulator halves A1... print in forms most instructions don't take).
+def DRXY : RegisterClass<"DSC", [i16], 16, (add Y0, Y1, X0)>;
 // JMP (N) is the only indirect jump.
 def NR : RegisterClass<"DSC", [i32], 32, (add N)>;
 
