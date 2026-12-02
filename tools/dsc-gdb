@@ -1184,6 +1184,19 @@ class Debugger(cmd.Cmd):
             self.stopped(self.bp_reason(hit))
     do_c = do_continue
 
+    def do_jump(self, arg):
+        """Continue at another place: jump LINE | FILE:LINE | *ADDRESS (registers
+        and stack stay as they are, so stay within the current function)."""
+        self.need_halted()
+        addr, desc = self.parse_loc(arg)
+        fn = self.di.function_at(self.t.reg(PC))
+        if fn is not None and not fn.lo <= addr < fn.hi:
+            print(f"warning: {desc} is outside {fn.name}")
+        self.t.set_reg(PC, addr)
+        self.t.regcache = {}
+        print(f"Continuing at P:{addr:06x}.")
+        self.do_continue("")
+
     def do_halt(self, arg):
         """Stop the core."""
         self.t.halt()
@@ -1516,15 +1529,27 @@ class Debugger(cmd.Cmd):
             a += n
 
     def do_x(self, arg):
-        """x/NFU ADDR: N units of format F (x d u c) and size U (b h w).
-        ADDR is a byte address for b, a word address for h and w; &var works."""
-        m = re.match(r"^/(\d*)([xduc]?)([bhw]?)\s+(.*)$", arg.strip()) or \
+        """x/NFU ADDR: N units of format F (x d u c, or s for strings) and size
+        U (b h w). ADDR is a byte address for b and s, a word address for h and
+        w; &var works, and x/s takes a char pointer or array."""
+        m = re.match(r"^/(\d*)([xducs]?)([bhw]?)\s+(.*)$", arg.strip()) or \
             re.match(r"^()()()(.*)$", arg.strip())
-        n = int(m.group(1) or 8)
         fmt = m.group(2) or "x"
+        n = int(m.group(1) or (1 if fmt == "s" else 8))
         unit = m.group(3) or "h"
         expr = m.group(4)
         self.need_halted()
+        if fmt == "s":
+            # Strings: EXPR is a char pointer or array, or a byte address.
+            if re.match(r"^(0x[0-9a-fA-F]+|\d+)$", expr):
+                byte_addr = int(expr, 0)
+            else:
+                byte_addr = self.as_int(self.decay(self.eval(expr)))
+            for _ in range(n):
+                raw = self.t.read_bytes(byte_addr, 200).split(b"\0")[0]
+                print(f"X:{byte_addr:#06x} (bytes):  {self.c_string(byte_addr, 200)}")
+                byte_addr += len(raw) + 1
+            return
         if expr.startswith("&") or re.match(r"^[A-Za-z_]\w*$", expr):
             v = self.eval(expr if expr.startswith("&") else "&" + expr)
             byte_addr = self.as_int(v)
@@ -1810,7 +1835,7 @@ class Debugger(cmd.Cmd):
     # Expressions: NAME, $reg, number, &e, *e, e.m, e->m, e[i], (e)
 
     def tokens(self, s):
-        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%]", s)
+        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
@@ -2173,7 +2198,24 @@ class Debugger(cmd.Cmd):
         raise DebugError("not an array or pointer")
 
     def format_expr(self, expr, fmt):
+        if "@" in expr:
+            left, right = expr.rsplit("@", 1)
+            return self.format_array(self.eval(left), self.as_int(self.eval(right)), fmt)
         return self.format_value(self.eval(expr), fmt)
+
+    def format_array(self, v, n, fmt):
+        """gdb's artificial arrays: v@n is n objects like v, starting at v."""
+        if v.loc is None or not v.loc.is_mem():
+            raise DebugError("only values in memory can be used to the left of @")
+        if not 0 < n <= 1000:
+            raise DebugError("@ needs a count from 1 to 1000")
+        size = len(v.data)
+        base = v.loc.addr()
+        data = self.t.read_bytes(base, size * n)
+        return "{" + ", ".join(
+            self.format_value(Value(v.type, data[i * size:(i + 1) * size],
+                                    Loc([("mem", base + i * size, size)])), fmt, 1)
+            for i in range(n)) + "}"
 
     def format_value(self, v, fmt, depth=0):
         t = v.type

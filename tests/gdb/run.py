@@ -88,6 +88,18 @@ SESSION_O0 = [
     ("watch counter", [r"Watchpoint \d+: counter"]),
     ("continue", [r"Old value = -?\d+", r"New value = -?\d+", r"51\s+local\+\+;"]),
     ("info breakpoints", [r"watch\s+y\s+X:\w+\s+counter"]),
+    # Artificial arrays, strings, jump.
+    ("print tri.pts[1]@2", [r"= \{\{x = 4, y = 0\}, \{x = 0, y = 3\}\}"]),
+    ("print/x table[1]@3", [r"= \{0x14, 0x1e, 0x28\}"]),
+    ("x/s greeting", [r"X:0x\w+ \(bytes\):\s+\"hello\""]),
+    ("x/s tri.name", [r"\"tri\""]),
+    ("delete", []),
+    ("set var local = 100", []),
+    ("tbreak demo.c:48", [r"Temporary breakpoint \d+"]),
+    ("set var counter = 5", []),
+    ("jump demo.c:51", [r"Continuing at P:\w+", r"Temporary breakpoint \d+, main \(\) at demo.c:48"]),
+    ("print counter", [r"counter = 5"]),
+    ("print local", [r"local = 101"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
