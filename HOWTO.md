@@ -253,7 +253,8 @@ A session:
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `stepi`, `nexti`, `disassemble` | machine instructions |
-| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100); no function calls |
+| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100), `table + 1`, function calls such as `sum(table, 5)` |
+| `call FUNC(ARGS)` | run a function of the program and print what it returns |
 | `ptype EXPR`, `whatis EXPR` | the type of an expression; `ptype` lists struct members and enum values |
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses) |
 | `backtrace`, `up`, `down`, `frame N` | call stack |
@@ -284,6 +285,11 @@ How breakpoints work, and their limits:
   stops by where the core halted and resumes silently.
 - Functions in the runtime (`printf`, the integer and float helpers) have no
   debug information; `step` steps over them.
+- `print f(x)` and `call f(x)` run `f` on the chip with the registers and
+  the stack saved and restored; it returns to crt0's `done` loop, so none of
+  the stopped program runs. Breakpoints are off during the call. Arguments
+  must fit in registers (up to four 16-bit, two pointers, two 32-bit), not
+  structs, and the function must have debug information and not be inlined.
 - The breakpoint unit couldn't be made to trigger on data accesses
   (docs/hardware-findings.md), so watchpoints are done in software and are
   slow: use them over short stretches of code.

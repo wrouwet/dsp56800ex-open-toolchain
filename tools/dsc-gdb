@@ -1556,6 +1556,13 @@ class Debugger(cmd.Cmd):
             label = f"{addr + i * step:#06x}" + (" (bytes)" if unit == "b" and i == 0 else "")
             print(f"X:{label}:  " + "  ".join(cells))
 
+    def do_call(self, arg):
+        """Call a function in the program: call FUNC(ARGS) (print for a value)"""
+        self.need_halted()
+        v = self.eval(arg)
+        if v.name != "void":
+            print(f"{arg} = {self.format_value(v, '')}")
+
     def do_print(self, arg):
         """print [/x] EXPR"""
         fmt, expr = self.split_fmt(arg)
@@ -1803,7 +1810,7 @@ class Debugger(cmd.Cmd):
     # Expressions: NAME, $reg, number, &e, *e, e.m, e->m, e[i], (e)
 
     def tokens(self, s):
-        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\]()+\-/%]", s)
+        return re.findall(r"->|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
@@ -1834,11 +1841,20 @@ class Debugger(cmd.Cmd):
             v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
         return v
 
+    def decay(self, v):
+        """An array in memory used as a value becomes a pointer to its first element."""
+        st = strip_type(v.type) if not isinstance(v.type, tuple) else None
+        if st is not None and st.tag == "DW_TAG_array_type" and v.loc is not None and v.loc.is_mem():
+            return Value(("ptr", st.get_DIE_from_attribute("DW_AT_type")),
+                         v.loc.addr().to_bytes(4, "little"))
+        return v
+
     def parse_sum(self):
         v = self.parse_term()
         while self.peek() in ("+", "-"):
             op = self.take()
             w = self.parse_term()
+            v = self.decay(v)
             st = strip_type(v.type) if not isinstance(v.type, tuple) else None
             if (isinstance(v.type, tuple) and v.type[0] == "ptr") or \
                     (st is not None and st.tag == "DW_TAG_pointer_type"):
@@ -1905,6 +1921,15 @@ class Debugger(cmd.Cmd):
         if t.startswith("$"):
             v = self.reg_value(t[1:])
             return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"))
+        if self.peek() == "(" and re.match(r"^[A-Za-z_]\w*$", t):
+            self.take("(")
+            args = []
+            while self.peek() != ")":
+                args.append(self.parse_sum())
+                if self.peek() != ")":
+                    self.take(",")
+            self.take(")")
+            return self.call_function(t, args)
         frame = self.cur_frame()
         found = self.find_var(t, frame)
         if found:
@@ -1919,6 +1944,91 @@ class Debugger(cmd.Cmd):
             a = self.di.symbols[t]
             return Value(("int", 4), a.to_bytes(4, "little"))
         raise DebugError(f"no symbol \"{t}\" in current context")
+
+    def call_function(self, name, args):
+        """Run a target function with the CPU's registers saved and restored.
+        Arguments go where CC_DSC puts them (16-bit in Y0 Y1 A1 B1, pointers
+        in R2 R3, 32-bit in A B); the return address is crt0's done loop, so
+        nothing of the interrupted program runs. User breakpoints are off
+        during the call."""
+        fn = self.di.function(name)
+        if getattr(fn, "die", None) is None or getattr(fn, "inlined", 0):
+            raise DebugError(f"{name}: no debug information, can't call it")
+        params = [c for c in fn.die.iter_children() if c.tag == "DW_TAG_formal_parameter"]
+        if any(c.tag == "DW_TAG_unspecified_parameters" for c in fn.die.iter_children()):
+            raise DebugError(f"{name}: variadic functions can't be called")
+        if len(args) != len(params):
+            raise DebugError(f"{name} takes {len(params)} arguments, {len(args)} given")
+        ret = self.di.symbols.get("done")
+        if ret is None:
+            raise DebugError("no crt0 'done' label to return to")
+        regs16, ptrs, regs32 = ["y0", "y1", "a1", "b1"], ["r2", "r3"], [64, 65]
+        sets = []
+        for param, a in zip(params, args):
+            ty = param.get_DIE_from_attribute("DW_AT_type")
+            st, size = strip_type(ty), type_size(ty)
+            if st is not None and st.tag in ("DW_TAG_structure_type", "DW_TAG_union_type",
+                                             "DW_TAG_array_type"):
+                raise DebugError(f"{name}: struct arguments are not supported")
+            a = self.decay(a)
+            v = self.as_int(self.cast(a, ty)) if st is None or st.tag != "DW_TAG_pointer_type" \
+                else self.as_int(a)
+            if st is not None and st.tag == "DW_TAG_pointer_type" and ptrs:
+                sets.append((ptrs.pop(0), v & 0xFFFFFF))
+            elif size <= 2 and regs16:
+                r = regs16.pop(0)
+                regs32 = [n for n in regs32 if PAIRS[n][0] != r]
+                sets.append((r, v & 0xFFFF))
+            elif size == 4 and regs32:
+                n = regs32.pop(0)
+                regs16 = [r for r in regs16 if r != PAIRS[n][0]]
+                sets.append((n, v & 0xFFFFFFFF))
+            else:
+                raise DebugError(f"{name}: arguments on the stack are not supported")
+        if fn.die is not None and "DW_AT_type" in fn.die.attributes:
+            rt = fn.die.get_DIE_from_attribute("DW_AT_type")
+            st = strip_type(rt)
+            if st is not None and st.tag in ("DW_TAG_structure_type", "DW_TAG_union_type"):
+                raise DebugError(f"{name}: functions returning structs can't be called")
+        else:
+            rt = None
+        self.need_halted()
+        keep = [n for n, r in enumerate(dp.REGS) if r not in ("hws0", "hws1")]
+        saved = {n: self.t.reg(n) for n in keep}
+        sp = saved[SP]
+        stack = self.t.words("x", sp + 1, 2)
+        bps, watches, self.bps, self.watches = self.bps, self.watches, [], []
+        result = None
+        try:
+            for r, v in sets:
+                if isinstance(r, int):
+                    self.t.set_dwarf_reg(r, v)
+                    self.t.set_reg(PAIRS[r][0][0] + "2", 0xF if v >> 31 else 0)
+                else:
+                    self.t.set_reg(r, v)
+            sr = saved[dp.REGS.index("sr")]
+            self.t.p.write_words("x", sp + 1, [ret & 0xFFFF,
+                                               (sr & ~0x7C00) | ((ret >> 16) & 0x1F) << 10])
+            self.t.set_reg(SP, sp + 2)
+            self.t.set_reg(PC, fn.lo)
+            self.t.regcache = {}
+            hit = self.run_until_return(fn, ret, sp)
+            if hit is None:
+                raise DebugError(f"the call to {name} did not return")
+            if rt is not None:
+                result = self.return_value(rt)
+        finally:
+            self.bps, self.watches = bps, watches
+            if not self.t.halted():
+                self.t.halt()
+            self.t.disarm()
+            for n, v in saved.items():
+                self.t.set_reg(n, v)
+            self.t.p.write_words("x", sp + 1, stack)
+            self.t.regcache = {}
+        if result is None:
+            return Value(("int", 2), b"\0\0", name="void")
+        return result
 
     def try_type(self):
         """Parse a type name at the current token (for casts); None if it isn't one."""
