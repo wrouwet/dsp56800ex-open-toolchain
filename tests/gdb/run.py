@@ -75,6 +75,11 @@ SESSION_O0 = [
     ("print (table[1] + 1) * 2 / 3", [r"= 14"]),
     ("print -7 / 2", [r"= -3"]),
     ("print table[4] % 7", [r"= 1"]),
+    # Software watchpoint: counter changes once per loop iteration.
+    ("delete", []),
+    ("watch counter", [r"Watchpoint \d+: counter"]),
+    ("continue", [r"Old value = -?\d+", r"New value = -?\d+", r"51\s+local\+\+;"]),
+    ("info breakpoints", [r"watch\s+y\s+X:\w+\s+counter"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

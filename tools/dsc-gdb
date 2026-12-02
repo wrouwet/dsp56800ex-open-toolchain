@@ -20,7 +20,8 @@ Commands (gdb-style; most have the usual short forms):
   until | advance LOC     run to LOC
   break | b  LOC          breakpoint (LOC: function, FILE:LINE, LINE, *ADDR)
   tbreak LOC              one-shot breakpoint
-  delete | d [N]          delete breakpoint N (or all)
+  watch EXPR              software watchpoint (continue single-steps)
+  delete | d [N]          delete breakpoint/watchpoint N (or all)
   info breakpoints | locals | args | registers | frame | line | source
   backtrace | bt          call stack
   up | down [N]           select a caller / callee frame
@@ -769,6 +770,7 @@ class Debugger(cmd.Cmd):
         self.di = DebugInfo(image)
         self.t = Target()
         self.bps = []                   # dicts: num, addr, desc, temp, enabled
+        self.watches = []               # dicts: num, expr, addr, size, old, type
         self.bp_num = 0
         self.displays = []
         self.frames = None
@@ -975,6 +977,8 @@ class Debugger(cmd.Cmd):
         temporary address and the first enabled user breakpoint, or the first
         two user breakpoints."""
         self.need_halted()
+        if self.watches and temp_addr is None:
+            return self.watch_run()
         watch = [temp_addr] if temp_addr is not None else []
         for b in self.bps:
             if b["enabled"] and b["addr"] not in watch and len(watch) < 2:
@@ -1018,6 +1022,43 @@ class Debugger(cmd.Cmd):
             return None
         self.t.disarm()
         return hit
+
+    def watch_run(self, limit=1000000):
+        """Software watchpoints: single-step, compare the watched memory after
+        every instruction, stop at a change or an enabled breakpoint."""
+        bps = {b["addr"]: b for b in self.bps if b["enabled"]}
+        steps = 0
+        t0 = time.monotonic()
+        try:
+            while steps < limit:
+                self.t.stepi()
+                steps += 1
+                pc = self.t.reg(PC)
+                for w in self.watches:
+                    new = self.t.read_bytes(w["addr"], w["size"])
+                    if new != w["old"]:
+                        old, w["old"] = w["old"], new
+                        self.frames = None
+                        print(f"\nWatchpoint {w['num']}: {w['expr']}\n")
+                        print(f"Old value = {self.format_value(Value(w['type'], old), '')}")
+                        print(f"New value = {self.format_value(Value(w['type'], new), '')}")
+                        self.stopped()
+                        return None
+                if pc in bps:
+                    self.frames = None
+                    self.stopped(self.bp_reason(pc))
+                    return None
+                if steps % 2000 == 0:
+                    rate = steps / (time.monotonic() - t0)
+                    print(f"\r[watching: {steps} instructions, {rate:.0f}/s; Ctrl-C stops]",
+                          end="", flush=True)
+        except KeyboardInterrupt:
+            print("\ninterrupted")
+            self.stopped()
+            return None
+        print(f"\nno change after {limit} instructions")
+        self.stopped()
+        return None
 
     def run_until_return(self, fn, ret, caller_sp):
         """Run until fn returns to ret with SP back at caller_sp. With a single
@@ -1286,6 +1327,22 @@ class Debugger(cmd.Cmd):
                   "breakpoints are armed (one during next/finish)")
     do_b = do_break
 
+    def do_watch(self, arg):
+        """Software watchpoint: watch EXPR (a variable, s->field, a[i], *p).
+        continue then single-steps (a few hundred instructions a second) and
+        stops when the value changes."""
+        self.need_halted()
+        if not arg:
+            raise DebugError("usage: watch EXPR")
+        v = self.eval(arg)
+        if v.loc is None or not v.loc.is_mem():
+            raise DebugError(f"{arg} is not in memory (in a register or optimized out)")
+        size = len(v.data) or 2
+        self.bp_num += 1
+        self.watches.append(dict(num=self.bp_num, expr=arg, addr=v.loc.addr(), size=size,
+                                 old=self.t.read_bytes(v.loc.addr(), size), type=v.type))
+        print(f"Watchpoint {self.bp_num}: {arg} (software: continue single-steps)")
+
     def do_tbreak(self, arg):
         """One-shot breakpoint."""
         self.do_break(arg, temp=True)
@@ -1294,9 +1351,11 @@ class Debugger(cmd.Cmd):
         """Delete a breakpoint (or all)."""
         if not arg:
             self.bps = []
+            self.watches = []
         else:
             for n in arg.split():
                 self.bps = [b for b in self.bps if b["num"] != int(n)]
+                self.watches = [w for w in self.watches if w["num"] != int(n)]
     do_d = do_delete
 
     def do_disable(self, arg):
@@ -1318,8 +1377,10 @@ class Debugger(cmd.Cmd):
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
-            if not self.bps:
-                print("No breakpoints.")
+            if not self.bps and not self.watches:
+                print("No breakpoints or watchpoints.")
+            for w in self.watches:
+                print(f"{w['num']:<4}{'watch':<8}{'y':<4}X:{w['addr'] // 2:04x}  {w['expr']}")
             for b in self.bps:
                 print(f"{b['num']:<4}{'tbreak' if b['temp'] else 'break':<8}"
                       f"{'y' if b['enabled'] else 'n':<4}P:{b['addr']:06x}  {b['desc']}"

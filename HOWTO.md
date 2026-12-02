@@ -249,6 +249,7 @@ A session:
 | Command | What it does |
 |---|---|
 | `break LOC`, `tbreak LOC`, `delete [N]`, `info breakpoints` | breakpoints; LOC is `function`, `file.c:LINE`, `LINE` or `*ADDRESS` |
+| `watch EXPR` | software watchpoint: `continue` then single-steps (a few hundred instructions a second) and stops when the value changes |
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `stepi`, `nexti`, `disassemble` | machine instructions |
@@ -283,6 +284,9 @@ How breakpoints work, and their limits:
   stops by where the core halted and resumes silently.
 - Functions in the runtime (`printf`, the integer and float helpers) have no
   debug information; `step` steps over them.
+- The breakpoint unit couldn't be made to trigger on data accesses
+  (docs/hardware-findings.md), so watchpoints are done in software and are
+  slow: use them over short stretches of code.
 
 ### 7b. Low-level: dsc-probe
 
