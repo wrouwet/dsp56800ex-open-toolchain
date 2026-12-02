@@ -13,8 +13,10 @@ tablegen(LLVM DSCGenSubtargetInfo.inc -gen-subtarget)
 add_public_tablegen_target(DSCCommonTableGen)
 
 add_llvm_target(DSCCodeGen
+  DSCAGUOpt.cpp
   DSCAsmPrinter.cpp
   DSCFrameLowering.cpp
+  DSCHWLoops.cpp
   DSCInstrInfo.cpp
   DSCISelDAGToDAG.cpp
   DSCISelLowering.cpp
@@ -23,8 +25,10 @@ add_llvm_target(DSCCodeGen
   DSCSelectionDAGInfo.cpp
   DSCSubtarget.cpp
   DSCTargetMachine.cpp
+  DSCWordAddr.cpp
 
   LINK_COMPONENTS
+  Analysis
   AsmPrinter
   CodeGen
   CodeGenTypes
@@ -36,6 +40,7 @@ add_llvm_target(DSCCodeGen
   Support
   Target
   TargetParser
+  TransformUtils
 
   ADD_TO_COMPONENT
   DSC

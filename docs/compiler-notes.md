@@ -167,3 +167,51 @@ Name it after the vector so it replaces crt0's weak default
 
 The accumulator extension registers (A2, B2...) and the hardware loop
 registers are not saved; compiled code doesn't depend on them.
+
+## Loops: address registers, MAC and hardware loops
+
+Pointers are byte addresses, X memory is word addressed, and instruction
+selection puts every i32 value in an accumulator. Left alone, each word
+access in a loop computed its byte address in an accumulator, copied it to
+an address register and shifted it (LSRA): about five instructions per
+load, and the four accumulators ran out. Four passes change that (bench/
+README.md has the cycle counts):
+
+- **DSCWordAddr** (IR, after loop strength reduction): word and long
+  accesses whose address advances by a constant number of bytes per
+  iteration get a word-address induction variable w, with the address
+  written as `(w << 1) + offset` next to each access. `SelectAddrW` then
+  uses w as the base register directly. At most three such variables per
+  loop: more cost spills (seen in a radix-2 FFT). The pass also copies
+  16 -> 32-bit sign extensions into the blocks of the multiplies that use
+  them, which LICM had hoisted out of loops.
+- **DSCAGUOpt** (machine SSA): webs of pointer values (PHIs, copies,
+  additions of a constant, LSRR #1, constants) that end up in address
+  registers move to the AGU class, so the arithmetic becomes ADDA and the
+  copies go. Then an access at offset 0 whose base is otherwise only
+  incremented by the access size becomes `X:(Rn)+`.
+- **IMPY.L / IMAC.L**: `mul (sext i16), (sext i16)` and its sum into an
+  accumulator are single instructions. Every pair of FF1 registers encodes
+  (manual, table A-8).
+- **DSCHWLoops**: an innermost single-block loop without calls, whose
+  counter has a computable trip count (a constant, or a sign-extended
+  16-bit bound with init 0 and step 2^k), becomes `DO count,END`. Before
+  register allocation the preheader gets DOSETUP (a terminator, so copies
+  at the end of the block come before it) and the loop ends with DOEND.
+  After block placement the DO goes right before the body, at the end of
+  the preheader or in a block of its own, and the instruction after the
+  body is the end label. DO loads LC itself, so an interrupt can't fall
+  between loading the count and starting the loop. Only innermost loops
+  without calls: DO loops nest two deep in hardware, so a function never
+  has more than one active and an interrupt handler adds at most one more.
+
+dsc-as checks the pipeline hazards between the last and the first
+instruction of a DO loop (the manual says they apply across the loop's
+back edge) and pads the end of the body.
+
+With all four, the dot product's inner loop is
+
+    do      Y0,.LBB2_2
+    move.w  X:(R1)+,Y0
+    move.w  X:(R0)+,Y1
+    imac.l  Y1,Y0,A

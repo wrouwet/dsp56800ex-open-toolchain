@@ -1,0 +1,404 @@
+//===-- DSCHWLoops.cpp - Hardware DO loops for DSC -------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Innermost single-block loops without calls become hardware DO loops: the
+// counter's add, compare and branch (5 words per iteration) go away.
+//
+// DSCHWLoops (machine SSA, after DSCAGUOpt) recognises a counter
+//   iv = PHI [init, preheader], [next, loop];  next = iv + step
+//   CMP next (or iv), K / bound;  loop back while not equal
+// with a trip count it can compute in the preheader: constant, or a
+// sign-extended 16-bit bound n with init 0 and step 2^k (bound n << k). It
+// puts DOSETUP count at the end of the preheader and ends the loop with
+// DOEND; the counter goes if nothing else uses it.
+//
+// DSCHWLoopsFinal (before emission, after block placement) emits
+// DO count,END right before the loop block: at the end of the preheader if
+// that falls through into the loop, else in a new block in front of it. The
+// instruction after the body becomes the end label (the exit block, or a
+// new block that branches to it). DO loads LC itself, so no interrupt can
+// come between loading the count and starting the loop.
+//
+// Only innermost loops without calls: DO loops nest two deep in hardware,
+// so a function never has more than one active, and an interrupt handler
+// built this way adds at most one more. Counts are limited to 1..32767.
+//
+//===----------------------------------------------------------------------===//
+
+#include "DSC.h"
+#include "DSCInstrInfo.h"
+#include "DSCSubtarget.h"
+#include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineLoopInfo.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/InitializePasses.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "dsc-hw-loops"
+
+namespace {
+class DSCHWLoops : public MachineFunctionPass {
+public:
+  static char ID;
+  DSCHWLoops() : MachineFunctionPass(ID) {}
+
+  StringRef getPassName() const override { return "DSC hardware loops"; }
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.addRequired<MachineLoopInfoWrapperPass>();
+    AU.addPreserved<MachineLoopInfoWrapperPass>();
+    MachineFunctionPass::getAnalysisUsage(AU);
+  }
+
+  bool runOnMachineFunction(MachineFunction &MF) override;
+
+private:
+  MachineRegisterInfo *MRI = nullptr;
+  const TargetInstrInfo *TII = nullptr;
+
+  bool tryLoop(MachineLoop *L);
+  bool constantOf(Register R, int64_t &Imm) const;
+  bool stepOf(MachineInstr *Inc, Register &Src, int64_t &Step) const;
+};
+
+class DSCHWLoopsFinal : public MachineFunctionPass {
+public:
+  static char ID;
+  DSCHWLoopsFinal() : MachineFunctionPass(ID) {}
+
+  StringRef getPassName() const override {
+    return "DSC hardware loops: emit DO";
+  }
+
+  bool runOnMachineFunction(MachineFunction &MF) override;
+};
+} // namespace
+
+char DSCHWLoops::ID = 0;
+char DSCHWLoopsFinal::ID = 0;
+
+INITIALIZE_PASS_BEGIN(DSCHWLoops, DEBUG_TYPE, "DSC hardware loops", false,
+                      false)
+INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
+INITIALIZE_PASS_END(DSCHWLoops, DEBUG_TYPE, "DSC hardware loops", false, false)
+INITIALIZE_PASS(DSCHWLoopsFinal, "dsc-hw-loops-final",
+                "DSC hardware loops: emit DO", false, false)
+
+FunctionPass *llvm::createDSCHWLoopsPass() { return new DSCHWLoops(); }
+FunctionPass *llvm::createDSCHWLoopsFinalPass() { return new DSCHWLoopsFinal(); }
+
+bool DSCHWLoops::constantOf(Register R, int64_t &Imm) const {
+  if (!R.isVirtual())
+    return false;
+  MachineInstr *Def = MRI->getVRegDef(R);
+  if (!Def || Def->getOpcode() != DSC::MOV32ri || !Def->getOperand(1).isImm())
+    return false;
+  Imm = Def->getOperand(1).getImm();
+  return true;
+}
+
+// Inc = Src + Step?
+bool DSCHWLoops::stepOf(MachineInstr *Inc, Register &Src, int64_t &Step) const {
+  switch (Inc->getOpcode()) {
+  case DSC::INC32:
+    Src = Inc->getOperand(1).getReg();
+    Step = 1;
+    return true;
+  case DSC::DEC32:
+    Src = Inc->getOperand(1).getReg();
+    Step = -1;
+    return true;
+  case DSC::ADD32ri:
+    Src = Inc->getOperand(1).getReg();
+    Step = Inc->getOperand(2).getImm();
+    return true;
+  case DSC::ADD32rr: {
+    Register A = Inc->getOperand(1).getReg(), B = Inc->getOperand(2).getReg();
+    if (constantOf(B, Step)) {
+      Src = A;
+      return true;
+    }
+    if (constantOf(A, Step)) {
+      Src = B;
+      return true;
+    }
+    return false;
+  }
+  default:
+    return false;
+  }
+}
+
+bool DSCHWLoops::tryLoop(MachineLoop *L) {
+  if (L->getNumBlocks() != 1)
+    return false;
+  MachineBasicBlock *MBB = L->getHeader();
+  MachineBasicBlock *P = L->getLoopPreheader();
+  if (!P || P == MBB)
+    return false;
+  for (MachineInstr &MI : *MBB)
+    if (MI.isCall() || MI.isInlineAsm() || MI.getOpcode() == DSC::DOSETUP ||
+        MI.getOpcode() == DSC::DOr || MI.getOpcode() == DSC::DOEND)
+      return false;
+
+  // Loop back while the compare says "not equal".
+  MachineBasicBlock *TBB = nullptr, *FBB = nullptr;
+  SmallVector<MachineOperand, 1> Cond;
+  if (TII->analyzeBranch(*MBB, TBB, FBB, Cond, false) || Cond.empty())
+    return false;
+  MachineBasicBlock *False = FBB;
+  if (!False) {
+    auto Next = std::next(MBB->getIterator());
+    if (Next == MBB->getParent()->end())
+      return false;
+    False = &*Next;
+  }
+  MachineBasicBlock *Exit;
+  int64_t CC = Cond[0].getImm();
+  if (TBB == MBB && False != MBB) {
+    Exit = False;
+  } else if (False == MBB && TBB != MBB) {
+    Exit = TBB;
+    TII->reverseBranchCondition(Cond);
+    CC = Cond[0].getImm();
+  } else {
+    return false;
+  }
+  if (CC != DSCCC::COND_NE || Exit->isLiveIn(DSC::SR))
+    return false;
+
+  MachineInstr *Cmp = nullptr;
+  for (auto I = MBB->getFirstTerminator(); I != MBB->begin();) {
+    --I;
+    if (I->definesRegister(DSC::SR, nullptr)) {
+      Cmp = &*I;
+      break;
+    }
+  }
+  if (!Cmp)
+    return false;
+  int64_t K = 0;
+  Register Bound;
+  switch (Cmp->getOpcode()) {
+  case DSC::CMP32ri:
+    if (!Cmp->getOperand(1).isImm())
+      return false;
+    K = Cmp->getOperand(1).getImm();
+    break;
+  case DSC::TST32:
+    break;
+  case DSC::CMP32rr:
+    Bound = Cmp->getOperand(1).getReg();
+    if (!Bound.isVirtual() || MRI->getVRegDef(Bound)->getParent() == MBB)
+      return false;
+    break;
+  default:
+    return false;
+  }
+
+  // The counter: compared before or after its increment.
+  Register V = Cmp->getOperand(0).getReg();
+  if (!V.isVirtual())
+    return false;
+  MachineInstr *VDef = MRI->getVRegDef(V);
+  MachineInstr *Phi, *Inc;
+  bool OnNext;
+  Register Src;
+  int64_t Step;
+  if (VDef->isPHI() && VDef->getParent() == MBB) {
+    Phi = VDef;
+    OnNext = false;
+    Register NextR;
+    for (unsigned I = 1; I < Phi->getNumOperands(); I += 2)
+      if (Phi->getOperand(I + 1).getMBB() == MBB)
+        NextR = Phi->getOperand(I).getReg();
+    if (!NextR.isVirtual())
+      return false;
+    Inc = MRI->getVRegDef(NextR);
+    if (!Inc || Inc->getParent() != MBB || !stepOf(Inc, Src, Step) || Src != V)
+      return false;
+  } else {
+    Inc = VDef;
+    OnNext = true;
+    if (Inc->getParent() != MBB || !stepOf(Inc, Src, Step) || !Src.isVirtual())
+      return false;
+    Phi = MRI->getVRegDef(Src);
+    if (!Phi || !Phi->isPHI() || Phi->getParent() != MBB)
+      return false;
+  }
+  if (Step == 0)
+    return false;
+  Register InitR, LoopR;
+  for (unsigned I = 1; I < Phi->getNumOperands(); I += 2) {
+    if (Phi->getOperand(I + 1).getMBB() == P)
+      InitR = Phi->getOperand(I).getReg();
+    else if (Phi->getOperand(I + 1).getMBB() == MBB)
+      LoopR = Phi->getOperand(I).getReg();
+  }
+  if (LoopR != Inc->getOperand(0).getReg())
+    return false;
+  int64_t Init;
+  if (!constantOf(InitR, Init))
+    return false;
+
+  DebugLoc DL = Cmp->getDebugLoc();
+  Register Count;
+  if (!Bound) {
+    if ((K - Init) % Step)
+      return false;
+    int64_t N = (K - Init) / Step + (OnNext ? 0 : 1);
+    if (N < 1 || N > 32767)
+      return false;
+    Count = MRI->createVirtualRegister(&DSC::DR16RegClass);
+    BuildMI(*P, P->getFirstTerminator(), DL, TII->get(DSC::MOV16ri), Count).addImm(N);
+  } else {
+    // Bound = sext(n) << k with step 2^k from 0: the count is n.
+    if (Init != 0 || !OnNext || Step < 0 || (Step & (Step - 1)))
+      return false;
+    unsigned Shift = Log2_64(Step);
+    MachineInstr *BDef = MRI->getVRegDef(Bound);
+    if (Shift) {
+      if (BDef->getOpcode() != DSC::SHL32ri || BDef->getOperand(2).getImm() != Shift)
+        return false;
+      BDef = MRI->getVRegDef(BDef->getOperand(1).getReg());
+      if (!BDef)
+        return false;
+    }
+    if (BDef->getOpcode() != DSC::SEXT16)
+      return false;
+    Count = BDef->getOperand(1).getReg();
+    if (!Count.isVirtual())
+      return false;
+    MRI->constrainRegClass(Count, &DSC::DR16RegClass);
+  }
+
+  BuildMI(*P, P->getFirstTerminator(), DL, TII->get(DSC::DOSETUP)).addReg(Count);
+  Cmp->eraseFromParent();
+  TII->removeBranch(*MBB);
+  BuildMI(MBB, DL, TII->get(DSC::DOEND)).addMBB(MBB);
+  BuildMI(MBB, DL, TII->get(DSC::BRA)).addMBB(Exit);
+
+  // The counter, if nothing else uses it.
+  Register IVR = Phi->getOperand(0).getReg(), NextR = Inc->getOperand(0).getReg();
+  auto OnlyUse = [&](Register R, MachineInstr *U) {
+    for (MachineInstr &MI : MRI->use_nodbg_instructions(R))
+      if (&MI != U)
+        return false;
+    return true;
+  };
+  if (OnlyUse(IVR, Inc) && OnlyUse(NextR, Phi)) {
+    Phi->eraseFromParent();
+    Inc->eraseFromParent();
+  }
+  return true;
+}
+
+bool DSCHWLoops::runOnMachineFunction(MachineFunction &MF) {
+  if (skipFunction(MF.getFunction()))
+    return false;
+  MRI = &MF.getRegInfo();
+  TII = MF.getSubtarget().getInstrInfo();
+  auto &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
+  SmallVector<MachineLoop *, 8> Work(MLI.begin(), MLI.end());
+  bool Changed = false;
+  while (!Work.empty()) {
+    MachineLoop *L = Work.pop_back_val();
+    if (!L->isInnermost()) {
+      Work.append(L->begin(), L->end());
+      continue;
+    }
+    Changed |= tryLoop(L);
+  }
+  return Changed;
+}
+
+bool DSCHWLoopsFinal::runOnMachineFunction(MachineFunction &MF) {
+  const TargetInstrInfo *TII = MF.getSubtarget().getInstrInfo();
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : llvm::make_early_inc_range(MF)) {
+    auto T = MBB.getFirstTerminator();
+    if (T == MBB.end() || T->getOpcode() != DSC::DOEND)
+      continue;
+    DebugLoc DL = T->getDebugLoc();
+    MachineBasicBlock *Exit = nullptr;
+    for (MachineBasicBlock *S : MBB.successors())
+      if (S != &MBB)
+        Exit = S;
+    // The block that enters the loop, ending in DOSETUP.
+    MachineBasicBlock *Pre = nullptr;
+    for (MachineBasicBlock *Pr : MBB.predecessors())
+      if (Pr != &MBB) {
+        if (Pre)
+          report_fatal_error("DSC hardware loop with two entries");
+        Pre = Pr;
+      }
+    if (!Exit || !Pre)
+      report_fatal_error("DSC hardware loop without entry or exit");
+    // DOSETUP is the first terminator of the entry block (only branches
+    // follow it), so the count register still holds the count there.
+    MachineInstr *Setup = nullptr;
+    for (MachineInstr &MI : Pre->terminators())
+      if (MI.getOpcode() == DSC::DOSETUP)
+        Setup = &MI;
+    if (!Setup)
+      report_fatal_error("DSC hardware loop: no DOSETUP in the entry block");
+    Register Count = Setup->getOperand(0).getReg();
+    Setup->eraseFromParent();
+    auto PT = Pre->getFirstTerminator();
+    while (MBB.getFirstTerminator() != MBB.end())
+      MBB.getFirstTerminator()->eraseFromParent();
+
+    // DO needs a body of at least two words.
+    unsigned N = 0;
+    for (MachineInstr &MI : MBB)
+      if (!MI.isMetaInstruction())
+        ++N;
+    while (N++ < 2)
+      BuildMI(MBB, MBB.end(), DL, TII->get(DSC::NOP));
+
+    // End label: the instruction after the body.
+    MachineBasicBlock *End;
+    auto Next = std::next(MBB.getIterator());
+    if (Next != MF.end() && &*Next == Exit) {
+      End = Exit;
+    } else {
+      End = MF.CreateMachineBasicBlock(MBB.getBasicBlock());
+      MF.insert(Next, End);
+      BuildMI(End, DL, TII->get(DSC::BRA)).addMBB(Exit);
+      End->addSuccessor(Exit);
+      MBB.replaceSuccessor(Exit, End);
+    }
+    End->setLabelMustBeEmitted();
+
+    // DO right before the body: at the end of the entry if it falls (or
+    // only branches) into the loop, else in a block of its own.
+    bool FallsIn = Pre->isLayoutSuccessor(&MBB) &&
+                   (PT == Pre->end() ||
+                    (PT->getOpcode() == DSC::BRA && std::next(PT) == Pre->end()));
+    MachineBasicBlock *DoBB = Pre;
+    if (FallsIn) {
+      if (PT != Pre->end())
+        PT->eraseFromParent();
+    } else {
+      DoBB = MF.CreateMachineBasicBlock(MBB.getBasicBlock());
+      MF.insert(MBB.getIterator(), DoBB);
+      for (MachineInstr &BT : Pre->terminators())
+        for (MachineOperand &MO : BT.operands())
+          if (MO.isMBB() && MO.getMBB() == &MBB)
+            MO.setMBB(DoBB);
+      Pre->replaceSuccessor(&MBB, DoBB);
+      DoBB->addSuccessor(&MBB);
+      DoBB->addLiveIn(Count);
+    }
+    BuildMI(*DoBB, DoBB->end(), DL, TII->get(DSC::DOr)).addReg(Count).addMBB(End);
+    Changed = true;
+  }
+  return Changed;
+}

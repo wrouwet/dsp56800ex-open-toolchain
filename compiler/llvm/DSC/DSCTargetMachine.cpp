@@ -22,6 +22,10 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeDSCTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeDSCAsmPrinterPass(PR);
   initializeDSCDAGToDAGISelLegacyPass(PR);
+  initializeDSCWordAddrPass(PR);
+  initializeDSCAGUOptPass(PR);
+  initializeDSCHWLoopsPass(PR);
+  initializeDSCHWLoopsFinalPass(PR);
 }
 
 DSCTargetMachine::DSCTargetMachine(const Target &T, const Triple &TT,
@@ -52,6 +56,8 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
+  bool addILPOpts() override;
+  void addPreEmitPass() override;
 };
 } // namespace
 
@@ -62,7 +68,20 @@ TargetPassConfig *DSCTargetMachine::createPassConfig(PassManagerBase &PM) {
 void DSCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  // After loop strength reduction (in TargetPassConfig::addIRPasses).
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createDSCWordAddrPass());
 }
+
+// Machine SSA optimisation, before MachineLICM and MachineCSE.
+bool DSCPassConfig::addILPOpts() {
+  addPass(createDSCAGUOptPass());
+  addPass(createDSCHWLoopsPass());
+  return true;
+}
+
+// After block placement: hardware loops get their DO and end label.
+void DSCPassConfig::addPreEmitPass() { addPass(createDSCHWLoopsFinalPass()); }
 
 bool DSCPassConfig::addInstSelector() {
   addPass(createDSCISelDag(getDSCTargetMachine(), getOptLevel()));

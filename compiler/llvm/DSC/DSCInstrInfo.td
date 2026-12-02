@@ -133,6 +133,7 @@ def AddrB  : ComplexPattern<iPTR, 2, "SelectAddrB", [], []>;
 def AbsW   : ComplexPattern<iPTR, 1, "SelectAbsW", [], []>;
 def AbsB   : ComplexPattern<iPTR, 1, "SelectAbsB", [], []>;
 
+def simm16_32 : ImmLeaf<i32, [{ return isInt<16>(Imm); }]>;
 def uimm4 : ImmLeaf<i16, [{ return Imm >= 0 && Imm <= 15; }]>;
 def uimm5 : ImmLeaf<i16, [{ return Imm >= 0 && Imm <= 31; }]>;
 
@@ -336,7 +337,20 @@ def SRL32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, DRf:$n),
                       [(set ACCf:$dst, (srl ACCf:$src, DRf:$n))]>;
 def NEG32 : DSCInst<(outs ACCf:$dst), (ins ACCf:$src), "neg\t$dst",
                     [(set ACCf:$dst, (ineg ACCf:$src))]>;
+// 16-bit signed immediates, sign extended (flags from the 32-bit result).
+def ADD32ri : DSCInst<(outs ACCf:$dst), (ins ACCf:$src, imm32:$imm),
+                      "add.l\t$imm,$dst",
+                      [(set ACCf:$dst, (add ACCf:$src, simm16_32:$imm))]>;
+let AddedComplexity = 5 in {
+def INC32 : DSCInst<(outs ACCf:$dst), (ins ACCf:$src), "inc.l\t$dst",
+                    [(set ACCf:$dst, (add ACCf:$src, 1))]>;
+def DEC32 : DSCInst<(outs ACCf:$dst), (ins ACCf:$src), "dec.l\t$dst",
+                    [(set ACCf:$dst, (add ACCf:$src, -1))]>;
+}
 } // Constraints
+
+def CMP32ri : DSCInst<(outs), (ins ACCf:$lhs, imm32:$imm), "cmp.l\t$imm,$lhs",
+                      [(DSCcmp ACCf:$lhs, simm16_32:$imm)]>;
 
 def CMP32rr : DSCInst<(outs), (ins ACCf:$lhs, ACCf:$rhs), "cmp.l\t$rhs,$lhs",
                       [(DSCcmp ACCf:$lhs, ACCf:$rhs)]>;
@@ -413,6 +427,29 @@ def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
                      "adda\t$imm,$src,$dst", []>;
 }
 
+// Pointer arithmetic in address registers (DSCAGUOpt moves it there).
+let hasSideEffects = 0 in
+def ADDArr : DSCInst<(outs AGU:$dst), (ins AGU:$src, AGU:$rhs),
+                     "adda\t$rhs,$src,$dst", []>;
+
+// Word and long accesses with post-increment: X:(Rn)+ adds 1 for a word and
+// 2 for a long. Formed by DSCAGUOpt from an access at offset 0 and an
+// ADDAri of the same base.
+let Constraints = "$base = $wb", hasSideEffects = 0 in {
+let mayLoad = 1 in {
+def LD16pi : DSCInst<(outs DRf:$dst, AGU:$wb), (ins AGU:$base),
+                     "move.w\tX:($base)+,$dst", []>;
+def LD32pi : DSCInst<(outs ACCf:$dst, AGU:$wb), (ins AGU:$base),
+                     "move.l\tX:($base)+,$dst", []>;
+}
+let mayStore = 1 in {
+def ST16pi : DSCInst<(outs AGU:$wb), (ins DR16:$src, AGU:$base),
+                     "move.w\t$src,X:($base)+", []>;
+def ST32pi : DSCInst<(outs AGU:$wb), (ins ACC:$src, AGU:$base),
+                     "move.l\t$src,X:($base)+", []>;
+}
+}
+
 // Integer multiplies: the low 16 / 32 bits of the product, no saturation
 // (OMR.SA is clear), as measured on the chip. Only some register pairs
 // encode, so selection uses pseudos with any registers, expanded after
@@ -430,6 +467,37 @@ def IMPY32 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy32\t$a,$b,$d",
 let isPseudo = 1 in
 def MUL32P : DSCInst<(outs ACC:$d), (ins ACC:$a, ACC:$b), "#MUL32P",
                      [(set ACC:$d, (mul ACC:$a, ACC:$b))]>;
+
+// 16 x 16 -> 32-bit signed integer multiply (-accumulate): the Q15 inner
+// loop operation, without sign extensions and the 32 x 32 IMPY32. Every
+// pair of FF1 registers {A1, B1, C1, D1, X0, Y0, Y1} (= DR16) encodes
+// (manual, table A-8). IMAC.L adds into the 36-bit accumulator; the low 32
+// bits are the C result, as with ADD.
+let Defs = [SR] in {
+def IMPYL : DSCInst<(outs ACCf:$d), (ins DR16:$a, DR16:$b), "impy.l\t$a,$b,$d",
+                    [(set ACCf:$d, (mul (sext DR16:$a), (sext DR16:$b)))]>;
+let Constraints = "$acc = $d" in
+def IMACL : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, DR16:$a, DR16:$b),
+                    "imac.l\t$a,$b,$d",
+                    [(set ACCf:$d, (add ACCf:$acc,
+                                        (mul (sext DR16:$a), (sext DR16:$b))))]>;
+}
+
+// Hardware loops (DSCHWLoops). DOSETUP at the end of the preheader holds
+// the trip count; DOEND ends the single-block loop body in place of the
+// counter's compare and branch. After block placement, DSCHWLoops emits
+// DO count,END right before the body and removes both pseudos. DO loads LC
+// itself, so an interrupt can't come between loading LC and starting the
+// loop.
+// A terminator, so that copies at the end of the preheader (PHI
+// elimination, spills) come before it and leave the count register alone.
+let hasSideEffects = 1, isPseudo = 1, isTerminator = 1 in
+def DOSETUP : DSCInst<(outs), (ins DR16:$cnt), "#DOSETUP", []>;
+let hasSideEffects = 1 in
+def DOr : DSCInst<(outs), (ins DR16:$cnt, brtarget:$end), "do\t$cnt,$end", []>;
+let isBranch = 1, isTerminator = 1, hasSideEffects = 1, isNotDuplicable = 1,
+    isPseudo = 1 in
+def DOEND : DSCInst<(outs), (ins brtarget:$top), "#DOEND", []>;
 
 // Indirect branch (computed goto): the target, a P word address, in N.
 let isBranch = 1, isIndirectBranch = 1, isTerminator = 1, isBarrier = 1 in

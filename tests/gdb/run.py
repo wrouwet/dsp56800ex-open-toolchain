@@ -130,7 +130,8 @@ SESSION_O2 = [
     ("next", [r"\d+\s+"]),
     ("delete", []),
     ("break demo.c:51", [r"Breakpoint 2 at P:\w+: demo.c:5\d"]),
-    ("continue", [r"Breakpoint 2, main \(\) at demo.c:5\d"]),
+    # The first instruction of line 51 may carry an inlined function's line.
+    ("continue", [r"Breakpoint 2, (main \(\) at demo.c:5\d|\w+ \(\) \(inlined into main\) at demo.c:\d+)"]),
     ("print counter", [r"counter = -?\d+"]),
 ]
 

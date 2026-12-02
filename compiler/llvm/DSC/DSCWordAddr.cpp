@@ -1,0 +1,253 @@
+//===-- DSCWordAddr.cpp - Word-address induction variables for DSC --------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// IR pointers are byte addresses, but X memory is word addressed: every word
+// or long access through a register first shifts the byte address right
+// (LSRA), and the address arithmetic happens in the accumulators. In loops,
+// this pass gives word and long accesses whose address advances by a constant
+// number of bytes per iteration a word-address induction variable w instead,
+// and rewrites each address as (w << 1) + offset next to its access.
+// Instruction selection then uses w as the base register without LSRA
+// (DSCDAGToDAGISel::SelectAddrW), and DSCAGUOpt moves w into an address
+// register and folds its increment into X:(Rn)+.
+//
+// It also copies 16 -> 32-bit sign extensions into the blocks of the
+// multiplies that use them, so that they can become IMPY.L / IMAC.L.
+//
+//===----------------------------------------------------------------------===//
+
+#include "DSC.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
+#include "llvm/IR/Dominators.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/InitializePasses.h"
+#include "llvm/Pass.h"
+#include "llvm/Transforms/Utils/Local.h"
+#include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "dsc-word-addr"
+
+namespace {
+class DSCWordAddr : public FunctionPass {
+public:
+  static char ID;
+  DSCWordAddr() : FunctionPass(ID) {}
+
+  StringRef getPassName() const override {
+    return "DSC word-address induction variables";
+  }
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.addRequired<LoopInfoWrapperPass>();
+    AU.addRequired<ScalarEvolutionWrapperPass>();
+    AU.addRequired<DominatorTreeWrapperPass>();
+    AU.setPreservesCFG();
+  }
+
+  bool runOnFunction(Function &F) override;
+
+private:
+  struct Access {
+    Instruction *I;
+    int64_t Off; // bytes from the group's start
+  };
+  struct Group {
+    const SCEV *Start;
+    int64_t Step; // bytes per iteration
+    SmallVector<Access, 4> Accesses;
+  };
+
+  bool processLoop(Loop *L, ScalarEvolution &SE, const DataLayout &DL);
+};
+} // namespace
+
+char DSCWordAddr::ID = 0;
+
+INITIALIZE_PASS_BEGIN(DSCWordAddr, DEBUG_TYPE, "DSC word-address IVs", false,
+                      false)
+INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
+INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
+INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
+INITIALIZE_PASS_END(DSCWordAddr, DEBUG_TYPE, "DSC word-address IVs", false,
+                    false)
+
+FunctionPass *llvm::createDSCWordAddrPass() { return new DSCWordAddr(); }
+
+static Value *pointerOperand(Instruction *I) {
+  if (auto *LI = dyn_cast<LoadInst>(I))
+    return LI->isAtomic() ? nullptr : LI->getPointerOperand();
+  if (auto *SI = dyn_cast<StoreInst>(I))
+    return SI->isAtomic() ? nullptr : SI->getPointerOperand();
+  return nullptr;
+}
+
+// A word (2-byte) or long (4-byte) access on an even address.
+static bool isWordAccess(Instruction *I, const DataLayout &DL) {
+  Type *T;
+  Align A;
+  if (auto *LI = dyn_cast<LoadInst>(I)) {
+    T = LI->getType();
+    A = LI->getAlign();
+  } else {
+    auto *SI = cast<StoreInst>(I);
+    T = SI->getValueOperand()->getType();
+    A = SI->getAlign();
+  }
+  if (!T->isIntegerTy() && !T->isPointerTy() && !T->isFloatTy())
+    return false;
+  uint64_t Size = DL.getTypeStoreSize(T);
+  return (Size == 2 || Size == 4) && A.value() >= 2;
+}
+
+bool DSCWordAddr::processLoop(Loop *L, ScalarEvolution &SE,
+                              const DataLayout &DL) {
+  BasicBlock *Preheader = L->getLoopPreheader();
+  BasicBlock *Latch = L->getLoopLatch();
+  BasicBlock *Header = L->getHeader();
+  if (!Preheader || !Latch || pred_size(Header) != 2)
+    return false;
+
+  SmallVector<Group, 4> Groups;
+  for (BasicBlock *BB : L->blocks()) {
+    for (Instruction &I : *BB) {
+      Value *Ptr = pointerOperand(&I);
+      if (!Ptr || Ptr->getType()->getPointerAddressSpace() != 0 ||
+          !isWordAccess(&I, DL))
+        continue;
+      auto *AR = dyn_cast<SCEVAddRecExpr>(SE.getSCEV(Ptr));
+      if (!AR || AR->getLoop() != L || !AR->isAffine())
+        continue;
+      auto *StepC = dyn_cast<SCEVConstant>(AR->getStepRecurrence(SE));
+      if (!StepC)
+        continue;
+      int64_t Step = StepC->getAPInt().getSExtValue();
+      if (Step == 0 || (Step & 1) || Step > 0x7FFE || Step < -0x7FFE)
+        continue;
+      const SCEV *Start = AR->getStart();
+      if (!SE.isLoopInvariant(Start, L))
+        continue;
+      bool Placed = false;
+      for (Group &G : Groups) {
+        if (G.Step != Step)
+          continue;
+        auto *D = dyn_cast<SCEVConstant>(SE.getMinusSCEV(Start, G.Start));
+        if (!D)
+          continue;
+        int64_t Off = D->getAPInt().getSExtValue();
+        if ((Off & 1) || Off > 0x7FFE || Off < -0x7FFE)
+          continue;
+        G.Accesses.push_back({&I, Off});
+        Placed = true;
+        break;
+      }
+      if (!Placed) {
+        Groups.push_back({Start, Step, {}});
+        Groups.back().Accesses.push_back({&I, 0});
+      }
+    }
+  }
+
+  // Each group adds a live induction variable while the loop's own counter
+  // usually stays: beyond the free address registers (R0..R3) that costs
+  // more in spills than the addressing saves (seen in a radix-2 FFT).
+  if (Groups.size() > 3)
+    return false;
+
+  bool Changed = false;
+  SCEVExpander Expander(SE, "dsc.wa");
+  Instruction *PreTerm = Preheader->getTerminator();
+  for (Group &G : Groups) {
+    if (!Expander.isSafeToExpand(G.Start))
+      continue;
+    Type *PtrTy = PointerType::get(Header->getContext(), 0);
+    Type *I32 = Type::getInt32Ty(Header->getContext());
+    Value *StartP = Expander.expandCodeFor(G.Start, PtrTy, PreTerm);
+    IRBuilder<> B(PreTerm);
+    // Accesses are on even addresses, so the start is even.
+    Value *W0 = B.CreateLShr(B.CreatePtrToInt(StartP, I32), 1, "dsc.w0",
+                             /*isExact=*/true);
+
+    B.SetInsertPoint(Header, Header->getFirstInsertionPt());
+    PHINode *W = B.CreatePHI(I32, 2, "dsc.w");
+    B.SetInsertPoint(Latch->getTerminator());
+    Value *WNext = B.CreateAdd(W, ConstantInt::getSigned(I32, G.Step / 2), "dsc.wn");
+    for (BasicBlock *Pred : predecessors(Header))
+      W->addIncoming(Pred == Preheader ? W0 : WNext, Pred);
+
+    for (Access &A : G.Accesses) {
+      B.SetInsertPoint(A.I);
+      Value *Addr = B.CreateIntToPtr(B.CreateShl(W, 1, "dsc.b"), PtrTy);
+      if (A.Off)
+        Addr = B.CreatePtrAdd(Addr, ConstantInt::getSigned(I32, A.Off));
+      unsigned OpNo = isa<LoadInst>(A.I) ? 0 : 1;
+      Value *Old = A.I->getOperand(OpNo);
+      A.I->setOperand(OpNo, Addr);
+      RecursivelyDeleteTriviallyDeadInstructions(Old);
+    }
+    Changed = true;
+  }
+  if (Changed) {
+    // Old induction variables that only fed the rewritten addresses.
+    SmallVector<PHINode *, 4> Phis;
+    for (PHINode &P : Header->phis())
+      Phis.push_back(&P);
+    for (PHINode *P : Phis)
+      RecursivelyDeleteDeadPHINode(P);
+  }
+  return Changed;
+}
+
+// Instruction selection forms IMPY.L / IMAC.L from mul (sext i16), (sext i16)
+// within one block. When LICM has hoisted a sign extension out of a loop
+// (row values of a matrix product, filter coefficients), give each block
+// that multiplies with it its own copy: the 16-bit value then stays live
+// instead of a 32-bit one, and the multiply can be selected as a MAC.
+static bool sinkSExtsToMuls(Function &F) {
+  bool Changed = false;
+  for (BasicBlock &BB : F) {
+    for (Instruction &I : llvm::make_early_inc_range(BB)) {
+      auto *SE = dyn_cast<SExtInst>(&I);
+      if (!SE || !SE->getSrcTy()->isIntegerTy(16) || !SE->getType()->isIntegerTy(32))
+        continue;
+      for (Use &U : llvm::make_early_inc_range(SE->uses())) {
+        auto *M = dyn_cast<BinaryOperator>(U.getUser());
+        if (!M || M->getOpcode() != Instruction::Mul || M->getParent() == &BB)
+          continue;
+        Instruction *C = SE->clone();
+        C->insertBefore(M->getIterator());
+        U.set(C);
+        Changed = true;
+      }
+      if (SE->use_empty())
+        SE->eraseFromParent();
+    }
+  }
+  return Changed;
+}
+
+bool DSCWordAddr::runOnFunction(Function &F) {
+  if (skipFunction(F))
+    return false;
+  bool Sunk = sinkSExtsToMuls(F);
+  auto &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
+  auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
+  const DataLayout &DL = F.getDataLayout();
+  bool Changed = false;
+  for (Loop *L : LI.getLoopsInPreorder()) {
+    if (processLoop(L, SE, DL)) {
+      Changed = true;
+      SE.forgetLoop(L);
+    }
+  }
+  return Changed || Sunk;
+}

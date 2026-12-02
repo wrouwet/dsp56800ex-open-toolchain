@@ -265,6 +265,10 @@ bool DSCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
                                  MachineBasicBlock *&FBB,
                                  SmallVectorImpl<MachineOperand> &Cond,
                                  bool AllowModify) const {
+  // A hardware loop end (DSCHWLoops) and its exit branch stay as they are.
+  for (MachineInstr &T : MBB.terminators())
+    if (T.getOpcode() == DSC::DOEND)
+      return true;
   MachineBasicBlock::iterator I = MBB.end();
   while (I != MBB.begin()) {
     --I;

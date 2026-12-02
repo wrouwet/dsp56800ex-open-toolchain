@@ -105,7 +105,12 @@ bool DSCDAGToDAGISel::SelectAddrW(SDValue Addr, SDValue &Base, SDValue &Off) {
   if (isa<FrameIndexSDNode>(B) || isAbsolute(B))
     return false;
   SDLoc DL(Addr);
-  Base = SDValue(CurDAG->getMachineNode(DSC::LSRA, DL, MVT::i32, B), 0);
+  // (w << 1): w is already a word address (DSCWordAddr).
+  if (B.getOpcode() == ISD::SHL && isa<ConstantSDNode>(B.getOperand(1)) &&
+      B.getConstantOperandVal(1) == 1)
+    Base = B.getOperand(0);
+  else
+    Base = SDValue(CurDAG->getMachineNode(DSC::LSRA, DL, MVT::i32, B), 0);
   Off = CurDAG->getSignedTargetConstant(O / 2, DL, MVT::i32);
   return true;
 }

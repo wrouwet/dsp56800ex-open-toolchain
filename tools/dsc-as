@@ -204,8 +204,42 @@ class Layout:
 files = {}                              # (source, .file number) -> path
 
 
+def do_loop_wraps(lines):
+    """Pipeline dependencies also apply between the last and the first
+    instruction of a DO loop (manual, DO instruction). For each DO/DOSLC
+    loop: id(line of the last instruction) -> (mnemonic, operands) of the
+    first, so the hazard check can pad the end of the loop."""
+    def instr(ln):
+        text = ln.text.strip()
+        m = re.match(r"^[A-Za-z_.][\w.]*:\s*(.*)$", text)
+        if m:
+            text = m.group(1).strip()
+        if not text or text.startswith("."):
+            return None
+        mn, _, ops = text.replace("\t", " ").partition(" ")
+        return (mn.upper(), ops.strip())
+    labels = {}
+    for i, ln in enumerate(lines):
+        m = re.match(r"^\s*([A-Za-z_.][\w.]*):", ln.text)
+        if m:
+            labels.setdefault(m.group(1), i)
+    wraps = {}
+    for i, ln in enumerate(lines):
+        c = instr(ln)
+        if not c or c[0] not in ("DO", "DOSLC"):
+            continue
+        j = labels.get(c[1].split(",")[-1].strip())
+        if j is None or j <= i:
+            continue
+        body = [k for k in range(i + 1, j) if instr(lines[k])]
+        if body:
+            wraps[id(lines[body[-1]])] = instr(lines[body[0]])
+    return wraps
+
+
 def assemble(lines, defines, hazard_nops=True, xbase=0x10):
     dec = isa.Decoder()
+    wraps = do_loop_wraps(lines) if hazard_nops else {}
     sizes = {}
     symbols = {}
     layout = Layout(xbase)
@@ -406,6 +440,13 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
             if final and len(words) < n:
                 words = words + [0xE700] * (n - len(words))     # pad with NOP
             ln.words = [0xE700] * ln.nops + words
+            if id(ln) in wraps:         # last instruction of a DO loop
+                k = hazards.nops_between(cur, wraps[id(ln)])
+                if k:
+                    ln.words += [0xE700] * k
+                    ln.nops += k
+                    pc += k
+                    prev = ("NOP", "")
             ln.loc = loc
             pc += n
             text_end = max(text_end, pc)

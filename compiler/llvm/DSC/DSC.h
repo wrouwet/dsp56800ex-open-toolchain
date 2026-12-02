@@ -47,9 +47,17 @@ class FunctionPass;
 class PassRegistry;
 
 FunctionPass *createDSCISelDag(DSCTargetMachine &TM, CodeGenOptLevel OptLevel);
+FunctionPass *createDSCWordAddrPass();
+FunctionPass *createDSCAGUOptPass();
+FunctionPass *createDSCHWLoopsPass();
+FunctionPass *createDSCHWLoopsFinalPass();
 
 void initializeDSCAsmPrinterPass(PassRegistry &);
 void initializeDSCDAGToDAGISelLegacyPass(PassRegistry &);
+void initializeDSCWordAddrPass(PassRegistry &);
+void initializeDSCAGUOptPass(PassRegistry &);
+void initializeDSCHWLoopsPass(PassRegistry &);
+void initializeDSCHWLoopsFinalPass(PassRegistry &);
 } // namespace llvm
 
 #endif

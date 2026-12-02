@@ -51,6 +51,10 @@ performance run; code size is the whole program including the runtime):
 | -O3   | 82.71    | 0.827        | 7090         |
 | -Os   | 68.44    | 0.684        | 5803         |
 
+With the loop work of docs/compiler-notes.md (address registers, MAC,
+hardware loops, immediates), -O2 now gives 91.31 = 0.913 CoreMark/MHz
+(6638 words), validated.
+
 These aren't published CoreMark scores: the CoreMark rules ask for a
 report in a set format. Some lines of CoreMark's own output (Total time,
 Iterations/Sec) show wrong values, because CoreMark prints 32-bit numbers
@@ -67,32 +71,42 @@ compares the hashes with a gcc build of the same file on the host
 (`dsp/host_board.c`), so every run is also a correctness test. Inputs are
 scaled so that no 32-bit sum overflows.
 
-Cycles at -O2 (average of 10 calls, 100 MHz, code from flash):
+Cycles at -O2 (average of 10 calls, 100 MHz, code from flash), before and
+after the loop work in docs/compiler-notes.md ("Loops: address registers,
+MAC and hardware loops"):
 
-| Kernel  | Work                                | Cycles | Per unit           |
-|---------|-------------------------------------|-------:|--------------------|
-| fir     | 64 outputs x 32 taps, Q15           | 86632  | 42.3 per tap       |
-| dot     | 256 Q15 products, 32-bit sum        | 9511   | 37.2 per MAC       |
-| biquad  | 64 samples, Q31 data, 64-bit sums   | 38297  | 598 per sample     |
-| fft64   | radix-2, Q15, 192 butterflies       | 44915  | 234 per butterfly  |
-| matmul8 | 8x8 Q15                             | 17041  | 33.3 per MAC       |
+| Kernel  | Work                                | Before        | Now           |
+|---------|-------------------------------------|---------------|---------------|
+| fir     | 64 outputs x 32 taps, Q15           | 42.3 per tap  | 3.9 per tap   |
+| dot     | 256 Q15 products, 32-bit sum        | 37.2 per MAC  | 3.1 per MAC   |
+| matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
+| fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 181 per bfly  |
+| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 527 per sample|
 
-Hand-written code on this core can come close to one MAC per cycle, so
-these loops are 20 to 40 times slower than the hardware allows. The
-generated code (`clang -S`) shows why. These are the backend's main
-targets for performance work:
+What changed, in order of effect:
 
-- **Addresses:** pointers are byte addresses computed in accumulators. Each
-  load adds the index in an accumulator, moves it to R0, shifts it to a word
-  address (`lsra`) and loads: about five instructions instead of one
-  `X:(R0)+` with post-increment.
-- **Register pressure:** with those address calculations the four
-  accumulators run out, so loop values are spilled to the stack, and
-  `impy32` falls back to saving registers on the stack around itself.
-- **No MAC:** products are formed with `impy32` and added separately. Q15
-  data also needs a sign extension (`asr16`) before each multiply. The
-  core's MAC instructions (16x16 into a 36-bit accumulator, with parallel
-  moves) are not used.
-- **No hardware loops:** loops count and compare in software; `DO`/`REP`
-  aren't used.
-- **64-bit products** (biquad) go through `__muldi3` calls.
+- **Addresses:** word-address induction variables in address registers,
+  with post-increment (`X:(Rn)+`), instead of byte addresses computed in
+  accumulators and shifted for every access.
+- **MAC:** `IMAC.L` / `IMPY.L` for 16 x 16 -> 32-bit products, without
+  sign extensions and the 32 x 32 `IMPY32`.
+- **Hardware loops:** innermost loops run as `DO count,END`; the counter's
+  add, compare and branch are gone.
+- **Immediates:** `ADD.L #`, `CMP.L #`, `INC.L`, `DEC.L` instead of loading
+  constants into an accumulator.
+
+The dot product's inner loop is now three one-word instructions (two loads
+and a MAC) that take about 3 cycles from flash. Still open:
+
+- **FFT:** four streams with non-constant distances (more than the address
+  registers that the word-address pass takes on), a twiddle index with a
+  variable step, and 16-bit arithmetic with `asr` scaling.
+- **Biquad:** the 64-bit products go through `__muldi3`. A Q31 x Q14
+  multiply could use the 32 x 16 multiplies (`MPY32`/`MAC32` families).
+- **Parallel moves:** the fractional `MAC` (not `IMAC.L`) can load both
+  operands of the next product in the same instruction; that needs Q15
+  fractional semantics (`<< 1`, saturation), so it would come from
+  intrinsics or a fractional type.
+- **Code from RAM:** straight-line code from flash takes about 1.5 cycles
+  per word.
+
