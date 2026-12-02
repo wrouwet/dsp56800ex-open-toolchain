@@ -122,21 +122,6 @@ bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   return false;
 }
 
-// The 32-bit multiply operand classes (ACCAC, ACCABC) have two or three
-// registers. Coalescing a copy into them would stretch that constraint over
-// the whole live range, and the allocator can run out of registers. Keep the copy: the
-// narrow value then lives only right before the multiply.
-bool DSCRegisterInfo::shouldCoalesce(MachineInstr *MI,
-                                     const TargetRegisterClass *SrcRC,
-                                     unsigned SubReg,
-                                     const TargetRegisterClass *DstRC,
-                                     unsigned DstSubReg,
-                                     const TargetRegisterClass *NewRC,
-                                     LiveIntervals &LIS) const {
-  bool Narrow = NewRC == &DSC::ACCACRegClass || NewRC == &DSC::ACCABCRegClass;
-  return !Narrow || (SrcRC == NewRC && DstRC == NewRC);
-}
-
 Register DSCRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   return MF.getSubtarget().getFrameLowering()->hasFP(MF) ? DSC::R5 : DSC::SP;
 }

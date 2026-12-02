@@ -64,7 +64,92 @@ static bool impyWPair(Register A, Register B) {
 // MUL16P D = A * B with any data registers: use an encodable IMPY.W form,
 // with D as scratch where that works, else save Y0 and X0 on the stack and
 // multiply Y0 * X0 (rare).
+static bool impy32Pair(Register A, Register B) {
+  // A, B, C in any pair except B*B; D never.
+  auto Ok = [](Register R) {
+    return R == DSC::A10 || R == DSC::B10 || R == DSC::C10;
+  };
+  return Ok(A) && Ok(B) && !(A == DSC::B10 && B == DSC::B10);
+}
+
+// MUL32P D = A * B with any accumulators: IMPY32 reads A, B, C (not B*B)
+// and writes A, B, C. Use D as scratch where that works, else save A and B
+// on the stack and multiply A * B (rare).
+static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI) {
+  MachineBasicBlock &MBB = *MI.getParent();
+  DebugLoc DL = MI.getDebugLoc();
+  Register D = MI.getOperand(0).getReg();
+  Register A = MI.getOperand(1).getReg();
+  Register B = MI.getOperand(2).getReg();
+  auto Copy = [&](Register Dst, Register Src) {
+    if (Dst != Src)
+      TII.copyPhysReg(MBB, MI, DL, Dst, Src, false);
+  };
+  auto Impy = [&](Register Dst, Register P, Register Q) {
+    BuildMI(MBB, MI, DL, TII.get(DSC::IMPY32), Dst).addReg(P).addReg(Q);
+  };
+  bool DOk = D != DSC::D10;
+  bool DFree = D != A && D != B;
+  if (DOk && impy32Pair(A, B)) {
+    Impy(D, A, B);
+    return;
+  }
+  if (DOk && DFree && impy32Pair(D, B)) {
+    Copy(D, A);
+    Impy(D, D, B);
+    return;
+  }
+  if (DOk && DFree && impy32Pair(D, A)) {
+    Copy(D, B);
+    Impy(D, D, A);
+    return;
+  }
+  // Result to D (not writable by IMPY32): into an operand register that
+  // dies here, then copied.
+  if (!DOk && impy32Pair(A, B)) {
+    if (MI.getOperand(1).isKill()) {
+      Impy(A, A, B);
+      Copy(D, A);
+      return;
+    }
+    if (MI.getOperand(2).isKill()) {
+      Impy(B, A, B);
+      Copy(D, B);
+      return;
+    }
+  }
+  // Save A (X:(SP-1..SP)) and B (X:(SP-3..SP-2)): a long through X:(SP-k)
+  // with SP odd is addressed by its upper word.
+  BuildMI(MBB, MI, DL, TII.get(DSC::ADDSPi)).addImm(4);
+  BuildMI(MBB, MI, DL, TII.get(DSC::ST32fi)).addReg(DSC::A10).addReg(DSC::SP).addImm(0);
+  BuildMI(MBB, MI, DL, TII.get(DSC::ST32fi)).addReg(DSC::B10).addReg(DSC::SP).addImm(2);
+  auto Load = [&](Register Dst, Register Src) {   // Src's value before the saves
+    if (Src == DSC::A10)
+      BuildMI(MBB, MI, DL, TII.get(DSC::LD32fi), Dst).addReg(DSC::SP).addImm(0);
+    else if (Src == DSC::B10)
+      BuildMI(MBB, MI, DL, TII.get(DSC::LD32fi), Dst).addReg(DSC::SP).addImm(2);
+    else
+      Copy(Dst, Src);
+  };
+  if (A != DSC::A10)
+    Load(DSC::A10, A);
+  if (B != DSC::B10)
+    Load(DSC::B10, B);
+  Impy(DSC::A10, DSC::A10, DSC::B10);
+  Copy(D, DSC::A10);
+  if (D != DSC::B10)
+    BuildMI(MBB, MI, DL, TII.get(DSC::LD32fi), DSC::B10).addReg(DSC::SP).addImm(2);
+  if (D != DSC::A10)
+    BuildMI(MBB, MI, DL, TII.get(DSC::LD32fi), DSC::A10).addReg(DSC::SP).addImm(0);
+  BuildMI(MBB, MI, DL, TII.get(DSC::SUBSPi)).addImm(4);
+}
+
 bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  if (MI.getOpcode() == DSC::MUL32P) {
+    expandMul32(*this, MI);
+    MI.getParent()->erase(MI);
+    return true;
+  }
   if (MI.getOpcode() != DSC::MUL16P)
     return false;
   MachineBasicBlock &MBB = *MI.getParent();

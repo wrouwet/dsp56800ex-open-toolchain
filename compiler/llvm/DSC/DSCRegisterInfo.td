@@ -84,11 +84,6 @@ def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;
 // Inline asm "r" for 16-bit values: the plain data registers (the
 // accumulator halves A1... print in forms most instructions don't take).
 def DRXY : RegisterClass<"DSC", [i16], 16, (add Y0, Y1, X0)>;
-// Operands of the integer multiplies. Only some register pairs are
-// encodable; with these classes every pair is, including a register
-// multiplied by itself (which can only be A*A or C*C).
-def ACCAC : RegisterClass<"DSC", [i32], 32, (add A10, C10)>;
-def ACCABC : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10)>;
 // JMP (N) is the only indirect jump.
 def NR : RegisterClass<"DSC", [i32], 32, (add N)>;
 
