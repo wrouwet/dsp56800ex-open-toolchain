@@ -108,3 +108,15 @@ Conventions a DWARF consumer needs:
 - JSR pushes the return address's low 16 bits, then SR; SR bits 14..10 hold
   the return address's upper 5 bits. On entry to a function the return
   address is at X:(SP-1) and SR at X:(SP); the caller's SP is SP-2.
+
+## Frames with dynamic allocation
+
+Variable-length arrays and `alloca` move SP at run time. Such functions get
+a frame pointer: R5 (callee-saved, so the prologue saves it first) is set
+to SP+1 after the prologue, and all frame slots are addressed through it
+(`X:(R5-k)`); the epilogue sets SP back to R5-1, which also frees the
+dynamic blocks. A block starts at word SP+1 (the stack grows up) and its
+size is rounded up to an even number of words, so SP stays odd and longs
+stay aligned. R5 is even because long accesses through X:(Rn+d) need even
+addresses (see docs/hardware-findings.md, 7). Computed goto (`goto *p`)
+loads the target, a P word address, into N for `jmp (N)`.

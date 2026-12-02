@@ -47,6 +47,7 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
 
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
   setOperationAction(ISD::ExternalSymbol, MVT::i32, Custom);
+  setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
   setMinimumJumpTableEntries(INT_MAX);
@@ -72,9 +73,9 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   // Keyed by the narrow type: i8 and i16 have patterns for both widths.
   setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
 
-  setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Expand);
-  setOperationAction(ISD::STACKSAVE, MVT::Other, Expand);
-  setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
+  setOperationAction(ISD::STACKSAVE, MVT::Other, Custom);
+  setOperationAction(ISD::STACKRESTORE, MVT::Other, Custom);
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::VAARG, MVT::Other, Custom);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
@@ -89,12 +90,31 @@ SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return LowerExternalSymbol(Op, DAG);
+  case ISD::BlockAddress: {
+    // Labels as values (computed goto): P word addresses.
+    auto *BA = cast<BlockAddressSDNode>(Op);
+    SDValue T = DAG.getTargetBlockAddress(BA->getBlockAddress(), MVT::i32,
+                                          BA->getOffset());
+    return DAG.getNode(DSCISD::Wrapper, SDLoc(Op), MVT::i32, T);
+  }
   case ISD::BR_CC:
     return LowerBR_CC(Op, DAG);
   case ISD::SELECT_CC:
     return LowerSELECT_CC(Op, DAG);
   case ISD::VASTART:
     return LowerVASTART(Op, DAG);
+  case ISD::DYNAMIC_STACKALLOC:
+    return LowerDYNAMIC_STACKALLOC(Op, DAG);
+  case ISD::STACKSAVE: {
+    SDLoc DL(Op);
+    SDNode *N = DAG.getMachineNode(DSC::RDSP, DL, MVT::i32, MVT::Other,
+                                   Op.getOperand(0));
+    return DAG.getMergeValues({SDValue(N, 0), SDValue(N, 1)}, DL);
+  }
+  case ISD::STACKRESTORE:
+    return SDValue(DAG.getMachineNode(DSC::WRSP, SDLoc(Op), MVT::Other,
+                                      Op.getOperand(1), Op.getOperand(0)),
+                   0);
   case ISD::VAARG:
     return LowerVAARG(Op, DAG);
   default:
@@ -286,6 +306,34 @@ SDValue DSCTargetLowering::LowerFormalArguments(
         1, stackArgOffset(Off, 0), true);
   }
   return Chain;
+}
+
+// The stack grows up and SP points at the last used word: the new block
+// starts at word SP+1. Its size is rounded up to an even number of words
+// so SP stays odd and longs stay aligned. Returns the C (byte) address.
+SDValue DSCTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Chain = Op.getOperand(0);
+  SDValue Size = Op.getOperand(1);              // bytes
+  // SP only moves to and from address registers (RDSP/WRSP are TFRA).
+  SDNode *Rd = DAG.getMachineNode(DSC::RDSP, DL, MVT::i32, MVT::Other, Chain);
+  SDValue SP(Rd, 0);
+  Chain = SDValue(Rd, 1);
+  SDValue Words = DAG.getNode(
+      ISD::SHL, DL, MVT::i32,
+      DAG.getNode(ISD::SRL, DL, MVT::i32,
+                  DAG.getNode(ISD::ADD, DL, MVT::i32, Size,
+                              DAG.getConstant(3, DL, MVT::i32)),
+                  DAG.getConstant(2, DL, MVT::i32)),
+      DAG.getConstant(1, DL, MVT::i32));
+  SDValue NewSP = DAG.getNode(ISD::ADD, DL, MVT::i32, SP, Words);
+  Chain = SDValue(DAG.getMachineNode(DSC::WRSP, DL, MVT::Other, NewSP, Chain), 0);
+  SDValue Ptr = DAG.getNode(
+      ISD::SHL, DL, MVT::i32,
+      DAG.getNode(ISD::ADD, DL, MVT::i32, SP, DAG.getConstant(1, DL, MVT::i32)),
+      DAG.getConstant(1, DL, MVT::i32));
+  return DAG.getMergeValues({Ptr, Chain}, DL);
 }
 
 SDValue DSCTargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {

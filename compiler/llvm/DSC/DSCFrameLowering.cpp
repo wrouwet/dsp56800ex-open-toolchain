@@ -13,6 +13,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/TargetRegisterInfo.h"
 
 using namespace llvm;
 
@@ -42,16 +43,76 @@ void DSCFrameLowering::emitPrologue(MachineFunction &MF,
         .addReg(DSC::SP)
         .addImm(Words)
         .setMIFlag(MachineInstr::FrameSetup);
+
+  if (hasFP(MF)) {
+    // After the callee-saved spills (SP-relative, they save R5): R5 = SP+1,
+    // even, because long accesses through X:(R5+d) need even addresses.
+    while (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup))
+      ++MBBI;
+    BuildMI(MBB, MBBI, DL, TII.get(DSC::ADDAri), DSC::R5)
+        .addReg(DSC::SP)
+        .addImm(1)
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
 }
 
-// For debug info (DW_OP_fbreg with SP as the frame base): the object's byte
-// address is 2*SP + offset once the prologue has run. Must agree with
+bool DSCFrameLowering::hasFPImpl(const MachineFunction &MF) const {
+  return MF.getFrameInfo().hasVarSizedObjects();
+}
+
+void DSCFrameLowering::determineCalleeSaves(MachineFunction &MF,
+                                            BitVector &SavedRegs,
+                                            RegScavenger *RS) const {
+  TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
+  if (hasFP(MF))
+    SavedRegs.set(DSC::R5);
+}
+
+// Callee-saved spills and reloads are flagged, so eliminateFrameIndex
+// addresses them through SP even when the function has a frame pointer
+// (R5 isn't set yet / already restored there).
+bool DSCFrameLowering::spillCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+    ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  for (const CalleeSavedInfo &CS : CSI) {
+    MCRegister Reg = CS.getReg();
+    MBB.addLiveIn(Reg);
+    TII.storeRegToStackSlot(MBB, MI, Reg, true, CS.getFrameIdx(),
+                            TRI->getMinimalPhysRegClass(Reg), Register(),
+                            MachineInstr::FrameSetup);
+  }
+  return true;
+}
+
+bool DSCFrameLowering::restoreCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+    MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  for (const CalleeSavedInfo &CS : CSI) {
+    MCRegister Reg = CS.getReg();
+    TII.loadRegFromStackSlot(MBB, MI, Reg, CS.getFrameIdx(),
+                             TRI->getMinimalPhysRegClass(Reg), Register(), 0,
+                             MachineInstr::FrameDestroy);
+  }
+  return true;
+}
+
+// For debug info (DW_OP_fbreg with SP, or R5 with a frame pointer, as the
+// frame base): the object's byte address is 2*SP + offset (2*R5 + offset)
+// once the prologue has run. Must agree with
 // DSCRegisterInfo::eliminateFrameIndex, which puts the object at word
 // SP - (Words - 1 - Byte/2).
 StackOffset DSCFrameLowering::getFrameIndexReference(const MachineFunction &MF,
                                                      int FI,
                                                      Register &FrameReg) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (hasFP(MF)) {
+    // Frame pointer R5 = SP + 1: byte address 2*R5 + offset.
+    FrameReg = DSC::R5;
+    return StackOffset::getFixed(MFI.getObjectOffset(FI) -
+                                 (int64_t)MFI.getStackSize());
+  }
   FrameReg = DSC::SP;
   return StackOffset::getFixed(MFI.getObjectOffset(FI) -
                                (int64_t)MFI.getStackSize() + 2);
@@ -67,6 +128,17 @@ void DSCFrameLowering::emitEpilogue(MachineFunction &MF,
 
   MachineBasicBlock::iterator MBBI = MBB.getFirstTerminator();
   DebugLoc DL = MBBI != MBB.end() ? MBBI->getDebugLoc() : DebugLoc();
+  if (hasFP(MF)) {
+    // Drop dynamic allocations before the (SP-relative) callee-saved
+    // reloads, which restore R5: SP = R5 - 1.
+    MachineBasicBlock::iterator I = MBBI;
+    while (I != MBB.begin() && std::prev(I)->getFlag(MachineInstr::FrameDestroy))
+      --I;
+    BuildMI(MBB, I, DL, TII.get(DSC::ADDAri), DSC::SP)
+        .addReg(DSC::R5)
+        .addImm(-1)
+        .setMIFlag(MachineInstr::FrameDestroy);
+  }
   if (Words <= 64)
     BuildMI(MBB, MBBI, DL, TII.get(DSC::SUBSPi))
         .addImm(Words)

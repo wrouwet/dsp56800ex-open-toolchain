@@ -100,3 +100,24 @@ with OB0CNTR 0 or 1.
 The breakpoint registers survive a reset: `dsc-probe` clears OB0CR before
 resetting the chip, or a breakpoint left by a debugger stops the next
 program.
+
+## 6. MOVE.L between SP and an accumulator does nothing useful
+
+`move.l SP,A` (encoded E067) loads 0 into A, and `move.l A10,SP` /
+`move.l B10,SP` (E027, E127) leave SP unchanged. Both encodings exist in
+the instruction table and assemble, but on the MC56F83789 SP only moves
+correctly through the address unit: `tfra SP,Rn`, `tfra Rn,SP`,
+`adda #k,SP,Rn`, `adda #k,Rn,SP` all work. Measured with a test program
+that stores the results to X memory. `dsc-as` rejects the two accumulator
+forms; the compiler reads and writes SP only with TFRA/ADDA.
+
+## 7. Long accesses through X:(Rn+d) need an even address
+
+For `move.l` with X:(Rn+xxxx), the offset is scaled by 2 and the effective
+word address must be even. With an odd address the core raises an
+exception (misaligned access), and it is imprecise: it is taken about two
+instructions later, so the stacked return address points past the faulting
+instruction. X:(SP-k) long accesses are different: there an odd address
+selects the long by its upper word, which is how the compiler addresses
+frame slots. The frame pointer used for dynamic allocations (R5) is
+therefore SP+1, even, and addresses longs by their low word.

@@ -15,6 +15,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "DSCRegisterInfo.h"
+#include "llvm/CodeGen/TargetFrameLowering.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "DSC.h"
 #include "DSCInstrInfo.h"
 #include "DSCSubtarget.h"
@@ -46,6 +48,8 @@ BitVector DSCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(DSC::SP);
   Reserved.set(DSC::SR);
   Reserved.set(DSC::PC);
+  if (MF.getSubtarget().getFrameLowering()->hasFP(MF))
+    Reserved.set(DSC::R5);                      // frame pointer
   return Reserved;
 }
 
@@ -65,6 +69,16 @@ bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
 
+  // With a frame pointer (dynamic allocations) the frame is addressed
+  // through R5, which equals SP after the prologue, except in the
+  // callee-saved spills and reloads (flagged), which run while R5 is not
+  // yet / no longer the frame pointer.
+  Register Base = DSC::SP;
+  if (MF.getSubtarget().getFrameLowering()->hasFP(MF) &&
+      !MI.getFlag(MachineInstr::FrameSetup) &&
+      !MI.getFlag(MachineInstr::FrameDestroy))
+    Base = DSC::R5;
+
   int FI = MI.getOperand(FIOperandNum).getIndex();
   int64_t Byte = MFI.getObjectOffset(FI) + MI.getOperand(FIOperandNum + 1).getImm();
   int64_t Words = MFI.getStackSize() / 2;
@@ -73,10 +87,10 @@ bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   if (MI.getOpcode() == DSC::FRMADDR) {
     Register Dst = MI.getOperand(0).getReg();
     if (K == 0)
-      BuildMI(MBB, II, DL, TII.get(DSC::TFRA), Dst).addReg(DSC::SP);
+      BuildMI(MBB, II, DL, TII.get(DSC::TFRA), Dst).addReg(Base);
     else
       BuildMI(MBB, II, DL, TII.get(DSC::ADDAri), Dst)
-          .addReg(DSC::SP)
+          .addReg(Base)
           .addImm(-K);
     BuildMI(MBB, II, DL, TII.get(DSC::ASLA), Dst).addReg(Dst);
     if (Byte & 1)
@@ -85,7 +99,14 @@ bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     return true;
   }
 
-  if (MI.getDesc().TSFlags & 1) { // LongFrame
+  if (Base == DSC::R5) {
+    // R5 = SP + 1 (even): the object's first word is at R5 - (K + 1).
+    // X:(Rn+d) long accesses scale d by 2 and need an even address (an odd
+    // one raises a misaligned-access exception), so longs are addressed by
+    // their low word here, unlike X:(SP-k).
+    K += 1;
+    assert(!(MI.getDesc().TSFlags & 1) || ((Byte & 3) == 0 && (K & 1) == 0));
+  } else if (MI.getDesc().TSFlags & 1) { // LongFrame
     assert((Byte & 3) == 0 && "misaligned long on the stack");
     K -= 1;
   } else {
@@ -94,11 +115,11 @@ bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   if (K < 0)
     report_fatal_error("DSC: frame object above SP");
 
-  MI.getOperand(FIOperandNum).ChangeToRegister(DSC::SP, false);
+  MI.getOperand(FIOperandNum).ChangeToRegister(Base, false);
   MI.getOperand(FIOperandNum + 1).ChangeToImmediate(K);
   return false;
 }
 
 Register DSCRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
-  return DSC::SP;
+  return MF.getSubtarget().getFrameLowering()->hasFP(MF) ? DSC::R5 : DSC::SP;
 }

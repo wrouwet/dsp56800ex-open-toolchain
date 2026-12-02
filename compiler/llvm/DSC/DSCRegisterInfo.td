@@ -81,6 +81,8 @@ def ACCAB : RegisterClass<"DSC", [i32], 32, (add A10, B10)>;
 def AGU : RegisterClass<"DSC", [i32], 32,
                         (add R0, R1, R2, R3, N, R4, R5)>;
 def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;
+// JMP (N) is the only indirect jump.
+def NR : RegisterClass<"DSC", [i32], 32, (add N)>;
 
 def CCR : RegisterClass<"DSC", [i16], 16, (add SR)> {
   let CopyCost = -1;

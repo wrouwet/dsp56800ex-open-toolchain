@@ -316,12 +316,18 @@ class DebugInfo:
     # Functions
 
     def function_at(self, pc):
-        best = None
-        for f in self.functions:
-            if f.lo <= pc < f.hi and (best is None or f.lo > best.lo or
-                                      (f.lo == best.lo and f.die is not None)):
-                best = f
-        return best
+        """The function containing pc: from the DWARF if one has it (symbols
+        include equates such as SR_I_MASK that only look like code labels),
+        otherwise the nearest code symbol below pc."""
+        for want_die in (True, False):
+            best = None
+            for f in self.functions:
+                if (f.die is not None) == want_die and f.lo <= pc < f.hi and \
+                        (best is None or f.lo > best.lo):
+                    best = f
+            if best is not None:
+                return best
+        return None
 
     def function(self, name):
         for f in self.functions:
@@ -472,12 +478,17 @@ def type_size(t):
     return 0
 
 
-def array_dims(t):
+def array_dims(t, count_of=None):
+    """Dimensions; a VLA's count refers to a variable, which count_of(die)
+    evaluates (0 if it can't)."""
     dims = []
     for c in t.iter_children():
         if c.tag == "DW_TAG_subrange_type":
-            if "DW_AT_count" in c.attributes:
-                dims.append(c.attributes["DW_AT_count"].value)
+            cnt = c.attributes.get("DW_AT_count")
+            if cnt is not None and cnt.form.startswith("DW_FORM_ref"):
+                dims.append(count_of(c.get_DIE_from_attribute("DW_AT_count")) if count_of else 0)
+            elif cnt is not None:
+                dims.append(cnt.value)
             elif "DW_AT_upper_bound" in c.attributes:
                 dims.append(c.attributes["DW_AT_upper_bound"].value + 1)
             else:
@@ -621,11 +632,11 @@ def eval_expr(ops, target, frame, cu, dinfo, size):
         elif name == "DW_OP_regx":
             in_reg = args[0]
         elif name.startswith("DW_OP_breg") and name != "DW_OP_bregx":
-            stack.append(reg_as_byte_ptr(target, int(name[10:])) + args[0])
+            stack.append(reg_as_byte_ptr(target, int(name[10:]), frame) + args[0])
         elif name == "DW_OP_bregx":
-            stack.append(reg_as_byte_ptr(target, args[0]) + args[1])
+            stack.append(reg_as_byte_ptr(target, args[0], frame) + args[1])
         elif name == "DW_OP_fbreg":
-            stack.append(2 * frame.sp + args[0])
+            stack.append(frame_base(target, frame) + args[0])
         elif name == "DW_OP_call_frame_cfa":
             stack.append(2 * frame.sp)
         elif name in ("DW_OP_addr", "DW_OP_addrx", "DW_OP_GNU_addr_index"):
@@ -697,10 +708,37 @@ def eval_expr(ops, target, frame, cu, dinfo, size):
     return Loc([("mem", v, size)])
 
 
-def reg_as_byte_ptr(target, n):
-    """breg: the register holds an address; SP holds a word address."""
+def frame_base(target, frame):
+    """Byte address the function's DW_AT_frame_base gives: SP (DW_OP_reg23),
+    or R5 (DW_OP_reg31) in functions with a frame pointer; both hold word
+    addresses."""
+    fn = frame.fn
+    fb = fn.die.attributes.get("DW_AT_frame_base") if fn is not None and fn.die is not None else None
+    reg = SP
+    v = fb.value if fb is not None and isinstance(fb.value, list) else []
+    if v and 0x50 <= v[0] <= 0x6f:              # DW_OP_reg0..31
+        reg = v[0] - 0x50
+    elif len(v) >= 2 and v[0] == 0x90:          # DW_OP_regx ULEB (R5 is 32)
+        reg, shift = 0, 0
+        for b in v[1:]:
+            reg |= (b & 0x7F) << shift
+            shift += 7
+            if not b & 0x80:
+                break
+    return 2 * (frame.sp if reg == SP else target.dwarf_reg(reg))
+
+
+R5_DWARF = 32
+
+
+def reg_as_byte_ptr(target, n, frame=None):
+    """breg: the register holds an address. Pointers (R0-R5, accumulators)
+    hold byte addresses; SP, and R5 as a frame pointer, hold word addresses."""
     v = target.dwarf_reg(n)
     if n == SP:
+        return 2 * v
+    if n == R5_DWARF and frame is not None and frame.fn is not None and \
+            hasattr(target, "uses_frame_pointer") and target.uses_frame_pointer(frame.fn):
         return 2 * v
     return v
 
@@ -807,6 +845,10 @@ class Debugger(cmd.Cmd):
                 break
             k = self.frame_size(fn, pc)
             sp_in = sp - k                  # SP on entry: return address on top
+            if self.uses_frame_pointer(fn) and pc > fn.lo + 2:
+                # Dynamic allocations moved SP: the frame pointer R5 = SP + 1
+                # right after the prologue's adda.
+                sp_in = self.t.reg("r5") - 1 - self.prologue_words(fn)
             ret = self.return_address(sp_in)
             if ret is None or ret == 0 or ret >= len(self.di.image):
                 break
@@ -838,6 +880,21 @@ class Debugger(cmd.Cmd):
         for k, fr in enumerate(out):
             fr.level = k
         return out
+
+    def uses_frame_pointer(self, fn):
+        """Functions with VLAs/alloca set R5 = SP + 1 in the prologue."""
+        a = fn.lo
+        for _ in range(12):
+            text, n = self.di.insn_text(a)
+            if re.match(r"^adda\s+#1,SP,R5$", text, re.I):
+                return True
+            a += n
+        return False
+
+    def prologue_words(self, fn):
+        text, _ = self.di.insn_text(fn.lo)
+        m = re.match(r"^adda\s+#\$?([0-9a-fA-F]+),SP(,SP)?$", text, re.I)
+        return int(m.group(1), 16 if "$" in text else 10) if m else 0
 
     def return_address(self, sp_in):
         """JSR pushes the return address's low 16 bits, then SR, whose bits
@@ -2010,10 +2067,12 @@ class Debugger(cmd.Cmd):
             return "{" + ", ".join(parts) + "}"
         if tag == "DW_TAG_array_type":
             et = st.get_DIE_from_attribute("DW_AT_type")
-            dims = array_dims(st)
+            dims = array_dims(st, self.vla_count)
             es = type_size(et)
             if len(dims) != 1 or es == 0:
                 return f"<{type_name(st)}>"
+            if len(v.data) < dims[0] * es and v.loc is not None and v.loc.is_mem():
+                v = Value(st, self.t.read_bytes(v.loc.addr(), min(dims[0], 64) * es), v.loc)
             ett = strip_type(et)
             if ett is not None and ett.tag == "DW_TAG_base_type" and es == 1 and fmt != "x":
                 raw = v.data.split(b"\0")[0]
@@ -2025,6 +2084,15 @@ class Debugger(cmd.Cmd):
             more = "..." if dims[0] > limit else ""
             return "{" + ", ".join(items) + more + "}"
         return f"<{tag[7:]}>"
+
+    def vla_count(self, die):
+        """Value of the variable holding a VLA's element count."""
+        try:
+            frame = self.cur_frame()
+            data = self.fetch(self.var_loc(die, die.cu, frame), type_size(self.var_type(die)))
+            return int.from_bytes(data, "little") if data else 0
+        except Exception:
+            return 0
 
     def c_string(self, byte_addr, limit=80):
         try:

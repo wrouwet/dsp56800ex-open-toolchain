@@ -17,7 +17,9 @@ class DSCSubtarget;
 
 class DSCFrameLowering : public TargetFrameLowering {
 protected:
-  bool hasFPImpl(const MachineFunction &MF) const override { return false; }
+  // Variable-sized objects (VLAs, alloca) move SP at run time; the frame is
+  // then addressed through R5, set to SP after the prologue.
+  bool hasFPImpl(const MachineFunction &MF) const override;
 
 public:
   explicit DSCFrameLowering(const DSCSubtarget &STI);
@@ -34,6 +36,18 @@ public:
   bool hasReservedCallFrame(const MachineFunction &MF) const override {
     return true;
   }
+
+  void determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs,
+                            RegScavenger *RS = nullptr) const override;
+  bool spillCalleeSavedRegisters(MachineBasicBlock &MBB,
+                                 MachineBasicBlock::iterator MI,
+                                 ArrayRef<CalleeSavedInfo> CSI,
+                                 const TargetRegisterInfo *TRI) const override;
+  bool
+  restoreCalleeSavedRegisters(MachineBasicBlock &MBB,
+                              MachineBasicBlock::iterator MI,
+                              MutableArrayRef<CalleeSavedInfo> CSI,
+                              const TargetRegisterInfo *TRI) const override;
 
   void processFunctionBeforeFrameFinalized(
       MachineFunction &MF, RegScavenger *RS = nullptr) const override;

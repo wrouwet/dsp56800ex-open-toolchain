@@ -382,6 +382,12 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
             if text.startswith("."):
                 raise dsc_asm.AsmError(f"{ln.where()}: unknown directive: {text}")
             mn, _, ops = text.replace("\t", " ").partition(" ")
+            if re.match(r"^move\.l$", mn, re.I) and re.match(
+                    r"^(SP\s*,\s*[A-D](10)?|[A-D](10)?\s*,\s*SP)$", ops.strip(), re.I):
+                raise dsc_asm.AsmError(
+                    f"{ln.where()}: {text.strip()}: MOVE.L between SP and an accumulator "
+                    "doesn't work on the chip (reads 0 / writes nothing); go through an "
+                    "address register with TFRA")
             cur = (mn.upper(), ops.strip())
             ln.nops = hazards.nops_between(prev, cur) if hazard_nops else 0
             prev = cur

@@ -64,6 +64,10 @@ void DSCMCInstLower::lower(const MachineInstr *MI, MCInst &OutMI) const {
       MCOp = lowerSymbolOperand(
           MO, Printer.GetExternalSymbolSymbol(MO.getSymbolName()));
       break;
+    case MachineOperand::MO_BlockAddress:
+      MCOp = lowerSymbolOperand(
+          MO, Printer.GetBlockAddressSymbol(MO.getBlockAddress()));
+      break;
     case MachineOperand::MO_RegisterMask:
       continue;
     }

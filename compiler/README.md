@@ -57,6 +57,9 @@ lays out the sections itself (code in P memory, data in X memory). See
   not sub-registers: a word write to an accumulator clears FF0, and treating
   A1 as part of a live A10 let the register coalescer corrupt longs.
 - Unsigned > and <= are rewritten to CC/CS conditions (HI/LS need OMR.CM).
+- Variable-length arrays and `alloca` use R5 as a frame pointer (SP+1);
+  SP is only read and written with TFRA/ADDA, because MOVE.L between SP
+  and an accumulator doesn't work on the chip. Computed goto jumps through N.
 
 ## Not done yet
 

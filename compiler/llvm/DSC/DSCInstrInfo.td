@@ -398,7 +398,7 @@ def : Pat<(DSCWrapper tglobaladdr:$g), (MOVAri tglobaladdr:$g)>;
 def : Pat<(DSCWrapper texternalsym:$s), (MOVAri texternalsym:$s)>;
 
 let hasSideEffects = 0 in {
-def TFRA  : DSCInst<(outs AGU:$dst), (ins AGUSP:$src), "tfra\t$src,$dst", []>;
+def TFRA  : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src), "tfra\t$src,$dst", []>;
 // Moves between the data ALU and the AGU.
 def MOVLA : DSCInst<(outs AGU:$dst), (ins ACC:$src), "move.l\t$src,$dst", []>;
 def MOVAL : DSCInst<(outs ACCf:$dst), (ins AGU:$src), "move.l\t$src,$dst", []>;
@@ -408,6 +408,21 @@ def LSRA  : DSCInst<(outs AGU:$dst), (ins AGU:$src), "lsra\t$dst", []>;
 def ASLA  : DSCInst<(outs AGU:$dst), (ins AGUSP:$src), "asla\t$src,$dst", []>;
 def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
                      "adda\t$imm,$src,$dst", []>;
+}
+
+// Indirect branch (computed goto): the target, a P word address, in N.
+let isBranch = 1, isIndirectBranch = 1, isTerminator = 1, isBarrier = 1 in
+def JMPN : DSCInst<(outs), (ins NR:$n), "jmp\t(N)", [(brind NR:$n)]>;
+def : Pat<(DSCWrapper tblockaddress:$b), (MOVAri tblockaddress:$b)>;
+
+// Reading and writing SP for dynamic allocations. Only TFRA/ADDA reach SP:
+// MOVE.L between SP and an accumulator assembles but doesn't work on the
+// chip (reads 0, writes nothing).
+let hasSideEffects = 1 in {
+let Uses = [SP] in
+def RDSP : DSCInst<(outs AGU:$dst), (ins), "tfra\tSP,$dst", []>;
+let Defs = [SP] in
+def WRSP : DSCInst<(outs), (ins AGU:$src), "tfra\t$src,SP", []>;
 }
 
 // Spills and reloads of pointers.

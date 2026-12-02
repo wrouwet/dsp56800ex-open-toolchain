@@ -32,7 +32,7 @@ void DSCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     Opc = DSC::MOV16rr;
   else if (DSC::ACCRegClass.contains(DestReg, SrcReg))
     Opc = DSC::MOV32rr;
-  else if (DSC::AGURegClass.contains(DestReg) &&
+  else if (DSC::AGUSPRegClass.contains(DestReg) &&
            DSC::AGUSPRegClass.contains(SrcReg))
     Opc = DSC::TFRA;
   else if (DSC::AGURegClass.contains(DestReg) &&
