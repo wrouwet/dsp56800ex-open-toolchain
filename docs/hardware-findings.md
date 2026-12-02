@@ -121,3 +121,25 @@ instruction. X:(SP-k) long accesses are different: there an odd address
 selects the long by its upper word, which is how the compiler addresses
 frame slots. The frame pointer used for dynamic allocations (R5) is
 therefore SP+1, even, and addresses longs by their low word.
+
+## 8. Clocks, boot ROM and timers, found while setting up benchmarks
+
+- **Clock after reset:** the core comes out of reset on the full 48 MHz RC
+  oscillator (OCCS_CTRL PRECS = 3), not on 48 MHz / 6. That gives a 24 MHz
+  bus clock without any setup. To run the PLL from 8 MHz, select RC48/6
+  explicitly first, otherwise it can't lock (48 MHz x 50 is out of range).
+  bench/board.c then reaches the full 100 MHz.
+- **Boot ROM delay:** after a reset into debug mode the boot ROM takes
+  about 4.9 s before the application starts (measured; docs/probe-protocol.md
+  saw a few seconds after any reset).
+- **DEBUGHLT:** it stops the core only after a reset into debug mode.
+  After a normal reset it does nothing (crt0's `done` loop just spins).
+- **Quad timer:** CSCTRL of TMRA channels 0 and 1 read 0x211 at start-up,
+  so COMP1 was reloaded from CMPLD1 (0) on every compare. Set CSCTRL,
+  SCTRL and CMPLD1 explicitly.
+- **EOnCE fetch breakpoint:** armed on crt0's `done` right after a reset
+  into debug mode (core halted at the boot ROM, then GO), it led to crt0's
+  `unexpected_irq` with the stacked PC at `done`, instead of a halt. Not
+  understood yet; dsc-gdb's breakpoints, armed later in a run, do halt.
+- **Flash speed:** straight-line NOPs from flash take about 1.5 cycles each
+  at 100 MHz (flash at 25 MHz).

@@ -44,6 +44,8 @@ Prebuilt binaries: see the Releases page (Linux x86-64). From source:
 - `tests/gdb/run.py`: drives `tools/dsc-gdb` in batch mode against a demo
   program at -O0 and -O2 and checks breakpoints, stepping, backtraces and
   printed values (needs the board).
+- `bench/run.py`: benchmarks on the board at 100 MHz with a cycle counter
+  (bench/README.md). CoreMark: 0.82 CoreMark/MHz at -O2, validated.
 - `tests/ll/run_ll.py`: LLVM IR functions called from an assembly harness on
   the board.
 
