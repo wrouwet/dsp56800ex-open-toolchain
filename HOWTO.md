@@ -252,7 +252,8 @@ A session:
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `stepi`, `nexti`, `disassemble` | machine instructions |
-| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`; no casts or function calls |
+| `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100); no function calls |
+| `ptype EXPR`, `whatis EXPR` | the type of an expression; `ptype` lists struct members and enum values |
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses) |
 | `backtrace`, `up`, `down`, `frame N` | call stack |
 | `list [LOC]` | source |

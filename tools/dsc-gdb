@@ -24,7 +24,10 @@ Commands (gdb-style; most have the usual short forms):
   info breakpoints | locals | args | registers | frame | line | source
   backtrace | bt          call stack
   up | down [N]           select a caller / callee frame
-  print | p [/x] EXPR     variable, member, element, *ptr, &var, $reg, number
+  print | p [/x] EXPR     variable, member, element, *ptr, &var, $reg, number,
+                          (type) casts: *(unsigned short *)0x1c200 is X:$E100
+                          (pointers hold byte addresses)
+  ptype | whatis EXPR     type of an expression (ptype shows the members)
   set var LVALUE = VALUE  change a variable (or $reg)
   display [/x] EXPR       print EXPR after every stop (undisplay N)
   x/NFU ADDR              memory: N units, F x|d|u|c, U b|h|w; ADDR may be &var
@@ -184,6 +187,22 @@ class DebugInfo:
                     self._collect_inlines(die, cu)
                 elif die.tag == "DW_TAG_variable" and name and "DW_AT_location" in die.attributes:
                     self.globals.setdefault(name, (die, cu))
+
+    def find_type(self, name):
+        """A type DIE by C name: base types, typedefs, 'struct X', 'union X', 'enum X'."""
+        if self.dwarf is None:
+            return None
+        if not hasattr(self, "_types"):
+            self._types = {}
+            prefix = {"DW_TAG_structure_type": "struct ", "DW_TAG_union_type": "union ",
+                      "DW_TAG_enumeration_type": "enum ", "DW_TAG_base_type": "",
+                      "DW_TAG_typedef": ""}
+            for cu in self.dwarf.iter_CUs():
+                for die in cu.iter_DIEs():
+                    if die.tag in prefix and die_name(die) and \
+                            "DW_AT_declaration" not in die.attributes:
+                        self._types.setdefault(prefix[die.tag] + die_name(die), die)
+        return self._types.get(name)
 
     def ranges(self, die, cu):
         """Address ranges [(lo, hi)] of a DIE with low/high pc or DW_AT_ranges."""
@@ -350,6 +369,48 @@ def strip_type(t):
                                       "DW_TAG_atomic_type"):
         t = t.get_DIE_from_attribute("DW_AT_type") if "DW_AT_type" in t.attributes else None
     return t
+
+
+class FakeAttr:
+    def __init__(self, value, form="DW_FORM_data1"):
+        self.value, self.form = value, form
+
+
+class FakeDIE:
+    """A type made up by the debugger (casts): enough of pyelftools' DIE."""
+    def __init__(self, tag, name=None, size=None, encoding=None, target=None):
+        self.tag = tag
+        self.target = target
+        self.attributes = {}
+        if name is not None:
+            self.attributes["DW_AT_name"] = FakeAttr(name.encode())
+        if size is not None:
+            self.attributes["DW_AT_byte_size"] = FakeAttr(size)
+        if encoding is not None:
+            self.attributes["DW_AT_encoding"] = FakeAttr(encoding)
+        if tag == "DW_TAG_pointer_type" and target is not None:
+            self.attributes["DW_AT_type"] = FakeAttr(0)
+
+    def get_DIE_from_attribute(self, name):
+        return self.target
+
+    def iter_children(self):
+        return iter(())
+
+
+# C base types that may not appear in the program's DWARF: size, encoding
+# (DW_ATE_signed 5, unsigned 8, signed_char 6, unsigned_char 8, float 4).
+C_TYPES = {"char": (1, 6), "signed char": (1, 6), "unsigned char": (1, 8),
+           "short": (2, 5), "unsigned short": (2, 7), "int": (2, 5), "unsigned int": (2, 7),
+           "long": (4, 5), "unsigned long": (4, 7), "long long": (8, 5),
+           "unsigned long long": (8, 7), "float": (4, 4), "double": (8, 4),
+           "_Bool": (1, 2)}
+C_ALIASES = {"short int": "short", "unsigned": "unsigned int", "signed": "int",
+             "signed int": "int", "long int": "long", "unsigned short int": "unsigned short",
+             "unsigned long int": "unsigned long", "signed short": "short",
+             "signed long": "long", "long long int": "long long", "bool": "_Bool"}
+TYPE_WORDS = {"const", "volatile", "unsigned", "signed", "short", "long", "int", "char",
+              "float", "double", "void", "struct", "union", "enum", "_Bool", "bool"}
 
 
 def type_name(t):
@@ -1335,6 +1396,54 @@ class Debugger(cmd.Cmd):
         print(f"{expr} = {self.format_expr(expr, fmt)}")
     do_p = do_print
 
+    def do_whatis(self, arg):
+        """Type of an expression: whatis EXPR"""
+        self.need_halted()
+        v = self.eval(arg)
+        print(f"type = {self.value_type_name(v)}")
+
+    def do_ptype(self, arg):
+        """Type of an expression, with struct/union/enum members: ptype EXPR | TYPE"""
+        self.toks = self.tokens(arg)
+        self.pos = 0
+        ty = self.try_type() if self.toks else None
+        if ty is None or self.pos != len(self.toks):
+            self.need_halted()
+            v = self.eval(arg)
+            if isinstance(v.type, tuple):
+                print(f"type = {self.value_type_name(v)}")
+                return
+            ty = v.type
+        print("type = " + self.describe_type(ty))
+
+    def value_type_name(self, v):
+        if isinstance(v.type, tuple):
+            return "int" if v.type[0] == "int" else type_name(v.type[1]) + " *"
+        return type_name(v.type)
+
+    def describe_type(self, ty, indent=""):
+        st = strip_type(ty)
+        if st is not None and st.tag in ("DW_TAG_structure_type", "DW_TAG_union_type"):
+            lines = [f"{type_name(st)} {{"]
+            for m in st.iter_children():
+                if m.tag == "DW_TAG_member":
+                    mt = m.get_DIE_from_attribute("DW_AT_type")
+                    bits = m.attributes.get("DW_AT_bit_size")
+                    name = die_name(m) + (f" : {bits.value}" if bits else "")
+                    tn = type_name(mt)
+                    if "[" in tn:               # arrays: int16_t pts[3]
+                        base, dims = tn.split("[", 1)
+                        lines.append(f"{indent}    {base.rstrip()} {name}[{dims};")
+                    else:
+                        lines.append(f"{indent}    {tn} {name};")
+            lines.append(f"{indent}}}")
+            return "\n".join(lines) + f"  /* {type_size(st)} bytes */"
+        if st is not None and st.tag == "DW_TAG_enumeration_type":
+            names = [f"{die_name(e)} = {e.attributes['DW_AT_const_value'].value}"
+                     for e in st.iter_children() if e.tag == "DW_TAG_enumerator"]
+            return f"{type_name(st)} {{{', '.join(names)}}}"
+        return type_name(ty)
+
     def do_display(self, arg):
         """Print EXPR after every stop: display [/x] EXPR"""
         fmt, expr = self.split_fmt(arg)
@@ -1602,6 +1711,12 @@ class Debugger(cmd.Cmd):
         if t is None:
             raise DebugError("expression expected")
         if t == "(":
+            save = self.pos
+            ty = self.try_type()
+            if ty is not None and self.peek() == ")":
+                self.take(")")
+                return self.cast(self.parse_unary(), ty)
+            self.pos = save
             v = self.parse_sum()
             self.take(")")
             return v
@@ -1624,6 +1739,52 @@ class Debugger(cmd.Cmd):
             a = self.di.symbols[t]
             return Value(("int", 4), a.to_bytes(4, "little"))
         raise DebugError(f"no symbol \"{t}\" in current context")
+
+    def try_type(self):
+        """Parse a type name at the current token (for casts); None if it isn't one."""
+        words = []
+        while self.peek() is not None and re.match(r"^[A-Za-z_]\w*$", self.peek()):
+            w = self.peek()
+            if w in TYPE_WORDS or (not words and self.di.find_type(w) is not None) or \
+                    (words and words[-1] in ("struct", "union", "enum")):
+                words.append(self.take())
+            else:
+                break
+        words = [w for w in words if w not in ("const", "volatile")]
+        if not words:
+            return None
+        name = " ".join(words)
+        name = C_ALIASES.get(name, name)
+        if name == "void":
+            ty = None
+        else:
+            ty = self.di.find_type(name)
+            if ty is None and name in C_TYPES:
+                size, enc = C_TYPES[name]
+                ty = FakeDIE("DW_TAG_base_type", name, size, enc)
+            if ty is None:
+                raise DebugError(f"no type named {name}")
+        while self.peek() == "*":
+            self.take()
+            ty = FakeDIE("DW_TAG_pointer_type", target=ty, size=4)
+        if ty is None:
+            raise DebugError("can't cast to void")
+        return ty
+
+    def cast(self, v, ty):
+        st = strip_type(ty)
+        size = type_size(ty)
+        if st is not None and st.tag == "DW_TAG_base_type" and \
+                st.attributes["DW_AT_encoding"].value == 4:
+            src = strip_type(v.type) if not isinstance(v.type, tuple) else None
+            if src is not None and src.tag == "DW_TAG_base_type" and \
+                    src.attributes["DW_AT_encoding"].value == 4:
+                f = struct.unpack("<f" if len(v.data) == 4 else "<d", v.data[:len(v.data)])[0]
+            else:
+                f = float(self.as_int(v))
+            return Value(ty, struct.pack("<f" if size == 4 else "<d", f))
+        n = self.as_int(v)
+        return Value(ty, (n & ((1 << 8 * size) - 1)).to_bytes(size, "little"))
 
     def reg_value(self, name):
         name = name.lower()

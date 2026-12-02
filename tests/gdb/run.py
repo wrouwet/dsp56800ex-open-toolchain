@@ -60,6 +60,18 @@ SESSION_O0 = [
     ("enable 4", []),
     ("next", [r"Breakpoint 4, sum \(\) at demo.c:3\d"]),
     ("info breakpoints", [r"4\s+break\s+y\s+P:\w+\s+sum at demo.c:3\d\s+\(hit 2 times\)"]),
+    # Types and casts.
+    ("ptype tri", [r"type = struct shape \{", r"char name\[8\];", r"struct point pts\[3\];",
+                   r"float scale;", r"\}  /\* 28 bytes \*/"]),
+    ("ptype mode", [r"type = enum mode \{OFF = 0, SLOW = 1, FAST = 2\}"]),
+    ("whatis table", [r"type = int16_t\[5\]"]),
+    ("whatis &tri", [r"type = struct shape \*"]),
+    ("print (char)65", [r"= 65 'A'"]),
+    ("print (float)3", [r"= 3"]),
+    ("print (unsigned short)-1", [r"= 65535"]),
+    ("print *(struct point *)&tri.pts[1]", [r"= \{x = 4, y = 0\}"]),
+    ("print/x *(unsigned short *)0x1c200", [r"= 0x\w+"]),
+    ("print ((int16_t *)&table)[4]", [r"= 50"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
