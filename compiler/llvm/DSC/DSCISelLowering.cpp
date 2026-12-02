@@ -52,9 +52,11 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
   setOperationAction(ISD::ExternalSymbol, MVT::i32, Custom);
   setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
+  // Jump tables: .long code labels in .rodata; BR_JT expands to a load of
+  // the entry and an indirect branch (JMP (N)).
+  setOperationAction(ISD::JumpTable, MVT::i32, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::BRCOND, MVT::Other, Expand);
-  setMinimumJumpTableEntries(INT_MAX);
 
   for (MVT VT : {MVT::i16, MVT::i32}) {
     setOperationAction(ISD::BR_CC, VT, Custom);
@@ -94,6 +96,12 @@ SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return LowerExternalSymbol(Op, DAG);
+  case ISD::JumpTable: {
+    // The table is data in X memory: a byte address, like other data.
+    auto *JT = cast<JumpTableSDNode>(Op);
+    SDValue T = DAG.getTargetJumpTable(JT->getIndex(), MVT::i32, DSCII::MO_BYTE);
+    return DAG.getNode(DSCISD::Wrapper, SDLoc(Op), MVT::i32, T);
+  }
   case ISD::BlockAddress: {
     // Labels as values (computed goto): P word addresses.
     auto *BA = cast<BlockAddressSDNode>(Op);

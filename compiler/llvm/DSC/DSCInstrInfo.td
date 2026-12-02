@@ -414,6 +414,7 @@ def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
 let isBranch = 1, isIndirectBranch = 1, isTerminator = 1, isBarrier = 1 in
 def JMPN : DSCInst<(outs), (ins NR:$n), "jmp\t(N)", [(brind NR:$n)]>;
 def : Pat<(DSCWrapper tblockaddress:$b), (MOVAri tblockaddress:$b)>;
+def : Pat<(DSCWrapper tjumptable:$j), (MOVAri tjumptable:$j)>;
 
 // Reading and writing SP for dynamic allocations. Only TFRA/ADDA reach SP:
 // MOVE.L between SP and an accumulator assembles but doesn't work on the

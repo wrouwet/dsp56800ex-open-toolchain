@@ -60,6 +60,8 @@ lays out the sections itself (code in P memory, data in X memory). See
 - Variable-length arrays and `alloca` use R5 as a frame pointer (SP+1);
   SP is only read and written with TFRA/ADDA, because MOVE.L between SP
   and an accumulator doesn't work on the chip. Computed goto jumps through N.
+- Dense switches use jump tables: `.long` code labels in .rodata, the entry
+  loaded through its byte address and jumped to with JMP (N).
 - Atomics become calls to runtime/atomic.c, which masks interrupts.
 - Inline assembly with operands: "r" (Y0/Y1/X0, or an accumulator for
   32-bit values), "a" (address registers), immediates; see
@@ -70,8 +72,7 @@ lays out the sections itself (code in P memory, data in X memory). See
 
 ## Not done yet
 
-- Jump tables, the hardware multiplier (IMPY etc.), an ELF object format
-  and linker.
+- The hardware multiplier (IMPY etc.), an ELF object format and linker.
 - Debug information covers lines, variables and types (`-g`, see
   docs/compiler-notes.md); there is no call frame information, so
   tools/dsc-gdb unwinds the stack by reading each function's prologue.
