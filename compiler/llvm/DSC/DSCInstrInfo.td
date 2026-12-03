@@ -515,6 +515,7 @@ def DOEND : DSCInst<(outs), (ins brtarget:$top), "#DOEND", []>;
 let hasSideEffects = 0 in {
 let Constraints = "$src = $d", Defs = [SR] in {
 def DECW  : DSCInst<(outs DRf:$d), (ins DRf:$src), "dec.w\t$d", []>;
+def INCW  : DSCInst<(outs DRf:$d), (ins DRf:$src), "inc.w\t$d", []>;
 def ASL36 : DSCInst<(outs ACCf:$d), (ins ACCf:$src), "asl\t$d", []>;
 def ASR36 : DSCInst<(outs ACCf:$d), (ins ACCf:$src), "asr\t$d", []>;
 }

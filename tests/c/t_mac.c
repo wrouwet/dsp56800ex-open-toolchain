@@ -44,6 +44,19 @@ __attribute__((noinline)) static int32_t dot16(void)
     return s;
 }
 
+#define TAPS 32
+static int16_t coef[TAPS], fout[24];
+
+__attribute__((noinline)) static void fir(const int16_t *x, int16_t *y, int n)
+{
+    for (int i = 0; i < n; i++) {
+        int32_t acc = 0;
+        for (int k = 0; k < TAPS; k++)
+            acc += (int32_t)coef[k] * x[i + k];
+        y[i] = (int16_t)((acc + 16384) >> 15);
+    }
+}
+
 void run_tests(void)
 {
     const int16_t *p, *q;
@@ -51,6 +64,11 @@ void run_tests(void)
         a[i] = (int16_t)(s16v[i & 15] ^ (i * 1237));
         b[i] = (int16_t)(s16v[(i * 7) & 15] + i * 311);
     }
+    for (int k = 0; k < TAPS; k++)
+        coef[k] = (int16_t)(s16v[k & 15] >> (2 + (k >> 4)));
+    fir(a, fout, 24);
+    for (int i = 0; i < 24; i++)
+        RS16(fout[i]);
     for (int n = 1; n <= 3; n++)
         R32(dot(a, b, n));
     R32(dot(a, b, N));

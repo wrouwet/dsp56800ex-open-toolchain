@@ -65,6 +65,7 @@ private:
   const TargetInstrInfo *TII = nullptr;
 
   bool tryLoop(MachineLoop *L);
+  void hintRepMac(MachineBasicBlock *MBB);
   bool constantOf(Register R, int64_t &Imm) const;
   bool stepOf(MachineInstr *Inc, Register &Src, int64_t &Step) const;
 };
@@ -135,6 +136,29 @@ bool DSCHWLoops::stepOf(MachineInstr *Inc, Register &Src, int64_t &Step) const {
   default:
     return false;
   }
+}
+
+// A body that DSCHWLoopsFinal can turn into REP + dual-read MAC (two
+// post-increment loads and an IMAC.L) needs its pointers in R0/R1/R4 and
+// R3 and the sum in A or B: ask the register allocator for those.
+void DSCHWLoops::hintRepMac(MachineBasicBlock *MBB) {
+  SmallVector<MachineInstr *, 4> Body;
+  for (MachineInstr &MI : *MBB)
+    if (!MI.isMetaInstruction() && !MI.isTerminator() && !MI.isPHI())
+      Body.push_back(&MI);
+  if (Body.size() != 3 || Body[0]->getOpcode() != DSC::LD16pi ||
+      Body[1]->getOpcode() != DSC::LD16pi || Body[2]->getOpcode() != DSC::IMACL)
+    return;
+  auto Hint = [&](const MachineOperand &MO, MCRegister R) {
+    if (MO.isReg() && MO.getReg().isVirtual())
+      MRI->setSimpleHint(MO.getReg(), R);
+  };
+  Hint(Body[0]->getOperand(1), DSC::R0);
+  Hint(Body[0]->getOperand(2), DSC::R0);
+  Hint(Body[1]->getOperand(1), DSC::R3);
+  Hint(Body[1]->getOperand(2), DSC::R3);
+  Hint(Body[2]->getOperand(0), DSC::A10);
+  Hint(Body[2]->getOperand(1), DSC::A10);
 }
 
 bool DSCHWLoops::tryLoop(MachineLoop *L) {
@@ -281,6 +305,7 @@ bool DSCHWLoops::tryLoop(MachineLoop *L) {
   }
 
   BuildMI(*P, P->getFirstTerminator(), DL, TII->get(DSC::DOSETUP)).addReg(Count);
+  hintRepMac(MBB);
   Cmp->eraseFromParent();
   TII->removeBranch(*MBB);
   BuildMI(MBB, DL, TII->get(DSC::DOEND)).addMBB(MBB);
@@ -363,13 +388,31 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
       return false;
     NewS = DSC::R3;
   }
+  // Borrowed: R0 or R1 holds a value needed after the loop; park it in a
+  // free accumulator meanwhile.
+  Register Borrowed, Park;
   if (!IsFirst(NewF)) {
-    if (Free(DSC::R0) && NewS != DSC::R0)
+    if (Free(DSC::R0) && NewS != DSC::R0) {
       NewF = DSC::R0;
-    else if (Free(DSC::R1) && NewS != DSC::R1)
+    } else if (Free(DSC::R1) && NewS != DSC::R1) {
       NewF = DSC::R1;
-    else
-      return false;
+    } else {
+      for (Register R : {DSC::R0, DSC::R1})
+        if (R != NewS && R != R1 && R != R2 && !TRI->regsOverlap(R, Count)) {
+          Borrowed = R;
+          break;
+        }
+      for (Register T : {DSC::C10, DSC::D10, DSC::B10, DSC::A10})
+        if (!LiveOut.contains(T) && !TRI->regsOverlap(T, Acc) &&
+            !TRI->regsOverlap(T, Count) && !TRI->regsOverlap(T, D1) &&
+            !TRI->regsOverlap(T, D2)) {
+          Park = T;
+          break;
+        }
+      if (!Borrowed)
+        return false;
+      NewF = Borrowed; // parked in Park, or on the stack if no accumulator is free
+    }
   }
   // Data registers: Yf (Y0 or Y1) for the first stream, X0 for the second.
   auto FreeData = [&](Register R) {
@@ -391,6 +434,14 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
   MachineBasicBlock::iterator I = MBB.end();
   auto B = [&](unsigned Opc) { return BuildMI(MBB, I, DL, TII->get(Opc)); };
   B(DSC::DECW).addDef(Count).addReg(Count);
+  if (Borrowed && Park) {
+    B(DSC::MOVAL).addDef(Park).addReg(Borrowed);
+  } else if (Borrowed) {
+    // X:(SP) after ADDA #2,SP: the two new words (SP is odd, a long through
+    // X:(SP-k) is addressed by its upper word); interrupts push above SP.
+    B(DSC::ADDSPi).addImm(2);
+    B(DSC::STAfi).addReg(Borrowed).addReg(DSC::SP).addImm(0);
+  }
   if (NewF != RF)
     B(DSC::TFRA).addDef(NewF).addReg(RF);
   if (NewS != RS)
@@ -404,10 +455,18 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
       .addReg(Acc).addReg(YF).addReg(DSC::X0).addReg(NewF).addReg(NewS);
   B(DSC::MACF).addDef(Acc).addReg(Acc).addReg(YF).addReg(DSC::X0);
   B(DSC::ASR36).addDef(Acc).addReg(Acc);
+  if (LiveOut.contains(Count)) // the count is used again (an outer loop)
+    B(DSC::INCW).addDef(Count).addReg(Count);
   if (NewF != RF && LiveOut.contains(RF))
     B(DSC::TFRA).addDef(RF).addReg(NewF);
   if (NewS != RS && LiveOut.contains(RS))
     B(DSC::TFRA).addDef(RS).addReg(NewS);
+  if (Borrowed && Park) {
+    B(DSC::MOVLA).addDef(Borrowed).addReg(Park);
+  } else if (Borrowed) {
+    B(DSC::LDAfi).addDef(Borrowed).addReg(DSC::SP).addImm(0);
+    B(DSC::SUBSPi).addImm(2);
+  }
   MBB.removeSuccessor(&MBB);
   if (!MBB.isLayoutSuccessor(Exit))
     B(DSC::BRA).addMBB(Exit);

@@ -77,7 +77,7 @@ MAC and hardware loops"):
 
 | Kernel  | Work                                | Before        | Now           |
 |---------|-------------------------------------|---------------|---------------|
-| fir     | 64 outputs x 32 taps, Q15           | 42.3 per tap  | 3.9 per tap   |
+| fir     | 64 outputs x 32 taps, Q15           | 42.3 per tap  | 2.16 per tap  |
 | dot     | 256 Q15 products, 32-bit sum        | 37.2 per MAC  | 1.15 per MAC  |
 | matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
 | fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 181 per bfly  |
@@ -95,11 +95,10 @@ What changed, in order of effect:
 - **Immediates:** `ADD.L #`, `CMP.L #`, `INC.L`, `DEC.L` instead of loading
   constants into an accumulator.
 
-The dot product now runs as `rep` over one dual-read fractional `mac`
-(1.15 cycles per product). The FIR's inner loop is three one-word
-instructions (two loads and an `IMAC.L`, about 3.9 cycles per tap): its
-pointers sit in registers that the dual read can't use and that are still
-needed after the loop. Still open:
+The dot product and the FIR's inner loop now run as `rep` over one
+dual-read fractional `mac`: 1.15 cycles per product for the dot product,
+2.16 per tap for the FIR (its 32-tap inner loop pays a setup of about 20
+cycles per output, including saving a borrowed pointer register). Still open:
 
 - **FFT:** four streams with non-constant distances (more than the address
   registers that the word-address pass takes on), a twiddle index with a

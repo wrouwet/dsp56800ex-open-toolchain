@@ -212,9 +212,12 @@ values goes one step further, after register allocation: a preload, then
 doubles each product; `asl` before and `asr` after keep the low 32 bits
 exact (also for -32768 * -32768, which needs the 36-bit accumulator; tests
 c/t_mac.c). The first read must go through R0, R1 or R4 and the second
-through R3, so the pointers are renamed when those registers are free;
-the accumulator must be A or B. The dot product then takes 1.15 cycles
-per product.
+through R3, so the pointers are renamed: into a free register, or R0/R1
+is borrowed (its value parked in a free accumulator, or pushed on the
+stack) and restored after. If the tap count is used again (an outer
+loop), it is restored after REP's n-1. The accumulator must be A or B.
+The pre-RA pass also hints R0, R3 and A for such loops. Dot product: 1.15
+cycles per product; FIR: 2.16 per tap.
 
 dsc-as checks the pipeline hazards between the last and the first
 instruction of a DO loop (the manual says they apply across the loop's
