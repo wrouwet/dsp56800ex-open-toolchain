@@ -8,6 +8,7 @@
 
 #include "DSCTargetMachine.h"
 #include "DSC.h"
+#include "DSCTargetTransformInfo.h"
 #include "TargetInfo/DSCTargetInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -60,6 +61,11 @@ public:
   void addPreEmitPass() override;
 };
 } // namespace
+
+TargetTransformInfo
+DSCTargetMachine::getTargetTransformInfo(const Function &F) const {
+  return TargetTransformInfo(std::make_unique<DSCTTIImpl>(this, F));
+}
 
 TargetPassConfig *DSCTargetMachine::createPassConfig(PassManagerBase &PM) {
   return new DSCPassConfig(*this, PM);

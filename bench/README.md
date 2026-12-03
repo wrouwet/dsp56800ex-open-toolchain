@@ -54,7 +54,8 @@ performance run; code size is the whole program including the runtime):
 With the loop work of docs/compiler-notes.md (address registers, MAC,
 hardware loops, immediates) and multiplies whose operands are kept in
 A, B and C (so that `IMPY32` needs no saved registers), -O2 now gives
-95.35 = 0.954 CoreMark/MHz (6510 words), validated.
+95.35 = 0.954 CoreMark/MHz (6510 words), validated; -O3 0.964 (6654
+words) and -Os 0.740 (5495 words).
 
 These aren't published CoreMark scores: the CoreMark rules ask for a
 report in a set format. Some lines of CoreMark's own output (Total time,
@@ -112,8 +113,10 @@ cycles per output, including saving a borrowed pointer register). Still open:
   sums; the power-of-two coefficients become 64-bit shifts. A widened
   constant (InstCombine turns -12000 into 0x3FFFFFFFD120 when only bits
   14..45 are used) is narrowed back so that the product stays one `IMPY64`.
-  Still open: matmul8 is slower at -Os (8.0 cycles per MAC) and -O3 (10.8)
-  than at -O2 (5.6).
+- **Unrolling:** full unrolling is capped at the -O2 threshold at every
+  level (DSCTargetTransformInfo.h). At -O3 the default threshold unrolled
+  matmul8's inner loop, hoisted all 64 `mb` values and spilled them: 10.8
+  cycles per MAC, now 5.6 as at -O2. Still open: matmul8 at -Os (8.0).
 - **Parallel moves:** the fractional `MAC` (not `IMAC.L`) can load both
   operands of the next product in the same instruction; that needs Q15
   fractional semantics (`<< 1`, saturation), so it would come from
