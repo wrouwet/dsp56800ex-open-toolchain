@@ -106,7 +106,8 @@ static bool isWordAccess(Instruction *I, const DataLayout &DL) {
   if (!T->isIntegerTy() && !T->isPointerTy() && !T->isFloatTy())
     return false;
   uint64_t Size = DL.getTypeStoreSize(T);
-  return (Size == 2 || Size == 4) && A.value() >= 2;
+  // Longs need an even word address (and X:(Rn+d) an even d).
+  return (Size == 2 && A.value() >= 2) || (Size == 4 && A.value() >= 4);
 }
 
 bool DSCWordAddr::processLoop(Loop *L, ScalarEvolution &SE,
@@ -145,6 +146,12 @@ bool DSCWordAddr::processLoop(Loop *L, ScalarEvolution &SE,
           continue;
         int64_t Off = D->getAPInt().getSExtValue();
         if ((Off & 1) || Off > 0x7FFE || Off < -0x7FFE)
+          continue;
+        // A long's word offset from the group's base must be even: the
+        // base may be an odd word (a word access started the group).
+        if (DL.getTypeStoreSize(isa<LoadInst>(&I) ? I.getType()
+                                                  : cast<StoreInst>(&I)->getValueOperand()->getType()) == 4 &&
+            (Off & 3))
           continue;
         G.Accesses.push_back({&I, Off});
         Placed = true;
