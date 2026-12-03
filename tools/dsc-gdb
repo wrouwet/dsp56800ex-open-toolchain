@@ -814,6 +814,7 @@ class Debugger(cmd.Cmd):
         self.bps = []                   # dicts: num, addr, desc, temp, enabled
         self.watches = []               # dicts: num, expr, addr, size, old, type
         self.bp_num = 0
+        self.conv = {}                  # convenience variables: name -> Value
         self.displays = []
         self.frames = None
         self.sel = 0
@@ -1175,6 +1176,8 @@ class Debugger(cmd.Cmd):
     def eval_number(self, s):
         s = s.strip()
         if re.match(r"^\$\w+$", s):
+            if s[1:] in self.conv:
+                return self.as_int(self.conv[s[1:]])
             return self.reg_value(s[1:])
         if re.match(r"^-?(0x[0-9a-fA-F]+|\d+)$", s):
             return int(s, 0)
@@ -1378,6 +1381,7 @@ class Debugger(cmd.Cmd):
         self.bp_num += 1
         self.bps.append(dict(num=self.bp_num, addr=addr, desc=desc, temp=temp, enabled=True,
                              hits=0, cond=cond, ignore=0))
+        self.conv["bpnum"] = Value(("int", 4), self.bp_num.to_bytes(4, "little"))
         kind = "Temporary breakpoint" if temp else "Breakpoint"
         print(f"{kind} {self.bp_num} at P:{addr:06x}: {desc}")
         n = len([b for b in self.bps if b["enabled"]])
@@ -1873,13 +1877,19 @@ class Debugger(cmd.Cmd):
             del self.displays[int(arg) - 1]
 
     def do_set(self, arg):
-        """set var LVALUE = VALUE"""
+        """set var LVALUE = VALUE | set $REG = VALUE | set $name = EXPR (convenience variable)"""
         arg = re.sub(r"^(var|variable)\s+", "", arg.strip())
         m = re.match(r"^(.+?)\s*=\s*(.+)$", arg)
         if not m:
             raise DebugError("usage: set var LVALUE = VALUE")
-        self.need_halted()
         lhs, rhs = m.group(1).strip(), m.group(2).strip()
+        if re.match(r"^\$[A-Za-z_]\w*$", lhs) and lhs[1:].lower() not in REG_ALIASES and \
+                lhs[1:].lower() not in dp.REGS:
+            # Convenience variable: keeps the value (and its type), not a location.
+            v = self.eval(rhs)
+            self.conv[lhs[1:]] = Value(v.type, bytes(v.data), None, lhs)
+            return
+        self.need_halted()
         if lhs.startswith("$"):
             name = lhs[1:].lower()
             v = self.eval_number(rhs)
@@ -1903,6 +1913,16 @@ class Debugger(cmd.Cmd):
         if m:
             return m.group(1), m.group(2).strip()
         return "", arg.strip()
+
+    def do_show(self, arg):
+        """show convenience: the convenience variables ($name) and their values"""
+        if arg.strip() in ("convenience", "conv"):
+            if not self.conv:
+                print("No convenience variables.")
+            for name, v in self.conv.items():
+                print(f"${name} = {self.format_value(v, '')}")
+        else:
+            print(self.do_show.__doc__)
 
     def do_monitor(self, arg):
         """monitor reset (stop at the reset vector) | monitor hwreset (pulse RESET)"""
@@ -2193,6 +2213,8 @@ class Debugger(cmd.Cmd):
         if re.match(r"^(0x[0-9a-fA-F]+|\d+)$", t):
             return Value(("int", 4), int(t, 0).to_bytes(4, "little"))
         if t.startswith("$"):
+            if t[1:] in self.conv:
+                return self.conv[t[1:]]
             v = self.reg_value(t[1:])
             return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"))
         if self.peek() == "(" and re.match(r"^[A-Za-z_]\w*$", t):
@@ -2361,7 +2383,7 @@ class Debugger(cmd.Cmd):
             if name == "sp":
                 return f.sp
             return self.t.reg(name)
-        raise DebugError(f"no register ${name}")
+        raise DebugError(f"no register or convenience variable ${name}")
 
     def as_int(self, v):
         t = v.type

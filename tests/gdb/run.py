@@ -124,6 +124,17 @@ SESSION_O0 = [
     ("x/i $pc", [r"P:\w+ <main\+\d+>:  \w{4}"]),
     ("info symbol $pc", [r"main \+ \d+ in P memory"]),
     ("info symbol &table[1]", [r"table\+2 in X memory"]),
+    # Convenience variables.
+    ("set $t = table[1] * 3", []),
+    ("print $t + 1", [r"= 61"]),
+    ("set $p = &table[2]", []),
+    ("print *$p", [r"= 30"]),
+    ("print $bpnum", [r"= 9"]),
+    ("show convenience", [r"\$bpnum = 9", r"\$t = 60", r"\$p = .*0x"]),
+    ("print $nosuch", [r"no register or convenience variable \$nosuch"]),
+    ("break sum if n == $t - 55", [r"Breakpoint 10 at"]),
+    ("continue", [r"Breakpoint 10, sum \(\)"]),
+    ("print n", [r"n = 5"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
