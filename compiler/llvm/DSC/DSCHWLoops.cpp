@@ -33,6 +33,7 @@
 #include "DSC.h"
 #include "DSCInstrInfo.h"
 #include "DSCSubtarget.h"
+#include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
@@ -319,6 +320,100 @@ bool DSCHWLoops::runOnMachineFunction(MachineFunction &MF) {
   return Changed;
 }
 
+// A body of exactly two post-increment word loads and an IMAC.L of the two
+// values: replace the loop with REP and a dual-read fractional MAC.
+static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
+                      Register Count, const TargetInstrInfo *TII,
+                      const TargetRegisterInfo *TRI) {
+  SmallVector<MachineInstr *, 3> Body;
+  for (MachineInstr &MI : MBB)
+    if (!MI.isMetaInstruction())
+      Body.push_back(&MI);
+  if (Body.size() != 3 || Body[0]->getOpcode() != DSC::LD16pi ||
+      Body[1]->getOpcode() != DSC::LD16pi || Body[2]->getOpcode() != DSC::IMACL)
+    return false;
+  MachineInstr *L1 = Body[0], *L2 = Body[1], *M = Body[2];
+  Register Acc = M->getOperand(0).getReg();
+  if (Acc != DSC::A10 && Acc != DSC::B10)
+    return false;
+  Register D1 = L1->getOperand(0).getReg(), R1 = L1->getOperand(2).getReg();
+  Register D2 = L2->getOperand(0).getReg(), R2 = L2->getOperand(2).getReg();
+  Register Ma = M->getOperand(2).getReg(), Mb = M->getOperand(3).getReg();
+  if (D1 == D2 || R1 == R2 || !((Ma == D1 && Mb == D2) || (Ma == D2 && Mb == D1)))
+    return false;
+  if (TRI->regsOverlap(Count, Acc))
+    return false;
+
+  LivePhysRegs LiveOut(*TRI);
+  LiveOut.addLiveIns(*Exit);
+  auto Free = [&](Register R) {
+    return !LiveOut.contains(R) && R != R1 && R != R2 && !TRI->regsOverlap(R, Count);
+  };
+  if (LiveOut.contains(D1) || LiveOut.contains(D2))
+    return false; // the last loaded values are used after the loop
+  auto IsFirst = [](Register R) { return R == DSC::R0 || R == DSC::R1 || R == DSC::R4; };
+
+  // First read through R0/R1/R4, second through R3; rename if needed.
+  Register RF = R1, RS = R2;
+  if (!(IsFirst(RF) && RS == DSC::R3) && IsFirst(R2) && R1 == DSC::R3)
+    std::swap(RF, RS);
+  Register NewF = RF, NewS = RS;
+  if (NewS != DSC::R3) {
+    if (!Free(DSC::R3) || RF == DSC::R3)
+      return false;
+    NewS = DSC::R3;
+  }
+  if (!IsFirst(NewF)) {
+    if (Free(DSC::R0) && NewS != DSC::R0)
+      NewF = DSC::R0;
+    else if (Free(DSC::R1) && NewS != DSC::R1)
+      NewF = DSC::R1;
+    else
+      return false;
+  }
+  // Data registers: Yf (Y0 or Y1) for the first stream, X0 for the second.
+  auto FreeData = [&](Register R) {
+    return !LiveOut.contains(R) && !TRI->regsOverlap(R, Count);
+  };
+  if (!FreeData(DSC::X0))
+    return false;
+  Register YF;
+  if (FreeData(DSC::Y0))
+    YF = DSC::Y0;
+  else if (FreeData(DSC::Y1))
+    YF = DSC::Y1;
+  else
+    return false;
+
+  DebugLoc DL = M->getDebugLoc();
+  for (MachineInstr *MI : Body)
+    MI->eraseFromParent();
+  MachineBasicBlock::iterator I = MBB.end();
+  auto B = [&](unsigned Opc) { return BuildMI(MBB, I, DL, TII->get(Opc)); };
+  B(DSC::DECW).addDef(Count).addReg(Count);
+  if (NewF != RF)
+    B(DSC::TFRA).addDef(NewF).addReg(RF);
+  if (NewS != RS)
+    B(DSC::TFRA).addDef(NewS).addReg(RS);
+  B(DSC::ASL36).addDef(Acc).addReg(Acc);
+  B(DSC::LD16pi).addDef(YF).addDef(NewF).addReg(NewF);
+  B(DSC::LD16pi).addDef(DSC::X0).addDef(NewS).addReg(NewS);
+  B(DSC::REPr).addReg(Count);
+  B(DSC::MACDR)
+      .addDef(Acc).addDef(YF).addDef(DSC::X0).addDef(NewF).addDef(NewS)
+      .addReg(Acc).addReg(YF).addReg(DSC::X0).addReg(NewF).addReg(NewS);
+  B(DSC::MACF).addDef(Acc).addReg(Acc).addReg(YF).addReg(DSC::X0);
+  B(DSC::ASR36).addDef(Acc).addReg(Acc);
+  if (NewF != RF && LiveOut.contains(RF))
+    B(DSC::TFRA).addDef(RF).addReg(NewF);
+  if (NewS != RS && LiveOut.contains(RS))
+    B(DSC::TFRA).addDef(RS).addReg(NewS);
+  MBB.removeSuccessor(&MBB);
+  if (!MBB.isLayoutSuccessor(Exit))
+    B(DSC::BRA).addMBB(Exit);
+  return true;
+}
+
 bool DSCHWLoopsFinal::runOnMachineFunction(MachineFunction &MF) {
   const TargetInstrInfo *TII = MF.getSubtarget().getInstrInfo();
   bool Changed = false;
@@ -354,6 +449,10 @@ bool DSCHWLoopsFinal::runOnMachineFunction(MachineFunction &MF) {
     auto PT = Pre->getFirstTerminator();
     while (MBB.getFirstTerminator() != MBB.end())
       MBB.getFirstTerminator()->eraseFromParent();
+    if (tryRepMac(MBB, Exit, Count, TII, MF.getSubtarget().getRegisterInfo())) {
+      Changed = true;
+      continue;
+    }
 
     // DO needs a body of at least two words.
     unsigned N = 0;

@@ -427,6 +427,12 @@ def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
                      "adda\t$imm,$src,$dst", []>;
 }
 
+// ADDA #<0-15>,Rn: the one-word form of ADDAri when source and destination
+// are the same register (DSCAsmPrinter picks it).
+let hasSideEffects = 0, Constraints = "$src = $dst" in
+def ADDAshort : DSCInst<(outs AGU:$dst), (ins AGU:$src, imm32:$imm),
+                        "adda\t$imm,$dst", []>;
+
 // Pointer arithmetic in address registers (DSCAGUOpt moves it there).
 let hasSideEffects = 0 in
 def ADDArr : DSCInst<(outs AGU:$dst), (ins AGU:$src, AGU:$rhs),
@@ -498,6 +504,31 @@ def DOr : DSCInst<(outs), (ins DR16:$cnt, brtarget:$end), "do\t$cnt,$end", []>;
 let isBranch = 1, isTerminator = 1, hasSideEffects = 1, isNotDuplicable = 1,
     isPseudo = 1 in
 def DOEND : DSCInst<(outs), (ins brtarget:$top), "#DOEND", []>;
+
+// Reduction loops as REP + fractional MAC with a dual parallel read (one
+// cycle per product), formed by DSCHWLoopsFinal after register allocation:
+//   asl acc; preload; rep n-1; mac Yf,X0,acc X:(Rf)+,Yf X:(R3)+,X0;
+//   mac Yf,X0,acc; asr acc
+// Fractional MAC doubles each product; the ASL/ASR pair keeps the low 32
+// bits exact. Only F = A or B, Rf = R0/R1/R4 and the second read through R3
+// encode (manual, table 4-44).
+let hasSideEffects = 0 in {
+let Constraints = "$src = $d", Defs = [SR] in {
+def DECW  : DSCInst<(outs DRf:$d), (ins DRf:$src), "dec.w\t$d", []>;
+def ASL36 : DSCInst<(outs ACCf:$d), (ins ACCf:$src), "asl\t$d", []>;
+def ASR36 : DSCInst<(outs ACCf:$d), (ins ACCf:$src), "asr\t$d", []>;
+}
+let Constraints = "$acc = $d", Defs = [SR] in
+def MACF : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, DR16:$a, DR16:$b),
+                   "mac\t$a,$b,$d", []>;
+let Constraints = "$acc = $d, $yin = $y, $x0in = $x0, $rf = $rfw, $r3 = $r3w",
+    Defs = [SR], mayLoad = 1 in
+def MACDR : DSCInst<(outs ACCf:$d, DR16:$y, DR16:$x0, AGU:$rfw, AGU:$r3w),
+                    (ins ACCf:$acc, DR16:$yin, DR16:$x0in, AGU:$rf, AGU:$r3),
+                    "mac\t$yin,$x0in,$d X:($rf)+,$y X:($r3)+,$x0", []>;
+}
+let hasSideEffects = 1 in
+def REPr : DSCInst<(outs), (ins DR16:$cnt), "rep\t$cnt", []>;
 
 // Indirect branch (computed goto): the target, a P word address, in N.
 let isBranch = 1, isIndirectBranch = 1, isTerminator = 1, isBarrier = 1 in

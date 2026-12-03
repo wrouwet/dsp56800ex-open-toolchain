@@ -84,6 +84,14 @@ void DSCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   DSCMCInstLower Lower(OutContext, *this);
   MCInst Inst;
   Lower.lower(MI, Inst);
+  // ADDA #k,Rn,Rn with 0 <= k <= 15 has a one-word form.
+  if (Inst.getOpcode() == DSC::ADDAri && Inst.getOperand(0).isReg() &&
+      Inst.getOperand(1).isReg() &&
+      Inst.getOperand(0).getReg() == Inst.getOperand(1).getReg() &&
+      DSC::AGURegClass.contains(Inst.getOperand(0).getReg()) &&
+      Inst.getOperand(2).isImm() && Inst.getOperand(2).getImm() >= 0 &&
+      Inst.getOperand(2).getImm() <= 15)
+    Inst.setOpcode(DSC::ADDAshort);
   EmitToStreamer(*OutStreamer, Inst);
 }
 

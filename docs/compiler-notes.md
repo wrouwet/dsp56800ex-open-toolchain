@@ -205,6 +205,17 @@ README.md has the cycle counts):
   without calls: DO loops nest two deep in hardware, so a function never
   has more than one active and an interrupt handler adds at most one more.
 
+A loop of exactly two post-increment word loads and an IMAC.L of the two
+values goes one step further, after register allocation: a preload, then
+`rep n-1` over a fractional MAC with a dual parallel read
+(`mac Y1,X0,A X:(R0)+,Y1 X:(R3)+,X0`), then a last MAC. Fractional MAC
+doubles each product; `asl` before and `asr` after keep the low 32 bits
+exact (also for -32768 * -32768, which needs the 36-bit accumulator; tests
+c/t_mac.c). The first read must go through R0, R1 or R4 and the second
+through R3, so the pointers are renamed when those registers are free;
+the accumulator must be A or B. The dot product then takes 1.15 cycles
+per product.
+
 dsc-as checks the pipeline hazards between the last and the first
 instruction of a DO loop (the manual says they apply across the loop's
 back edge) and pads the end of the body.
