@@ -75,46 +75,63 @@ static bool impy32Pair(Register A, Register B) {
 // MUL32P D = A * B with any accumulators: IMPY32 reads A, B, C (not B*B)
 // and writes A, B, C. Use D as scratch where that works, else save A and B
 // on the stack and multiply A * B (rare).
-static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI) {
+// MUL64SP / MUL64UP (Lo, D) = A * B: the same with IMPY64 / IMPY64UU, which
+// write the upper half like IMPY32 and the lower half to Y, copied to Lo.
+static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI,
+                        unsigned Opc = DSC::IMPY32) {
   MachineBasicBlock &MBB = *MI.getParent();
   DebugLoc DL = MI.getDebugLoc();
-  Register D = MI.getOperand(0).getReg();
-  Register A = MI.getOperand(1).getReg();
-  Register B = MI.getOperand(2).getReg();
+  unsigned First = Opc == DSC::IMPY32 ? 0 : 1;
+  Register Lo = First && !MI.getOperand(0).isDead() ? MI.getOperand(0).getReg()
+                                                     : Register();
+  Register D = MI.getOperand(First).getReg();
+  Register A = MI.getOperand(First + 1).getReg();
+  Register B = MI.getOperand(First + 2).getReg();
+  bool AKill = MI.getOperand(First + 1).isKill();
+  bool BKill = MI.getOperand(First + 2).isKill();
   auto Copy = [&](Register Dst, Register Src) {
     if (Dst != Src)
       TII.copyPhysReg(MBB, MI, DL, Dst, Src, false);
   };
   auto Impy = [&](Register Dst, Register P, Register Q) {
-    BuildMI(MBB, MI, DL, TII.get(DSC::IMPY32), Dst).addReg(P).addReg(Q);
+    BuildMI(MBB, MI, DL, TII.get(Opc), Dst).addReg(P).addReg(Q);
+  };
+  auto CopyLo = [&]() {
+    if (Lo)
+      BuildMI(MBB, MI, DL, TII.get(DSC::TFRYL), Lo);
   };
   bool DOk = D != DSC::D10;
   bool DFree = D != A && D != B;
   if (DOk && impy32Pair(A, B)) {
     Impy(D, A, B);
+    CopyLo();
     return;
   }
   if (DOk && DFree && impy32Pair(D, B)) {
     Copy(D, A);
     Impy(D, D, B);
+    CopyLo();
     return;
   }
   if (DOk && DFree && impy32Pair(D, A)) {
     Copy(D, B);
     Impy(D, D, A);
+    CopyLo();
     return;
   }
   // Result to D (not writable by IMPY32): into an operand register that
   // dies here, then copied.
   if (!DOk && impy32Pair(A, B)) {
-    if (MI.getOperand(1).isKill()) {
+    if (AKill) {
       Impy(A, A, B);
       Copy(D, A);
+      CopyLo();
       return;
     }
-    if (MI.getOperand(2).isKill()) {
+    if (BKill) {
       Impy(B, A, B);
       Copy(D, B);
+      CopyLo();
       return;
     }
   }
@@ -137,16 +154,21 @@ static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI) {
     Load(DSC::B10, B);
   Impy(DSC::A10, DSC::A10, DSC::B10);
   Copy(D, DSC::A10);
-  if (D != DSC::B10)
+  CopyLo();
+  if (D != DSC::B10 && Lo != DSC::B10)
     BuildMI(MBB, MI, DL, TII.get(DSC::LD32fi), DSC::B10).addReg(DSC::SP).addImm(2);
-  if (D != DSC::A10)
+  if (D != DSC::A10 && Lo != DSC::A10)
     BuildMI(MBB, MI, DL, TII.get(DSC::LD32fi), DSC::A10).addReg(DSC::SP).addImm(0);
   BuildMI(MBB, MI, DL, TII.get(DSC::SUBSPi)).addImm(4);
 }
 
 bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
-  if (MI.getOpcode() == DSC::MUL32P) {
-    expandMul32(*this, MI);
+  if (MI.getOpcode() == DSC::MUL32P || MI.getOpcode() == DSC::MUL64SP ||
+      MI.getOpcode() == DSC::MUL64UP) {
+    expandMul32(*this, MI,
+                MI.getOpcode() == DSC::MUL32P    ? DSC::IMPY32
+                : MI.getOpcode() == DSC::MUL64SP ? DSC::IMPY64
+                                                 : DSC::IMPY64UU);
     MI.getParent()->erase(MI);
     return true;
   }

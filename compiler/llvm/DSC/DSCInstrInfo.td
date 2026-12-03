@@ -474,6 +474,23 @@ let isPseudo = 1 in
 def MUL32P : DSCInst<(outs ACC:$d), (ins ACC:$a, ACC:$b), "#MUL32P",
                      [(set ACC:$d, (mul ACC:$a, ACC:$b))]>;
 
+// 32 x 32 -> 64: the upper half goes to the destination accumulator and the
+// lower half to Y (measured, docs/hardware-findings.md). Same source pairs
+// and destinations as IMPY32. With SMUL_LOHI / UMUL_LOHI legal, type
+// legalization expands every i64 multiply inline (no __muldi3).
+let Defs = [Y] in {
+def IMPY64   : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy64\t$a,$b,$d:Y", []>;
+def IMPY64UU : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy64uu\t$a,$b,$d:Y", []>;
+}
+let Uses = [Y] in
+def TFRYL : DSCInst<(outs ACCf:$d), (ins), "tfr\tY,$d", []>;
+let isPseudo = 1, Defs = [Y] in {
+def MUL64SP : DSCInst<(outs ACC:$lo, ACC:$hi), (ins ACC:$a, ACC:$b), "#MUL64SP",
+                      [(set ACC:$lo, ACC:$hi, (smullohi ACC:$a, ACC:$b))]>;
+def MUL64UP : DSCInst<(outs ACC:$lo, ACC:$hi), (ins ACC:$a, ACC:$b), "#MUL64UP",
+                      [(set ACC:$lo, ACC:$hi, (umullohi ACC:$a, ACC:$b))]>;
+}
+
 // 16 x 16 -> 32-bit signed integer multiply (-accumulate): the Q15 inner
 // loop operation, without sign extensions and the 32 x 32 IMPY32. Every
 // pair of FF1 registers {A1, B1, C1, D1, X0, Y0, Y1} (= DR16) encodes

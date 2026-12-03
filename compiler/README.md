@@ -64,6 +64,9 @@ lays out the sections itself (code in P memory, data in X memory). See
   product, no saturation, measured on the chip). Only some register pairs
   encode; MUL16P and MUL32P are expanded after register allocation into an
   encodable form, saving two registers on the stack in the worst case.
+  32 x 32 -> 64 products (SMUL_LOHI / UMUL_LOHI, so also every i64
+  multiply) use IMPY64 / IMPY64UU: upper half in the destination, lower
+  half in Y (MUL64SP / MUL64UP, expanded the same way).
 - Dense switches use jump tables: `.long` code labels in .rodata, the entry
   loaded through its byte address and jumped to with JMP (N).
 - Atomics become calls to runtime/atomic.c, which masks interrupts.

@@ -76,6 +76,9 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
                     ISD::SRL_PARTS})
       setOperationAction(Op, VT, Expand);
   }
+  // IMPY64 / IMPY64UU (MULHS / MULHU i32 expand to these).
+  setOperationAction(ISD::SMUL_LOHI, MVT::i32, Legal);
+  setOperationAction(ISD::UMUL_LOHI, MVT::i32, Legal);
   // Keyed by the narrow type: i8 and i16 have patterns for both widths.
   setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
 
