@@ -59,7 +59,7 @@ CRT_DIR = os.path.join(os.path.dirname(TOP), "llvm-project", "compiler-rt", "lib
 CRT_FILES = ["addsf3", "subsf3", "mulsf3", "divsf3", "negsf2", "comparesf2", "floatsisf",
              "floatunsisf", "fixsfsi", "fixunssfsi", "ashldi3", "lshrdi3", "ashrdi3", "muldi3",
              "udivmoddi4", "divdi3", "udivdi3", "moddi3", "umoddi3", "fp_mode",
-             "adddf3", "subdf3", "muldf3", "divdf3", "negdf2", "comparedf2", "floatsidf", "floatunsidf", "fixdfsi", "fixunsdfsi", "extendsfdf2", "truncdfsf2", "floatdidf", "fixdfdi", "fixunsdfdi"]
+             "adddf3", "subdf3", "muldf3", "divdf3", "negdf2", "comparedf2", "floatsidf", "floatunsidf", "fixdfsi", "fixunsdfsi", "extendsfdf2", "truncdfsf2", "floatdidf", "fixdfdi", "fixunsdfdi", "mulsc3"]
 
 
 def builtins_asm():
