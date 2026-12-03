@@ -149,7 +149,6 @@ SESSION_O2 = [
     ("bt", [r"#0\s+P:\w+ in sum \(\) \(inlined into (main|twice)\) at demo.c:3\d",
             r"#\d\s+P:\w+ in main \(\) at demo.c:(49|50)"]),
     ("up", [r"#1\s+(main \(\) at demo.c:49|twice \(\) \(inlined into main\) at demo.c:41)"]),
-    ("finish", [r"finish from an inlined function is not supported"]),
     ("frame 0", [r"#0\s+sum \(\) \(inlined into (main|twice)\)"]),
     ("print tri.pts[1].x", [r"= 4"]),
     ("print table", [r"table = \{10, 20, 30, 40, 50\}"]),
@@ -161,6 +160,12 @@ SESSION_O2 = [
     # The first instruction of line 51 may carry an inlined function's line.
     ("continue", [r"Breakpoint 2, (main \(\) at demo.c:5\d|\w+ \(\) \(inlined into main\) at demo.c:\d+)"]),
     ("print counter", [r"counter = -?\d+"]),
+    # finish from an inlined call: runs until its code is left.
+    ("delete", []),
+    ("break sum", [r"Breakpoint 3 at"]),
+    ("continue", [r"Breakpoint 3, sum \(\) \(inlined into (main|twice)\)"]),
+    ("finish", [r"Run till exit from sum \(\) \(inlined into (main|twice)\)",
+                r"(main|twice) \(\)( \(inlined into main\))? at demo.c:\d+"]),
 ]
 
 

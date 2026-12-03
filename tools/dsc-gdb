@@ -1349,7 +1349,7 @@ class Debugger(cmd.Cmd):
         frames = self.unwind()
         disp = self.cur_frame()
         if disp.inline is not None:
-            raise DebugError("finish from an inlined function is not supported: use next or until")
+            return self.finish_inline(disp)
         f = frames[min(disp.phys, len(frames) - 1)]
         if f.level + 1 >= len(frames):
             raise DebugError("no caller frame")
@@ -1362,6 +1362,31 @@ class Debugger(cmd.Cmd):
         if f.fn and f.fn.die is not None and "DW_AT_type" in f.fn.die.attributes:
             rt = f.fn.die.get_DIE_from_attribute("DW_AT_type")
             print(f"Value returned: {self.format_value(self.return_value(rt), '')}")
+
+    def finish_inline(self, disp, limit=20000):
+        """finish in an inlined call: step (over calls) until the pc leaves
+        every address range of that inlined instance, as gdb does. There is
+        no return value to show: the result lives wherever the caller uses
+        it."""
+        off = disp.inline.offset
+        ranges = [(lo, hi) for lo, hi, _, die, _ in getattr(self.di, "inlines", [])
+                  if die.offset == off]
+        name = die_name(disp.inline)
+        print(f"Run till exit from {name} () (inlined into {disp.into})")
+        fn0 = self.di.function_at(self.t.reg(PC))
+        self.frames = None
+        for _ in range(limit):
+            self.step_insn(True)
+            pc = self.t.reg(PC)
+            if not any(lo <= pc < hi for lo, hi in ranges) or \
+                    self.di.function_at(pc) is not fn0:
+                break
+        else:
+            print(f"stopped after {limit} instructions, still in {name}")
+        self.frames = None
+        self.sel = 0
+        print(self.where(self.cur_frame())[0])
+        self.stopped()
 
     def return_value(self, rt):
         """Returns: 16-bit in Y0, 32-bit in A (A10), pointers in R2."""
