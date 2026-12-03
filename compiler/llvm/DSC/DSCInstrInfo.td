@@ -466,11 +466,11 @@ def ST32pi : DSCInst<(outs AGU:$wb), (ins ACC:$src, AGU:$base),
 // selection time can be impossible at the function entry; MUL16P takes any
 // data registers and expandPostRAPseudo picks an encodable form.
 def IMPYW : DSCInst<(outs DRf:$d), (ins DR16:$a, DR16:$b), "impy.w\t$a,$b,$d", []>;
-let isPseudo = 1 in
+let isPseudo = 1, Defs = [SR] in
 def MUL16P : DSCInst<(outs DR16:$d), (ins DR16:$a, DR16:$b), "#MUL16P",
                      [(set DR16:$d, (mul DR16:$a, DR16:$b))]>;
 def IMPY32 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy32\t$a,$b,$d", []>;
-let isPseudo = 1 in
+let isPseudo = 1, Defs = [SR] in
 def MUL32P : DSCInst<(outs ACC:$d), (ins ACC:$a, ACC:$b), "#MUL32P",
                      [(set ACC:$d, (mul ACC:$a, ACC:$b))]>;
 
@@ -484,12 +484,41 @@ def IMPY64UU : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy64uu\t$a,$b,
 }
 let Uses = [Y] in
 def TFRYL : DSCInst<(outs ACCf:$d), (ins), "tfr\tY,$d", []>;
-let isPseudo = 1, Defs = [Y] in {
+let isPseudo = 1, Defs = [Y, SR] in {
 def MUL64SP : DSCInst<(outs ACC:$lo, ACC:$hi), (ins ACC:$a, ACC:$b), "#MUL64SP",
                       [(set ACC:$lo, ACC:$hi, (smullohi ACC:$a, ACC:$b))]>;
 def MUL64UP : DSCInst<(outs ACC:$lo, ACC:$hi), (ins ACC:$a, ACC:$b), "#MUL64UP",
                       [(set ACC:$lo, ACC:$hi, (umullohi ACC:$a, ACC:$b))]>;
 }
+
+// 64-bit add / subtract: ADDC/SUBC then ADDE/SUBE. With OMR.CM clear the
+// carry is taken out of bit 35 of the accumulator; for operands whose
+// extension (bits 35..32) is the sign of bit 31 that equals the carry out
+// of bit 31, so the low halves are sign-extended first (SXT.L). ADC/SBC
+// take their other operand in Y and write only A or B.
+let Defs = [SR] in {
+def SXTL : DSCInst<(outs ACCf:$d), (ins ACCf:$s), "sxt.l\t$s,$d", []>;
+let Uses = [Y, SR], Constraints = "$s = $d" in {
+def ADCY : DSCInst<(outs ACCABf:$d), (ins ACCABf:$s), "adc\tY,$d", []>;
+def SBCY : DSCInst<(outs ACCABf:$d), (ins ACCABf:$s), "sbc\tY,$d", []>;
+}
+}
+let Defs = [Y] in
+def TFRLY : DSCInst<(outs), (ins ACCf:$s), "tfr\t$s,Y", []>;
+let isPseudo = 1, Defs = [SR], Constraints = "$a = $d" in {
+def ADDCP : DSCInst<(outs ACC:$d), (ins ACC:$a, ACC:$b), "#ADDCP",
+                    [(set ACC:$d, (addc ACC:$a, ACC:$b))]>;
+def SUBCP : DSCInst<(outs ACC:$d), (ins ACC:$a, ACC:$b), "#SUBCP",
+                    [(set ACC:$d, (subc ACC:$a, ACC:$b))]>;
+}
+let isPseudo = 1, Uses = [SR], Defs = [SR, Y], Constraints = "$a = $d" in {
+def ADDEP : DSCInst<(outs ACCAB:$d), (ins ACCAB:$a, ACC:$b), "#ADDEP", []>;
+def SUBEP : DSCInst<(outs ACCAB:$d), (ins ACCAB:$a, ACC:$b), "#SUBEP", []>;
+}
+// The high halves' a is sign-extended too, before the glued ADDC/ADDE pair,
+// so that ADC/SBC's own carry out is right (adds wider than 64 bits).
+def : Pat<(adde ACC:$a, ACC:$b), (ADDEP (SXTL ACC:$a), ACC:$b)>;
+def : Pat<(sube ACC:$a, ACC:$b), (SUBEP (SXTL ACC:$a), ACC:$b)>;
 
 // 16 x 16 -> 32-bit signed integer multiply (-accumulate): the Q15 inner
 // loop operation, without sign extensions and the 32 x 32 IMPY32. Every

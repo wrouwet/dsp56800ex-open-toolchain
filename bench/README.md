@@ -81,7 +81,7 @@ MAC and hardware loops"):
 | dot     | 256 Q15 products, 32-bit sum        | 37.2 per MAC  | 1.15 per MAC  |
 | matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
 | fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 181 per bfly  |
-| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 168 per sample|
+| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 160 per sample|
 
 What changed, in order of effect:
 
@@ -96,6 +96,8 @@ What changed, in order of effect:
   constants into an accumulator.
 - **64-bit products:** `IMPY64` / `IMPY64UU` (32 x 32 -> 64) instead of
   `__muldi3`; a 64 x 64 multiply is one `IMPY64UU` and two `IMPY32`.
+- **64-bit add / subtract:** `ADC` / `SBC` with the carry flag instead of
+  comparing to find the carry.
 
 The dot product and the FIR's inner loop now run as `rep` over one
 dual-read fractional `mac`: 1.15 cycles per product for the dot product,
@@ -105,8 +107,9 @@ cycles per output, including saving a borrowed pointer register). Still open:
 - **FFT:** four streams with non-constant distances (more than the address
   registers that the word-address pass takes on), a twiddle index with a
   variable step, and 16-bit arithmetic with `asr` scaling.
-- **Biquad:** the 64-bit sums are added with compare-based carries
-  (no 64-bit add with carry is selected yet).
+- **Biquad:** 64-bit adds use `ADC` now (160 cycles per sample); the Q14
+  coefficients that are powers of two become 64-bit shifts, and the sums
+  spill.
 - **Parallel moves:** the fractional `MAC` (not `IMAC.L`) can load both
   operands of the next product in the same instruction; that needs Q15
   fractional semantics (`<< 1`, saturation), so it would come from

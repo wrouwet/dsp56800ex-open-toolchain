@@ -163,6 +163,39 @@ static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI,
 }
 
 bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  switch (MI.getOpcode()) {
+  case DSC::ADDCP:
+  case DSC::SUBCP: {
+    // d (= a) +/- b, carry/borrow out of bit 31 (see DSCInstrInfo.td).
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register D = MI.getOperand(0).getReg(), B = MI.getOperand(2).getReg();
+    BuildMI(MBB, MI, DL, get(DSC::SXTL), D).addReg(D);
+    if (B != D)
+      BuildMI(MBB, MI, DL, get(DSC::SXTL), B).addReg(B);
+    BuildMI(MBB, MI, DL,
+            get(MI.getOpcode() == DSC::ADDCP ? DSC::ADD32rr : DSC::SUB32rr), D)
+        .addReg(D)
+        .addReg(B);
+    MBB.erase(MI);
+    return true;
+  }
+  case DSC::ADDEP:
+  case DSC::SUBEP: {
+    // d (= a, sign-extended by the selection pattern) +/- b (in Y) +/-
+    // carry; the carry out stays right for a following ADDE / SUBE.
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register D = MI.getOperand(0).getReg(), B = MI.getOperand(2).getReg();
+    BuildMI(MBB, MI, DL, get(DSC::TFRLY)).addReg(B);
+    BuildMI(MBB, MI, DL, get(MI.getOpcode() == DSC::ADDEP ? DSC::ADCY : DSC::SBCY), D)
+        .addReg(D);
+    MBB.erase(MI);
+    return true;
+  }
+  default:
+    break;
+  }
   if (MI.getOpcode() == DSC::MUL32P || MI.getOpcode() == DSC::MUL64SP ||
       MI.getOpcode() == DSC::MUL64UP) {
     expandMul32(*this, MI,
