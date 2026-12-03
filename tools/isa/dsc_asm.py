@@ -676,6 +676,8 @@ def _match_indexed(fl, e, t, s, letters, width, evaluate):
             raise NoMatch
         return fl.set("i", T_iii_SP.index(n))
     m = re.match(r"^X:\((R[0-5]|N|SP)([+-].+)\)$", S)
+    if m and m.group(2) == "+N":
+        m = None        # X:(Rn+N) is the <ea_MM> form, not an offset named N
     if inner.startswith(("Rn+xxxxxx)", "RRR+xxxxxx)")):
         if not m:
             raise NoMatch
