@@ -748,6 +748,48 @@ def reg_as_byte_ptr(target, n, frame=None):
 # Values
 
 
+def c_unescape(s):
+    """C string escapes (\\n \\t \\" \\\\ \\x41 \\101) as in gdb's echo and printf."""
+    simple = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f",
+              "v": "\v", "e": "\x1b", "\\": "\\", '"': '"', "'": "'", "?": "?"}
+
+    def rep(m):
+        e = m.group(1)
+        if e[0] in "xX":
+            return chr(int(e[1:], 16))
+        if e[0] in "01234567":
+            return chr(int(e, 8))
+        return simple.get(e, e)
+    return re.sub(r"\\([xX][0-9a-fA-F]{1,2}|[0-7]{1,3}|.)", rep, s)
+
+
+def split_args(s):
+    """Split comma-separated expressions, ignoring commas inside () [] and quotes."""
+    args, depth, cur, quote = [], 0, "", None
+    for ch in s:
+        if quote:
+            cur += ch
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+            cur += ch
+        elif ch in "([":
+            depth += 1
+            cur += ch
+        elif ch in ")]":
+            depth -= 1
+            cur += ch
+        elif ch == "," and depth == 0:
+            args.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        args.append(cur.strip())
+    return args
+
+
 class Value:
     def __init__(self, type_die, data=None, loc=None, name=""):
         self.type, self.data, self.loc, self.name = type_die, data, loc, name
@@ -1653,6 +1695,73 @@ class Debugger(cmd.Cmd):
         print(f"{expr} = {self.format_expr(expr, fmt)}")
     do_p = do_print
 
+    def do_output(self, arg):
+        """Print the value of EXPR only, without a newline: output [/x] EXPR"""
+        fmt, expr = self.split_fmt(arg)
+        if not expr:
+            raise DebugError("expression needed")
+        self.need_halted()
+        self.emit(self.format_expr(expr, fmt))
+
+    def do_echo(self, arg):
+        """Print TEXT; C escapes such as \\n work, and nothing else is added."""
+        self.emit(c_unescape(arg))
+
+    def do_printf(self, arg):
+        """printf "FORMAT", ARG... with %d %i %u %x %X %o %c %s %f %e %g %p %%."""
+        m = re.match(r'^\s*"((?:[^"\\]|\\.)*)"\s*(.*)$', arg)
+        if not m:
+            raise DebugError('usage: printf "FORMAT", ARG...')
+        fmt, rest = c_unescape(m.group(1)), m.group(2).strip()
+        if rest and not rest.startswith(","):
+            raise DebugError("comma expected after the format string")
+        args = split_args(rest[1:]) if rest else []
+        out, i = [], 0
+        for lit, spec in re.findall(
+                r"([^%]*)(%[-+ #0]*\d*(?:\.\d+)?(?:hh|h|ll|l|z)?[diuxXocsfeEgGp%]|%|$)", fmt):
+            out.append(lit)
+            if not spec:
+                continue
+            if spec == "%%":
+                out.append("%")
+                continue
+            if spec == "%":
+                raise DebugError("bad format: lone %")
+            if i >= len(args):
+                raise DebugError("not enough arguments for the format")
+            self.need_halted()
+            v = self.eval(args[i])
+            i += 1
+            conv = spec[-1]
+            pyspec = re.sub(r"(hh|h|ll|l|z)", "", spec)
+            if conv == "s":
+                ptr = self.as_int(self.decay(v))
+                raw = self.t.read_bytes(ptr, 200).split(b"\0")[0]
+                out.append(pyspec % raw.decode("latin-1"))
+            elif conv in "feEgG":
+                out.append(pyspec % float(self.number(v)))
+            elif conv == "p":
+                out.append("0x%x" % self.as_int(self.decay(v)))
+            elif conv == "c":
+                out.append(pyspec % chr(self.as_int(v) & 0xFF))
+            else:
+                n = self.as_int(self.decay(v))
+                if conv in "uxXo":
+                    bits = 8 * max(len(v.data), 2)
+                    n &= (1 << bits) - 1
+                out.append((pyspec[:-1] + ("d" if conv in "iu" else conv)) % n)
+        if i != len(args):
+            raise DebugError("too many arguments for the format")
+        self.emit("".join(out))
+
+    def emit(self, s):
+        """Write without adding a newline; batch mode ends an open line before
+        echoing the next command."""
+        sys.stdout.write(s)
+        sys.stdout.flush()
+        if s:
+            self.open_line = not s.endswith("\n")
+
     def do_whatis(self, arg):
         """Type of an expression: whatis EXPR"""
         self.need_halted()
@@ -2444,7 +2553,11 @@ def main():
         cmds += [ln.rstrip("\n") for ln in open(a.script) if ln.strip() and not ln.startswith("#")]
     try:
         for c in cmds:
+            if getattr(d, "open_line", False):
+                print()
+                d.open_line = False
             print(f"{d.prompt}{c}")
+            d.open_line = False
             if d.onecmd(c):
                 return
         if a.batch:

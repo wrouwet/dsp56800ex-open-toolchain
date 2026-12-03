@@ -113,6 +113,12 @@ SESSION_O0 = [
     ("continue", [r"Breakpoint 9, area2 \(\)"]),
     ("up", [r"main \(\) at demo.c:48"]),
     ("print local", [r"local = 104"]),
+    # printf / echo / output.
+    (r'printf "%d|%4x|%-3u|%c|%s|%5.2f|%%\n", local, table[1], table[0], 65, greeting, tri.scale',
+     [r"104\|  14\|10 \|A\|hello\| 1\.50\|%"]),
+    (r"echo [\x41\t\"b\"]\n", [r'\[A\t"b"\]']),
+    ("output table[2]", [r"\n30\n"]),
+    ("output/x tri.pts[1].x", [r"\n0x4\b"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
