@@ -8,6 +8,7 @@ static volatile int16_t vin[64];
 static int16_t a16[64];
 static int32_t a32[48];
 static int32_t m[6][6];
+static int16_t mat[40][8];
 
 __attribute__((noinline)) static void sink(int32_t v) { (void)v; }
 
@@ -74,6 +75,42 @@ __attribute__((noinline)) static void strided_pair(int16_t *x, int16_t n, int16_
     }
 }
 
+/* Column dot products (a row times a matrix column, stride 8): rolled at
+ * 16+ terms, they become REP over a dual-read MAC with X:(Rn)+N. */
+__attribute__((noinline)) static int32_t col_dot(const int16_t *row, int16_t col)
+{
+    int32_t s = 0;
+    for (int16_t k = 0; k < 20; k++)
+        s += (int32_t)row[k] * mat[k][col];
+    return s;
+}
+
+__attribute__((noinline)) static void col_dots(const int16_t *row, int32_t *out)
+{
+    for (int16_t j = 0; j < 8; j++) {
+        int32_t s = 0;
+        for (int16_t k = 0; k < 40; k++)
+            s += (int32_t)row[k] * mat[k][j];
+        out[j] = s;
+    }
+}
+
+/* Stride 3 through a flat array, 20 terms (within a16's 64), and the pointer
+ * used after. */
+__attribute__((noinline)) static int32_t stride3_dot(const int16_t *x, const int16_t *y,
+                                                     const int16_t **end)
+{
+    int32_t s = 0;
+    const int16_t *p = x, *q = y;
+    for (int16_t k = 0; k < 20; k++) {
+        s += (int32_t)*p * *q;
+        p += 3;
+        q++;
+    }
+    *end = p;
+    return s;
+}
+
 /* A distance with a call in the loop (N and the pointers live across it). */
 __attribute__((noinline)) static void with_call(int32_t *x, int16_t n, int16_t d)
 {
@@ -132,6 +169,22 @@ void run_tests(void)
         for (unsigned i = 0; i < 64; i += 4)
             RS16(a16[i]);
     }
+
+    for (unsigned r = 0; r < 40; r++)
+        for (unsigned c = 0; c < 8; c++)
+            mat[r][c] = (int16_t)(vin[(r * 8 + c) & 63] ^ (int16_t)(r * 77 + c));
+    reset();
+    for (int16_t c = 0; c < 8; c += 3)
+        R32(col_dot(a16 + c, c));
+    int32_t outs[8];
+    col_dots(a16 + 5, outs);
+    for (unsigned j = 0; j < 8; j++)
+        R32(outs[j]);
+    const int16_t *end;
+    R32(stride3_dot(a16 + 1, a16 + 20, &end));
+    R16(end - a16);
+    R32(stride3_dot(a16, (const int16_t *)mat, &end));
+    R16(end - a16);
 
     reset();
     with_call(a32, 20, 7);

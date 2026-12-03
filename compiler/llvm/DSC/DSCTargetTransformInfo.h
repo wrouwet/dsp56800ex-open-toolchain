@@ -9,7 +9,11 @@
 // Cost hooks for the IR optimizers. Full unrolling is capped at the -O2
 // threshold for every level: with four accumulators, an unrolled multiply-
 // accumulate loop (matmul8 at -O3) hoists and spills its operands, while the
-// rolled loop becomes REP + MAC or DO.
+// rolled loop becomes REP + MAC or DO. A multiply-accumulate loop of 16 or
+// more iterations is not fully unrolled at all: rolled, it becomes one REP
+// over a dual-read MAC (about one cycle per product); neither are the loops
+// around it. (At 8 iterations, matmul8 measured 5.56 cycles per MAC
+// unrolled and 6.53 as REP, whose setup includes parking R0/R3.)
 //
 //===----------------------------------------------------------------------===//
 
@@ -19,7 +23,10 @@
 #include "DSCSubtarget.h"
 #include "DSCTargetMachine.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
+#include "llvm/IR/PatternMatch.h"
 
 namespace llvm {
 class DSCTTIImpl final : public BasicTTIImplBase<DSCTTIImpl> {
@@ -44,6 +51,39 @@ public:
     BaseT::getUnrollingPreferences(L, SE, UP, ORE);
     UP.Threshold = std::min(UP.Threshold, 150u);
     UP.Partial = UP.Runtime = false;
+    // Nor the loops around one: unrolled, they keep a pointer per copy live
+    // and the REP's registers are gone.
+    SmallVector<const Loop *, 4> Work{L};
+    while (!Work.empty()) {
+      const Loop *X = Work.pop_back_val();
+      if (X->isInnermost()) {
+        if (X->getNumBlocks() == 1 && SE.getSmallConstantTripCount(X) >= 16 &&
+            isMacReduction(X)) {
+          UP.Threshold = 0;
+          return;
+        }
+      } else {
+        Work.append(X->begin(), X->end());
+      }
+    }
+  }
+
+private:
+  // sum += (i32)(i16 load) * (i32)(i16 load), the sum carried by a PHI.
+  static bool isMacReduction(const Loop *L) {
+    using namespace PatternMatch;
+    for (const PHINode &P : L->getHeader()->phis()) {
+      if (!P.getType()->isIntegerTy(32))
+        continue;
+      for (const Value *In : P.incoming_values()) {
+        const Value *A, *B;
+        if (match(In, m_c_Add(m_Specific(&P),
+                              m_Mul(m_SExt(m_Load(m_Value(A))),
+                                    m_SExt(m_Load(m_Value(B)))))))
+          return true;
+      }
+    }
+    return false;
   }
 };
 } // namespace llvm

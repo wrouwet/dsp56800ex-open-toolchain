@@ -597,6 +597,16 @@ let Constraints = "$acc = $d, $yin = $y, $x0in = $x0, $rf = $rfw, $r3 = $r3w",
 def MACDR : DSCInst<(outs ACCf:$d, DR16:$y, DR16:$x0, AGU:$rfw, AGU:$r3w),
                     (ins ACCf:$acc, DR16:$yin, DR16:$x0in, AGU:$rf, AGU:$r3),
                     "mac\t$yin,$x0in,$d X:($rf)+,$y X:($r3)+,$x0", []>;
+// The same with the first stream stepping by N (a strided operand, e.g. a
+// matrix column): X:(R0|R1|R4)+N; with R4 the first value must go to Y0.
+let Constraints = "$acc = $d, $yin = $y, $x0in = $x0, $rf = $rfw, $r3 = $r3w",
+    Defs = [SR], Uses = [N], mayLoad = 1 in
+def MACDRN : DSCInst<(outs ACCf:$d, DR16:$y, DR16:$x0, AGU:$rfw, AGU:$r3w),
+                     (ins ACCf:$acc, DR16:$yin, DR16:$x0in, AGU:$rf, AGU:$r3),
+                     "mac\t$yin,$x0in,$d X:($rf)+N,$y X:($r3)+,$x0", []>;
+let Constraints = "$base = $wb", Uses = [N], mayLoad = 1, hasSideEffects = 0 in
+def LD16piN : DSCInst<(outs DRf:$dst, AGU:$wb), (ins AGU:$base),
+                      "move.w\tX:($base)+N,$dst", []>;
 }
 let hasSideEffects = 1 in
 def REPr : DSCInst<(outs), (ins DR16:$cnt), "rep\t$cnt", []>;

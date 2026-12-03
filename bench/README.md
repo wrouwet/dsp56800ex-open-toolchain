@@ -118,7 +118,13 @@ cycles per output, including saving a borrowed pointer register). Still open:
 - **Unrolling:** full unrolling is capped at the -O2 threshold at every
   level (DSCTargetTransformInfo.h). At -O3 the default threshold unrolled
   matmul8's inner loop, hoisted all 64 `mb` values and spilled them: 10.8
-  cycles per MAC, now 5.6 as at -O2. Still open: matmul8 at -Os (8.0).
+  cycles per MAC, now 5.6 as at -O2.
+- **Strided multiply-accumulate:** a rolled loop that multiplies a unit-step
+  stream by a stream with a constant stride (a matrix column) becomes one
+  `REP` over `mac ... X:(R0)+N,Y1 X:(R3)+,X0`, with N = the stride (R0/R3
+  borrowed and parked if they are in use). matmul8 at -Os: 7.5 -> 6.6 cycles
+  per MAC. Loops of 16 or more such products are not fully unrolled; at 8
+  (matmul8 at -O2) unrolling measured better (5.6 against 6.5).
 - **Parallel moves:** the fractional `MAC` (not `IMAC.L`) can load both
   operands of the next product in the same instruction; that needs Q15
   fractional semantics (`<< 1`, saturation), so it would come from

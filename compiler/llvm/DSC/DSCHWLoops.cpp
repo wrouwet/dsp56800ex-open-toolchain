@@ -146,13 +146,36 @@ void DSCHWLoops::hintRepMac(MachineBasicBlock *MBB) {
   for (MachineInstr &MI : *MBB)
     if (!MI.isMetaInstruction() && !MI.isTerminator() && !MI.isPHI())
       Body.push_back(&MI);
-  if (Body.size() != 3 || Body[0]->getOpcode() != DSC::LD16pi ||
-      Body[1]->getOpcode() != DSC::LD16pi || Body[2]->getOpcode() != DSC::IMACL)
-    return;
   auto Hint = [&](const MachineOperand &MO, MCRegister R) {
     if (MO.isReg() && MO.getReg().isVirtual())
       MRI->setSimpleHint(MO.getReg(), R);
   };
+  // Strided form (tryRepMac): the stepped pointer in R0 (X:(R0)+N), the
+  // post-incremented one in R3.
+  if (Body.size() == 4) {
+    MachineInstr *P = nullptr, *S = nullptr, *M = nullptr, *A = nullptr;
+    for (MachineInstr *MI : Body)
+      switch (MI->getOpcode()) {
+      case DSC::LD16pi: P = MI; break;
+      case DSC::LD16ri: S = MI; break;
+      case DSC::IMACL: M = MI; break;
+      case DSC::ADDAri: A = MI; break;
+      default: return;
+      }
+    if (!P || !S || !M || !A)
+      return;
+    Hint(S->getOperand(1), DSC::R0);
+    Hint(A->getOperand(0), DSC::R0);
+    Hint(A->getOperand(1), DSC::R0);
+    Hint(P->getOperand(1), DSC::R3);
+    Hint(P->getOperand(2), DSC::R3);
+    Hint(M->getOperand(0), DSC::A10);
+    Hint(M->getOperand(1), DSC::A10);
+    return;
+  }
+  if (Body.size() != 3 || Body[0]->getOpcode() != DSC::LD16pi ||
+      Body[1]->getOpcode() != DSC::LD16pi || Body[2]->getOpcode() != DSC::IMACL)
+    return;
   Hint(Body[0]->getOperand(1), DSC::R0);
   Hint(Body[0]->getOperand(2), DSC::R0);
   Hint(Body[1]->getOperand(1), DSC::R3);
@@ -345,23 +368,61 @@ bool DSCHWLoops::runOnMachineFunction(MachineFunction &MF) {
   return Changed;
 }
 
-// A body of exactly two post-increment word loads and an IMAC.L of the two
-// values: replace the loop with REP and a dual-read fractional MAC.
+// A body of two word loads and an IMAC.L of the two values: replace the
+// loop with REP and a dual-read fractional MAC. Either both loads post-
+// increment by one, or one does and the other is a load at offset 0 from a
+// pointer that an ADDA #K then steps (a strided operand, e.g. a matrix
+// column): that one becomes the first read, X:(Rn)+N with N = K.
 static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
                       Register Count, const TargetInstrInfo *TII,
                       const TargetRegisterInfo *TRI) {
-  SmallVector<MachineInstr *, 3> Body;
+  SmallVector<MachineInstr *, 4> Body;
   for (MachineInstr &MI : MBB)
     if (!MI.isMetaInstruction())
       Body.push_back(&MI);
-  if (Body.size() != 3 || Body[0]->getOpcode() != DSC::LD16pi ||
-      Body[1]->getOpcode() != DSC::LD16pi || Body[2]->getOpcode() != DSC::IMACL)
+  MachineInstr *L1 = nullptr, *L2 = nullptr, *M = nullptr, *Step = nullptr;
+  int64_t K = 0;
+  if (Body.size() == 3 && Body[0]->getOpcode() == DSC::LD16pi &&
+      Body[1]->getOpcode() == DSC::LD16pi && Body[2]->getOpcode() == DSC::IMACL) {
+    L1 = Body[0];
+    L2 = Body[1];
+    M = Body[2];
+  } else if (Body.size() == 4) {
+    MachineInstr *S = nullptr;
+    for (MachineInstr *MI : Body) {
+      switch (MI->getOpcode()) {
+      case DSC::LD16pi: L2 = L2 ? nullptr : MI; break;
+      case DSC::LD16ri: S = MI; break;
+      case DSC::IMACL: M = MI; break;
+      case DSC::ADDAri: Step = MI; break;
+      default: return false;
+      }
+    }
+    if (!L2 || !S || !M || !Step || !S->getOperand(2).isImm() ||
+        S->getOperand(2).getImm() != 0 || !Step->getOperand(2).isImm())
+      return false;
+    Register Rc = S->getOperand(1).getReg();
+    K = Step->getOperand(2).getImm();
+    if (Step->getOperand(0).getReg() != Rc || Step->getOperand(1).getReg() != Rc ||
+        K == 0 || !isInt<16>(K))
+      return false;
+    // The load must use the pointer before the step.
+    bool SeenS = false;
+    for (MachineInstr *MI : Body) {
+      SeenS |= MI == S;
+      if (MI == Step && !SeenS)
+        return false;
+    }
+    L1 = S;
+  } else {
     return false;
-  MachineInstr *L1 = Body[0], *L2 = Body[1], *M = Body[2];
+  }
+  bool Strided = Step != nullptr;
   Register Acc = M->getOperand(0).getReg();
   if (Acc != DSC::A10 && Acc != DSC::B10)
     return false;
-  Register D1 = L1->getOperand(0).getReg(), R1 = L1->getOperand(2).getReg();
+  Register D1 = L1->getOperand(0).getReg(),
+           R1 = L1->getOperand(Strided ? 1 : 2).getReg();
   Register D2 = L2->getOperand(0).getReg(), R2 = L2->getOperand(2).getReg();
   Register Ma = M->getOperand(2).getReg(), Mb = M->getOperand(3).getReg();
   if (D1 == D2 || R1 == R2 || !((Ma == D1 && Mb == D2) || (Ma == D2 && Mb == D1)))
@@ -378,14 +439,24 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
     return false; // the last loaded values are used after the loop
   auto IsFirst = [](Register R) { return R == DSC::R0 || R == DSC::R1 || R == DSC::R4; };
 
-  // First read through R0/R1/R4, second through R3; rename if needed.
+  // First read through R0/R1/R4, second through R3; rename if needed. A
+  // strided stream must be the first; it steps by N, which must be free or
+  // be that stream's own pointer (moved to the first-read register).
   Register RF = R1, RS = R2;
-  if (!(IsFirst(RF) && RS == DSC::R3) && IsFirst(R2) && R1 == DSC::R3)
+  if (!Strided && !(IsFirst(RF) && RS == DSC::R3) && IsFirst(R2) && R1 == DSC::R3)
     std::swap(RF, RS);
+  if (Strided && RF != DSC::N &&
+      (LiveOut.contains(DSC::N) || RS == DSC::N || TRI->regsOverlap(DSC::N, Count)))
+    return false;
   Register NewF = RF, NewS = RS;
+  // R3 may be borrowed too (parked like R0/R1 below) when it holds a value
+  // needed after the loop.
+  Register BorrowS;
   if (NewS != DSC::R3) {
-    if (!Free(DSC::R3) || RF == DSC::R3)
+    if (RF == DSC::R3)
       return false;
+    if (!Free(DSC::R3))
+      BorrowS = DSC::R3;
     NewS = DSC::R3;
   }
   // Borrowed: R0 or R1 holds a value needed after the loop; park it in a
@@ -402,28 +473,34 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
           Borrowed = R;
           break;
         }
-      for (Register T : {DSC::C10, DSC::D10, DSC::B10, DSC::A10})
-        if (!LiveOut.contains(T) && !TRI->regsOverlap(T, Acc) &&
-            !TRI->regsOverlap(T, Count) && !TRI->regsOverlap(T, D1) &&
-            !TRI->regsOverlap(T, D2)) {
-          Park = T;
-          break;
-        }
       if (!Borrowed)
         return false;
       NewF = Borrowed; // parked in Park, or on the stack if no accumulator is free
     }
   }
+  // Parking places: free accumulators, else the stack.
+  auto FindPark = [&](Register Other) {
+    for (Register T : {DSC::C10, DSC::D10, DSC::B10, DSC::A10})
+      if (!LiveOut.contains(T) && !TRI->regsOverlap(T, Acc) &&
+          !TRI->regsOverlap(T, Count) && !TRI->regsOverlap(T, D1) &&
+          !TRI->regsOverlap(T, D2) && T != Other)
+        return T;
+    return Register();
+  };
+  if (Borrowed)
+    Park = FindPark(Register());
+  Register ParkS = BorrowS ? FindPark(Park) : Register();
   // Data registers: Yf (Y0 or Y1) for the first stream, X0 for the second.
   auto FreeData = [&](Register R) {
     return !LiveOut.contains(R) && !TRI->regsOverlap(R, Count);
   };
   if (!FreeData(DSC::X0))
     return false;
+  // With R4 as the first pointer, the dual read only encodes Y0 (table A-15).
   Register YF;
   if (FreeData(DSC::Y0))
     YF = DSC::Y0;
-  else if (FreeData(DSC::Y1))
+  else if (FreeData(DSC::Y1) && NewF != DSC::R4)
     YF = DSC::Y1;
   else
     return false;
@@ -434,23 +511,34 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
   MachineBasicBlock::iterator I = MBB.end();
   auto B = [&](unsigned Opc) { return BuildMI(MBB, I, DL, TII->get(Opc)); };
   B(DSC::DECW).addDef(Count).addReg(Count);
-  if (Borrowed && Park) {
+  // Borrowed registers without a free accumulator go to the stack: X:(SP)
+  // and X:(SP-2) after ADDA #2*n,SP (SP is odd, a long through X:(SP-k) is
+  // addressed by its upper word); interrupts push above SP.
+  SmallVector<Register, 2> Stacked;
+  if (Borrowed && !Park)
+    Stacked.push_back(Borrowed);
+  if (BorrowS && !ParkS)
+    Stacked.push_back(BorrowS);
+  if (Borrowed && Park)
     B(DSC::MOVAL).addDef(Park).addReg(Borrowed);
-  } else if (Borrowed) {
-    // X:(SP) after ADDA #2,SP: the two new words (SP is odd, a long through
-    // X:(SP-k) is addressed by its upper word); interrupts push above SP.
-    B(DSC::ADDSPi).addImm(2);
-    B(DSC::STAfi).addReg(Borrowed).addReg(DSC::SP).addImm(0);
+  if (BorrowS && ParkS)
+    B(DSC::MOVAL).addDef(ParkS).addReg(BorrowS);
+  if (!Stacked.empty()) {
+    B(DSC::ADDSPi).addImm(2 * Stacked.size());
+    for (unsigned I2 = 0; I2 < Stacked.size(); ++I2)
+      B(DSC::STAfi).addReg(Stacked[I2]).addReg(DSC::SP).addImm(2 * I2);
   }
   if (NewF != RF)
     B(DSC::TFRA).addDef(NewF).addReg(RF);
   if (NewS != RS)
     B(DSC::TFRA).addDef(NewS).addReg(RS);
+  if (Strided)
+    B(DSC::MOVAri).addDef(DSC::N).addImm(K);
   B(DSC::ASL36).addDef(Acc).addReg(Acc);
-  B(DSC::LD16pi).addDef(YF).addDef(NewF).addReg(NewF);
+  B(Strided ? DSC::LD16piN : DSC::LD16pi).addDef(YF).addDef(NewF).addReg(NewF);
   B(DSC::LD16pi).addDef(DSC::X0).addDef(NewS).addReg(NewS);
   B(DSC::REPr).addReg(Count);
-  B(DSC::MACDR)
+  B(Strided ? DSC::MACDRN : DSC::MACDR)
       .addDef(Acc).addDef(YF).addDef(DSC::X0).addDef(NewF).addDef(NewS)
       .addReg(Acc).addReg(YF).addReg(DSC::X0).addReg(NewF).addReg(NewS);
   B(DSC::MACF).addDef(Acc).addReg(Acc).addReg(YF).addReg(DSC::X0);
@@ -461,11 +549,14 @@ static bool tryRepMac(MachineBasicBlock &MBB, MachineBasicBlock *Exit,
     B(DSC::TFRA).addDef(RF).addReg(NewF);
   if (NewS != RS && LiveOut.contains(RS))
     B(DSC::TFRA).addDef(RS).addReg(NewS);
-  if (Borrowed && Park) {
+  if (Borrowed && Park)
     B(DSC::MOVLA).addDef(Borrowed).addReg(Park);
-  } else if (Borrowed) {
-    B(DSC::LDAfi).addDef(Borrowed).addReg(DSC::SP).addImm(0);
-    B(DSC::SUBSPi).addImm(2);
+  if (BorrowS && ParkS)
+    B(DSC::MOVLA).addDef(BorrowS).addReg(ParkS);
+  if (!Stacked.empty()) {
+    for (unsigned I2 = 0; I2 < Stacked.size(); ++I2)
+      B(DSC::LDAfi).addDef(Stacked[I2]).addReg(DSC::SP).addImm(2 * I2);
+    B(DSC::SUBSPi).addImm(2 * Stacked.size());
   }
   MBB.removeSuccessor(&MBB);
   if (!MBB.isLayoutSuccessor(Exit))
