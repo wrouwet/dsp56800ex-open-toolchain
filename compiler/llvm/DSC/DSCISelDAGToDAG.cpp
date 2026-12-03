@@ -39,6 +39,8 @@ private:
   bool splitOffset(SDValue Addr, SDValue &Base, int64_t &Off);
   bool SelectAddrFI(SDValue Addr, SDValue &Base, SDValue &Off);
   bool SelectAddrW(SDValue Addr, SDValue &Base, SDValue &Off);
+  bool SelectAddrWN(SDValue Addr, SDValue &Base, SDValue &Idx);
+  bool SelectAddrLN(SDValue Addr, SDValue &Base, SDValue &Idx);
   bool SelectAddrB(SDValue Addr, SDValue &Base, SDValue &Off);
   bool selectAbs(SDValue Addr, SDValue &Out, bool Word);
   bool SelectAbsW(SDValue Addr, SDValue &Out) { return selectAbs(Addr, Out, true); }
@@ -95,6 +97,22 @@ bool DSCDAGToDAGISel::SelectAddrFI(SDValue Addr, SDValue &Base, SDValue &Off) {
   return true;
 }
 
+// (w + d) << 1 with neither a constant: X:(Rn+N), w in Rn, d in N
+// (DSCWordAddr: an access at a loop-invariant distance d from the word-address
+// induction variable w).
+static bool isAddrWN(SDValue Addr, SDValue &W, SDValue &D) {
+  if (Addr.getOpcode() != ISD::SHL || !isa<ConstantSDNode>(Addr.getOperand(1)) ||
+      Addr.getConstantOperandVal(1) != 1)
+    return false;
+  SDValue S = Addr.getOperand(0);
+  if (S.getOpcode() != ISD::ADD || isa<ConstantSDNode>(S.getOperand(0)) ||
+      isa<ConstantSDNode>(S.getOperand(1)))
+    return false;
+  W = S.getOperand(0);
+  D = S.getOperand(1);
+  return true;
+}
+
 bool DSCDAGToDAGISel::SelectAddrW(SDValue Addr, SDValue &Base, SDValue &Off) {
   SDValue B;
   int64_t O;
@@ -112,6 +130,25 @@ bool DSCDAGToDAGISel::SelectAddrW(SDValue Addr, SDValue &Base, SDValue &Off) {
   else
     Base = SDValue(CurDAG->getMachineNode(DSC::LSRA, DL, MVT::i32, B), 0);
   Off = CurDAG->getSignedTargetConstant(O / 2, DL, MVT::i32);
+  return true;
+}
+
+bool DSCDAGToDAGISel::SelectAddrWN(SDValue Addr, SDValue &Base, SDValue &Idx) {
+  return isAddrWN(Addr, Base, Idx);
+}
+
+// Longs: (w + (n << 1)) << 1, X:(Rn+N) with n in N (the hardware doubles N).
+bool DSCDAGToDAGISel::SelectAddrLN(SDValue Addr, SDValue &Base, SDValue &Idx) {
+  SDValue W, D;
+  if (!isAddrWN(Addr, W, D))
+    return false;
+  if (D.getOpcode() != ISD::SHL && W.getOpcode() == ISD::SHL)
+    std::swap(W, D);
+  if (D.getOpcode() != ISD::SHL || !isa<ConstantSDNode>(D.getOperand(1)) ||
+      D.getConstantOperandVal(1) != 1)
+    return false;
+  Base = W;
+  Idx = D.getOperand(0);
   return true;
 }
 

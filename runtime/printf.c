@@ -11,11 +11,15 @@ struct out {
     size_t size, len;
 };
 
-/* Weak default: output goes nowhere until the program provides one. */
+/* Weak default: output goes nowhere until the program provides one.
+ * Compilers that ignore the weak attribute can leave it out with
+ * -DDSC_NO_DEFAULT_PUTCHAR (the program must then define __dsc_putchar). */
+#ifndef DSC_NO_DEFAULT_PUTCHAR
 __attribute__((weak)) void __dsc_putchar(char c)
 {
     (void)c;
 }
+#endif
 
 static void emit(struct out *o, char c)
 {

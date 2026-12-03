@@ -31,7 +31,11 @@ typedef ee_u32         ee_ptr_int;
 typedef size_t         ee_size_t;
 typedef ee_u32         ee_f32;  /* unused without HAS_FLOAT */
 
-#define align_mem(x) (void *)(4 + (((ee_ptr_int)(x)-1) & ~3))
+/* Round up to 4 bytes through char *, which is a byte address in every DSC
+ * data model (with word pointers for other types, an integer round trip of
+ * a non-char pointer would mix word and byte addresses). */
+#define align_mem(x) \
+    (void *)((char *)(x) + ((4 - ((ee_ptr_int)(char *)(x) & 3)) & 3))
 
 #define CORETIMETYPE ee_u32
 typedef ee_u32 CORE_TICKS;      /* core cycles (100 MHz) */

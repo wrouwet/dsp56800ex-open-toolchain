@@ -13,7 +13,9 @@
 //
 //   - A web grows from each value copied to an address register, back
 //     through PHIs, copies, additions of a constant (ADD.L #, INC.L, DEC.L,
-//     or ADD of a MOVE.L # constant; -> ADDA), LSRR #1 of a
+//     or ADD of a MOVE.L # constant; -> ADDA), additions of any other
+//     value (-> ADDA Rm,Rn, the value copied to an address register: a
+//     variable step, which MachineLICM then hoists), LSRR #1 of a
 //     byte address (-> LSRA) and constants (-> MOVE.L #,Rn).
 //   - If every definition in the web converts, its registers become AGU
 //     registers; other users get a copy back to an accumulator.
@@ -31,11 +33,17 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/InitializePasses.h"
+#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "dsc-agu-opt"
+
+static cl::opt<bool> HoistCopies("dsc-agu-hoist", cl::Hidden, cl::init(true),
+                                 cl::desc("Hoist loop-invariant copies to the AGU"));
 
 namespace {
 class DSCAGUOpt : public MachineFunctionPass {
@@ -48,6 +56,12 @@ public:
   }
 
   bool runOnMachineFunction(MachineFunction &MF) override;
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.addRequired<MachineLoopInfoWrapperPass>();
+    AU.addPreserved<MachineLoopInfoWrapperPass>();
+    MachineFunctionPass::getAnalysisUsage(AU);
+  }
 
 private:
   MachineRegisterInfo *MRI = nullptr;
@@ -67,13 +81,17 @@ private:
   void convertWeb(const SetVector<Register> &Web);
   bool moveWebs(MachineFunction &MF);
   bool postIncrement(MachineFunction &MF);
+  bool hoistCopies(MachineFunction &MF, MachineLoopInfo &MLI);
 };
 } // namespace
 
 char DSCAGUOpt::ID = 0;
 
-INITIALIZE_PASS(DSCAGUOpt, DEBUG_TYPE, "DSC AGU pointer arithmetic", false,
-                false)
+INITIALIZE_PASS_BEGIN(DSCAGUOpt, DEBUG_TYPE, "DSC AGU pointer arithmetic", false,
+                      false)
+INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
+INITIALIZE_PASS_END(DSCAGUOpt, DEBUG_TYPE, "DSC AGU pointer arithmetic", false,
+                    false)
 
 FunctionPass *llvm::createDSCAGUOptPass() { return new DSCAGUOpt(); }
 
@@ -136,6 +154,24 @@ bool DSCAGUOpt::collectWeb(Register Seed, SetVector<Register> &Web) const {
         break;
       if (constantOf(A, Imm) && Add(B))
         break;
+      // Pointer plus a variable (a variable step, or base + index outside
+      // the loop): the pointer side joins the web, the other is copied to an
+      // address register. Prefer as the pointer a value already in the web,
+      // a PHI (an induction variable) or a copy from the AGU.
+      if (!constantOf(A, Imm) && !constantOf(B, Imm)) {
+        auto IsPtr = [&](Register X) {
+          if (Web.count(X) || isAGU(X))
+            return true;
+          MachineInstr *XD = X.isVirtual() ? MRI->getVRegDef(X) : nullptr;
+          return XD && (XD->isPHI() ||
+                        (XD->isCopy() && (isAGU(XD->getOperand(1).getReg()) ||
+                                          XD->getOperand(1).getReg().isPhysical())));
+        };
+        if (IsPtr(B) && !IsPtr(A))
+          std::swap(A, B);
+        if (Add(A))
+          break;
+      }
       return false;
     }
     case DSC::ADD32ri:
@@ -195,6 +231,20 @@ void DSCAGUOpt::convertWeb(const SetVector<Register> &Web) {
     switch (Def->getOpcode()) {
     case DSC::ADD32rr: {
       Register A = Def->getOperand(1).getReg(), B = Def->getOperand(2).getReg();
+      if (!constantOf(A, Imm) && !constantOf(B, Imm)) {
+        // ADDA Rm,Rn: the operand outside the web goes to an address register.
+        if (!Web.count(A) && !isAGU(A))
+          std::swap(A, B);
+        Register Step = B;
+        if (!Web.count(B) && !isAGU(B)) {
+          // Not N: N holds X:(Rn+N) distances.
+          Step = MRI->createVirtualRegister(&DSC::AGURRegClass);
+          BuildMI(MBB, *Def, DL, TII->get(TargetOpcode::COPY), Step).addReg(B);
+        }
+        BuildMI(MBB, *Def, DL, TII->get(DSC::ADDArr), R).addReg(A).addReg(Step);
+        Def->eraseFromParent();
+        break;
+      }
       if (!(constantOf(B, Imm) && Web.count(A)) &&
           !(constantOf(B, Imm) && isAGU(A)))
         std::swap(A, B);
@@ -353,6 +403,45 @@ bool DSCAGUOpt::postIncrement(MachineFunction &MF) {
   return Changed;
 }
 
+// Copies of a loop-invariant accumulator value to an address register (an
+// X:(Rn+N) distance, a variable step) are made where instruction selection
+// needed them, inside the loop; MachineLICM leaves copies alone. Move them
+// to the preheader, one per value and register class.
+bool DSCAGUOpt::hoistCopies(MachineFunction &MF, MachineLoopInfo &MLI) {
+  bool Changed = false;
+  for (MachineLoop *L : MLI.getLoopsInPreorder()) {
+    MachineBasicBlock *Pre = L->getLoopPreheader();
+    if (!Pre)
+      continue;
+    DenseMap<std::pair<unsigned, const TargetRegisterClass *>, Register> Hoisted;
+    for (MachineBasicBlock *MBB : L->blocks()) {
+      for (MachineInstr &MI : llvm::make_early_inc_range(*MBB)) {
+        if (!MI.isCopy())
+          continue;
+        Register Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+        if (!Dst.isVirtual() || !isAGU(Dst) || !Src.isVirtual())
+          continue;
+        MachineInstr *Def = MRI->getVRegDef(Src);
+        if (!Def || L->contains(Def->getParent()))
+          continue;
+        const TargetRegisterClass *RC = MRI->getRegClass(Dst);
+        auto Key = std::make_pair(Src.id(), RC);
+        auto It = Hoisted.find(Key);
+        if (It != Hoisted.end()) {
+          MRI->replaceRegWith(Dst, It->second);
+          MI.eraseFromParent();
+        } else {
+          Pre->splice(Pre->getFirstTerminator(), MBB, MI.getIterator());
+          MI.getOperand(1).setIsKill(false);
+          Hoisted[Key] = Dst;
+        }
+        Changed = true;
+      }
+    }
+  }
+  return Changed;
+}
+
 bool DSCAGUOpt::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -360,5 +449,7 @@ bool DSCAGUOpt::runOnMachineFunction(MachineFunction &MF) {
   TII = MF.getSubtarget().getInstrInfo();
   bool Changed = moveWebs(MF);
   Changed |= postIncrement(MF);
+  if (HoistCopies)
+    Changed |= hoistCopies(MF, getAnalysis<MachineLoopInfoWrapperPass>().getLI());
   return Changed;
 }

@@ -54,8 +54,8 @@ performance run; code size is the whole program including the runtime):
 With the loop work of docs/compiler-notes.md (address registers, MAC,
 hardware loops, immediates) and multiplies whose operands are kept in
 A, B and C (so that `IMPY32` needs no saved registers), -O2 now gives
-95.35 = 0.954 CoreMark/MHz (6510 words), validated; -O3 0.964 (6654
-words) and -Os 0.740 (5495 words).
+104.46 = 1.045 CoreMark/MHz (6341 words), validated; -O3 1.051 (6486
+words) and -Os 0.806 (5361 words).
 
 These aren't published CoreMark scores: the CoreMark rules ask for a
 report in a set format. Some lines of CoreMark's own output (Total time,
@@ -82,7 +82,7 @@ MAC and hardware loops"):
 | fir     | 64 outputs x 32 taps, Q15           | 42.3 per tap  | 2.16 per tap  |
 | dot     | 256 Q15 products, 32-bit sum        | 37.2 per MAC  | 1.15 per MAC  |
 | matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
-| fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 181 per bfly  |
+| fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 141 per bfly  |
 | biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 110 per sample|
 
 What changed, in order of effect:
@@ -106,9 +106,11 @@ dual-read fractional `mac`: 1.15 cycles per product for the dot product,
 2.16 per tap for the FIR (its 32-tap inner loop pays a setup of about 20
 cycles per output, including saving a borrowed pointer register). Still open:
 
-- **FFT:** four streams with non-constant distances (more than the address
-  registers that the word-address pass takes on), a twiddle index with a
-  variable step, and 16-bit arithmetic with `asr` scaling.
+- **FFT:** 141 cycles per butterfly (134 at -Os): the second half of each
+  butterfly through `X:(Rn+N)`, the twiddle pointer stepping by a register.
+  Still open: the inner loop has a branch (the twiddle table lookup) so it
+  isn't a hardware loop, the 16-bit arithmetic is done in 32 bits with
+  shifts, and some values spill.
 - **Biquad:** 110 cycles per sample: two `IMPY64`, `ADC` for the 64-bit
   sums; the power-of-two coefficients become 64-bit shifts. A widened
   constant (InstCombine turns -12000 into 0x3FFFFFFFD120 when only bits

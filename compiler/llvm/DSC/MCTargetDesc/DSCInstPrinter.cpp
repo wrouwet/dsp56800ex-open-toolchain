@@ -127,6 +127,12 @@ void DSCInstPrinter::printMemRI(const MCInst *MI, unsigned OpNo,
   O << ')';
 }
 
+void DSCInstPrinter::printMemRN(const MCInst *MI, unsigned OpNo,
+                                raw_ostream &O) {
+  O << "X:(" << getRegisterName(MI->getOperand(OpNo).getReg()) << "+"
+    << getRegisterName(MI->getOperand(OpNo + 1).getReg()) << ')';
+}
+
 void DSCInstPrinter::printMemAbs(const MCInst *MI, unsigned OpNo,
                                  raw_ostream &O) {
   const MCOperand &Op = MI->getOperand(OpNo);

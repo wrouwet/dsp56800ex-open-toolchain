@@ -238,3 +238,13 @@ With all four, the dot product's inner loop is
     move.w  X:(R1)+,Y0
     move.w  X:(R0)+,Y1
     imac.l  Y1,Y0,A
+
+Accesses at a loop-invariant, non-constant distance from another stream
+(the two halves of an FFT butterfly, `x[k]` and `x[k + len/2]`, or two rows
+of a matrix) share its induction variable: DSCWordAddr writes their address
+as `(w + d) << 1` and instruction selection makes it `X:(Rn+N)`, with the
+distance in N (in longs for long accesses: the hardware doubles N there,
+docs/hardware-findings.md). A stream may also step by a loop-invariant
+register (`ADDA Rm,Rn`, e.g. an FFT twiddle index). DSCAGUOpt moves the
+copies of such loop-invariant values into address registers out of the loop.
+The 64-point FFT went from 182 to 141 cycles per butterfly.

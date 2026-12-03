@@ -112,6 +112,15 @@ def spoff : Operand<i32> {
   let PrintMethod = "printSPOff";
 }
 // X:(Rn+d): d in the unit of the access (words, or bytes for .BP).
+// X:(Rn+N): word address Rn plus a loop-invariant distance in N
+// (DSCWordAddr). Measured: word accesses address Rn + N, long accesses
+// Rn + 2 * N (N counts longs, like the encoded offset of X:(Rn+xxxx)), so
+// words come as (w + d) << 1 and longs as (w + (n << 1)) << 1. Tried
+// before the X:(Rn+d) forms (AddedComplexity), which take what they don't.
+def memrn : Operand<iPTR> {
+  let PrintMethod = "printMemRN";
+  let MIOperandInfo = (ops AGUR, NR);
+}
 def memri : Operand<iPTR> {
   let PrintMethod = "printMemRI";
   let MIOperandInfo = (ops AGU, i32imm);
@@ -129,6 +138,8 @@ def ACCABf : RegisterOperand<ACCAB, "printFullReg">;
 
 def AddrFI : ComplexPattern<iPTR, 2, "SelectAddrFI", [], []>;
 def AddrW  : ComplexPattern<iPTR, 2, "SelectAddrW", [], []>;
+def AddrWN : ComplexPattern<iPTR, 2, "SelectAddrWN", [], []>;
+def AddrLN : ComplexPattern<iPTR, 2, "SelectAddrLN", [], []>;
 def AddrB  : ComplexPattern<iPTR, 2, "SelectAddrB", [], []>;
 def AbsW   : ComplexPattern<iPTR, 1, "SelectAbsW", [], []>;
 def AbsB   : ComplexPattern<iPTR, 1, "SelectAbsB", [], []>;
@@ -267,6 +278,9 @@ def LD16fi  : DSCInst<(outs DRf:$dst), (ins memsp:$a), "move.w\t$a,$dst",
                       [(set DRf:$dst, (load AddrFI:$a))]>;
 def LD16ri  : DSCInst<(outs DRf:$dst), (ins memri:$a), "move.w\t$a,$dst",
                       [(set DRf:$dst, (load AddrW:$a))]>;
+let AddedComplexity = 10 in
+def LD16rn  : DSCInst<(outs DRf:$dst), (ins memrn:$a), "move.w\t$a,$dst",
+                      [(set DRf:$dst, (load AddrWN:$a))]>;
 def LD16abs : DSCInst<(outs DRf:$dst), (ins memabs:$a), "move.w\t$a,$dst",
                       [(set DRf:$dst, (load AbsW:$a))]>;
 def LDS8ri  : DSCInst<(outs DRf:$dst), (ins memri:$a), "move.bp\t$a,$dst",
@@ -286,6 +300,9 @@ def ST16fi  : DSCInst<(outs), (ins DR16:$src, memsp:$a), "move.w\t$src,$a",
                       [(store DR16:$src, AddrFI:$a)]>;
 def ST16ri  : DSCInst<(outs), (ins DR16:$src, memri:$a), "move.w\t$src,$a",
                       [(store DR16:$src, AddrW:$a)]>;
+let AddedComplexity = 10 in
+def ST16rn  : DSCInst<(outs), (ins DR16:$src, memrn:$a), "move.w\t$src,$a",
+                      [(store DR16:$src, AddrWN:$a)]>;
 def ST16abs : DSCInst<(outs), (ins DR16:$src, memabs:$a), "move.w\t$src,$a",
                       [(store DR16:$src, AbsW:$a)]>;
 def ST8ri   : DSCInst<(outs), (ins DR16:$src, memri:$a), "move.bp\t$src,$a",
@@ -391,6 +408,9 @@ def LD32fi  : DSCInst<(outs ACCf:$dst), (ins memsp:$a), "move.l\t$a,$dst",
                       [(set ACCf:$dst, (load AddrFI:$a))]>;
 def LD32ri  : DSCInst<(outs ACCf:$dst), (ins memri:$a), "move.l\t$a,$dst",
                       [(set ACCf:$dst, (load AddrW:$a))]>;
+let AddedComplexity = 10 in
+def LD32rn  : DSCInst<(outs ACCf:$dst), (ins memrn:$a), "move.l\t$a,$dst",
+                      [(set ACCf:$dst, (load AddrLN:$a))]>;
 def LD32abs : DSCInst<(outs ACCf:$dst), (ins memabs:$a), "move.l\t$a,$dst",
                       [(set ACCf:$dst, (load AbsW:$a))]>;
 }
@@ -400,6 +420,9 @@ def ST32fi  : DSCInst<(outs), (ins ACC:$src, memsp:$a), "move.l\t$src,$a",
                       [(store ACC:$src, AddrFI:$a)]>;
 def ST32ri  : DSCInst<(outs), (ins ACC:$src, memri:$a), "move.l\t$src,$a",
                       [(store ACC:$src, AddrW:$a)]>;
+let AddedComplexity = 10 in
+def ST32rn  : DSCInst<(outs), (ins ACC:$src, memrn:$a), "move.l\t$src,$a",
+                      [(store ACC:$src, AddrLN:$a)]>;
 def ST32abs : DSCInst<(outs), (ins ACC:$src, memabs:$a), "move.l\t$src,$a",
                       [(store ACC:$src, AbsW:$a)]>;
 }
@@ -433,10 +456,11 @@ let hasSideEffects = 0, Constraints = "$src = $dst" in
 def ADDAshort : DSCInst<(outs AGU:$dst), (ins AGU:$src, imm32:$imm),
                         "adda\t$imm,$dst", []>;
 
-// Pointer arithmetic in address registers (DSCAGUOpt moves it there).
-let hasSideEffects = 0 in
+// Pointer arithmetic in address registers (DSCAGUOpt moves it there):
+// ADDA Rm,Rn adds Rm to Rn (the three-operand form writes only N).
+let hasSideEffects = 0, Constraints = "$src = $dst" in
 def ADDArr : DSCInst<(outs AGU:$dst), (ins AGU:$src, AGU:$rhs),
-                     "adda\t$rhs,$src,$dst", []>;
+                     "adda\t$rhs,$dst", []>;
 
 // Word and long accesses with post-increment: X:(Rn)+ adds 1 for a word and
 // 2 for a long. Formed by DSCAGUOpt from an access at offset 0 and an

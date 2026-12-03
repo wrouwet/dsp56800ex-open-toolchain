@@ -151,3 +151,13 @@ product in the destination accumulator (C10) and the lower 32 bits in Y
 (Y1:Y0). IMPY64UU does the same for unsigned operands. Checked against the
 host's 64-bit products for every pair of the test values, including
 0x80000000 x 0x80000000 (tests/c/t_mul64.c).
+
+## 10. X:(Rn+N) long accesses address Rn + 2 * N
+
+`move.w X:(Rn+N),...` reads the word at Rn + N, but `move.l X:(Rn+N),...`
+(and the store) addresses the long at Rn + 2 * N: for longs, N counts longs,
+as the encoded offset of `X:(Rn+xxxx)` does. Measured with N from -4 to 7
+(tests/c/t_rnn.c). The compiler keeps accesses at one loop-invariant
+distance to a single size and loads N with the distance in words for word
+accesses and in longs for long accesses.
+

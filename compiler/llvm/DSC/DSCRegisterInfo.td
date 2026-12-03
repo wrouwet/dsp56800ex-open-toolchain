@@ -88,6 +88,8 @@ def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;
 def DRXY : RegisterClass<"DSC", [i16], 16, (add Y0, Y1, X0)>;
 // JMP (N) is the only indirect jump.
 def NR : RegisterClass<"DSC", [i32], 32, (add N)>;
+// Base registers of X:(Rn+N).
+def AGUR : RegisterClass<"DSC", [i32], 32, (add R0, R1, R2, R3, R4, R5)>;
 
 def CCR : RegisterClass<"DSC", [i16], 16, (add SR)> {
   let CopyCost = -1;

@@ -277,6 +277,16 @@ class DebugInfo:
         fn = self.function_at(pc)
         if fn is None or fn.die is None or not fn.lo <= addr < fn.hi:
             return None
+        if line == 0:
+            # Line 0 = compiler-made code (e.g. a hoisted copy): use a row at
+            # the same address with a real line, else the nearest one before
+            # it in the function, as gdb shows the surrounding statement.
+            for i in range(lo - 1, -1, -1):
+                a2, f2, l2, s2 = self.lines[i]
+                if a2 < fn.lo:
+                    break
+                if l2:
+                    return self.files[f2], l2, s2 if a2 == addr else 0, addr
         return self.files[f], line, stmt, addr
 
     def is_line_start(self, pc):
