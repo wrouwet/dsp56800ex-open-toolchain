@@ -40,8 +40,9 @@ used; the listing gives addresses, words and source.
 """
 import argparse
 import ast
-import operator
+import hashlib
 import json
+import operator
 import os
 import re
 import struct
@@ -724,9 +725,16 @@ def main():
         image += [0xFFFF] * (layout.text_end + len(data) - lo - len(image))
         image[layout.text_end - lo:layout.text_end - lo + len(data)] = data
         hi = lo + len(image)
+    blob = struct.pack(f"<{len(image)}H", *image)
     if a.out:
-        open(a.out, "wb").write(struct.pack(f"<{len(image)}H", *image))
+        open(a.out, "wb").write(blob)
     names, table = line_table(lines)
+    if not table and not a.debug and a.out:
+        # No -g code: don't leave an older build's debug info next to the
+        # image (dsc-gdb would show the wrong functions and lines).
+        stale = os.path.splitext(a.out)[0] + ".dbg"
+        if os.path.exists(stale):
+            os.remove(stale)
     if table:
         # Debug information for tools/dsc-gdb: line table, symbols and the
         # assembled DWARF sections (hex), next to the image.
@@ -739,6 +747,7 @@ def main():
             x = layout.symbols()
             with open(dbg, "w") as f:
                 json.dump({"format": "dsc-dbg 1", "files": names,
+                           "image_sha1": hashlib.sha1(blob).hexdigest(),
                            "lines": table,
                            "symbols": _export_symbols(symbols),
                            "data_start": x["__data_start"], "text_end": layout.text_end,

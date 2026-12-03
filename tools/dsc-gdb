@@ -48,6 +48,7 @@ words at word addresses (x/h), or bytes at byte addresses (x/b).
 """
 import argparse
 import cmd
+import hashlib
 import importlib.machinery
 import importlib.util
 import io
@@ -135,6 +136,10 @@ class DebugInfo:
             print(f"no debug information ({dbg_path} not found): build with -g")
             return
         d = json.load(open(dbg_path))
+        if d.get("image_sha1") not in (None, hashlib.sha1(data).hexdigest()):
+            print(f"{dbg_path} belongs to a different build of {image_path}: "
+                  "ignoring it (rebuild to get debug information)")
+            return
         self.files = d["files"]
         self.lines = sorted(d["lines"])
         self.symbols = d["symbols"]
