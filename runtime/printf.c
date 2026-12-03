@@ -11,6 +11,8 @@ struct out {
     size_t size, len;
 };
 
+void __dsc_putchar(char c);
+
 /* Weak default: output goes nowhere until the program provides one.
  * Compilers that ignore the weak attribute can leave it out with
  * -DDSC_NO_DEFAULT_PUTCHAR (the program must then define __dsc_putchar). */
