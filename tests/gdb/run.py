@@ -135,6 +135,12 @@ SESSION_O0 = [
     ("break sum if n == $t - 55", [r"Breakpoint 10 at"]),
     ("continue", [r"Breakpoint 10, sum \(\)"]),
     ("print n", [r"n = 5"]),
+    # list ranges, search.
+    ("list 39,41", [r"39\s+static int32_t twice", r"41\s+return sum\(table, 2\)"]),
+    ("list demo.c:46,47", [r"46\s+int16_t local = 7;", r"47\s+for"]),
+    ("list ,33", [r"\n\s*24\s", r"33\s+int32_t s = 0;"]),
+    ("search counter \\+=", [r"50\s+counter \+="]),
+    ("forward-search nosuchtext", [r"Expression not found"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

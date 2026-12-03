@@ -850,6 +850,8 @@ class Debugger(cmd.Cmd):
         print(f"unknown command: {line.split()[0]} (help: help)")
 
     def onecmd(self, line):
+        # gdb's hyphenated command names (cmd.Cmd stops a name at "-").
+        line = re.sub(r"^(\s*)forward-search\b", r"\1search", line)
         try:
             return super().onecmd(line)
         except DebugError as e:
@@ -1605,8 +1607,53 @@ class Debugger(cmd.Cmd):
         self.cur_frame()
         self.do_frame(str(max(0, self.sel - int(arg or 1))))
 
+    def list_file(self):
+        """The file of the last listing, else of the current location."""
+        if self.last_list:
+            return self.last_list[0]
+        self.need_halted()
+        li = self.di.line_at(self.cur_frame().pc)
+        if not li:
+            raise DebugError("no source for the current location")
+        return li[0]
+
+    def list_range(self, arg):
+        """FIRST,LAST | FIRST, | ,LAST (lines, or FILE:LINE / FUNCTION) ->
+        (path, first, last)."""
+        a, b = (x.strip() for x in arg.split(",", 1))
+
+        def point(x):
+            if re.match(r"^\d+$", x):
+                return self.list_file(), int(x)
+            addr, _ = self.parse_loc(x)
+            li = self.di.line_at(addr)
+            if not li:
+                raise DebugError(f"no source for {x}")
+            return li[0], li[1]
+        if a:
+            path, first = point(a)
+            last = point(b)[1] if b else first + 9
+        else:
+            path, last = point(b)
+            first = max(1, last - 9)
+        if last < first:
+            raise DebugError("the second line comes before the first")
+        return path, first, last
+
     def do_list(self, arg):
-        """Source around the current line, or LOC."""
+        """Source around the current line, or LOC; list FIRST,LAST (also
+        FIRST, and ,LAST; lines, FILE:LINE or FUNCTION); list - goes back."""
+        if arg and "," in arg:
+            path, first, last = self.list_range(arg)
+            lines = self.source(path)
+            if not lines:
+                raise DebugError(f"can't read {path}")
+            cur = self.di.line_at(self.cur_frame().pc) if self.t.halted() else None
+            for n in range(first, min(last, len(lines)) + 1):
+                mark = "=>" if cur and cur[0] == path and cur[1] == n else "  "
+                print(f"{mark}{n:<5} {lines[n - 1].rstrip()}")
+            self.last_list = (path, last + 1)
+            return
         if arg:
             if arg.strip() == "-" and self.last_list:
                 path, first = self.last_list[0], max(1, self.last_list[1] - 20)
@@ -1633,6 +1680,24 @@ class Debugger(cmd.Cmd):
             print(f"{mark}{n:<5} {lines[n - 1].rstrip()}")
         self.last_list = (path, first + 10)
     do_l = do_list
+
+    def do_search(self, arg):
+        """search REGEX: the next source line after the last listed that
+        matches (forward-search)."""
+        if not arg:
+            raise DebugError("usage: search REGEX")
+        path = self.list_file()
+        start = self.last_list[1] if self.last_list else 1
+        lines = self.source(path)
+        if not lines:
+            raise DebugError(f"can't read {path}")
+        rx = re.compile(arg)
+        for n in range(start, len(lines) + 1):
+            if rx.search(lines[n - 1]):
+                print(f"{n:<7} {lines[n - 1].rstrip()}")
+                self.last_list = (path, n + 1)
+                return
+        print("Expression not found")
 
     def do_disassemble(self, arg):
         """Instructions of a function, or around PC."""
