@@ -124,7 +124,67 @@ def _local_labels(text, path):
     return re.sub(r"(?<![\w.])\.L[\w.]*", lambda m: f"{m.group(0)}.f{fid}", text)
 
 
+_COMPILER_FILE = re.compile(r"^\s*\.(ident|file)\b")
+_LABEL_DEF = re.compile(r"^(\s*)([A-Za-z_][\w.$]*)(\s*:)(.*)$")
+
+
+def _localize(lines, path):
+    """In compiler output, labels that aren't .globl/.weak (static functions
+    and variables) are private to their file, like ELF local symbols: a C
+    function named `reset` must not take over crt0's reset entry. They get
+    the same .f<id> suffix as .L labels, in definitions and operands (never
+    in mnemonics, and not inside strings)."""
+    if not any(_COMPILER_FILE.match(ln.text) for ln in lines):
+        return lines                    # hand-written assembly: all global
+    defs, exported = set(), set()
+    for ln in lines:
+        m = _LABEL_DEF.match(ln.text)
+        if m and not m.group(2).startswith(".L"):
+            defs.add(m.group(2))
+        m = re.match(r"^\s*\.(globl|global|weak|comm)\s+(.+)$", ln.text)
+        if m:
+            exported.update(x.strip() for x in m.group(2).split(",")[:1 if m.group(1) == "comm" else None])
+        m = re.match(r"^\s*\.lcomm\s+([A-Za-z_][\w.$]*)", ln.text)
+        if m:
+            defs.add(m.group(1))
+    local = defs - exported
+    if not local:
+        return lines
+    sfx = f".f{_FILE_IDS.setdefault(path, len(_FILE_IDS))}"
+    pat = re.compile(r"(?<![\w.$])(" + "|".join(sorted(map(re.escape, local), key=len, reverse=True))
+                     + r")(?![\w$])(?!\.f\d)")
+    for ln in lines:
+        if '"' in ln.text:
+            continue
+        t, prefix = ln.text, ""
+        m = _LABEL_DEF.match(t)
+        if m:
+            prefix = m.group(1) + m.group(2) + (sfx if m.group(2) in local else "") + m.group(3)
+            t = m.group(4)
+        m = re.match(r"^(\s*\S+)(.*)$", t)
+        if m:
+            t = m.group(1) + pat.sub(lambda x: x.group(1) + sfx, m.group(2))
+        ln.text = prefix + t
+    return lines
+
+
+def _export_symbols(symbols):
+    """Symbols for the debugger: no .L labels; file-local names without
+    their .f<id> suffix (the first file's wins)."""
+    out = {}
+    for k, v in symbols.items():
+        if ".L" not in k:
+            out.setdefault(re.sub(r"\.f\d+$", "", k), v)
+    return out
+
+
 def read_source(path, seen=()):
+    if not seen:
+        return _localize(_read_source(path, seen), path)
+    return _read_source(path, seen)
+
+
+def _read_source(path, seen=()):
     lines = []
     for n, raw in enumerate(open(path), 1):
         text = _local_labels(_strip_comment(raw), path)
@@ -133,7 +193,7 @@ def read_source(path, seen=()):
             inc = os.path.join(os.path.dirname(path), m.group(1))
             if inc in seen:
                 raise dsc_asm.AsmError(f"{path}:{n}: recursive include")
-            lines += read_source(inc, seen + (path,))
+            lines += _read_source(inc, seen + (path,))
             continue
         lines.append(Line(path, n, text))
     return expand_rept(lines)
@@ -680,7 +740,7 @@ def main():
             with open(dbg, "w") as f:
                 json.dump({"format": "dsc-dbg 1", "files": names,
                            "lines": table,
-                           "symbols": {k: v for k, v in symbols.items() if ".L" not in k},
+                           "symbols": _export_symbols(symbols),
                            "data_start": x["__data_start"], "text_end": layout.text_end,
                            "dwarf": {k: v.hex() for k, v in debug.items()}}, f)
     if a.listing:
