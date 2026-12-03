@@ -119,6 +119,11 @@ SESSION_O0 = [
     (r"echo [\x41\t\"b\"]\n", [r'\[A\t"b"\]']),
     ("output table[2]", [r"\n30\n"]),
     ("output/x tri.pts[1].x", [r"\n0x4\b"]),
+    # x/i and info symbol (frame 1, main, is selected).
+    ("x/2i area2", [r"P:\w+ <area2>:  ", r"P:\w+ <area2\+\d+>:  "]),
+    ("x/i $pc", [r"P:\w+ <main\+\d+>:  \w{4}"]),
+    ("info symbol $pc", [r"main \+ \d+ in P memory"]),
+    ("info symbol &table[1]", [r"table\+2 in X memory"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

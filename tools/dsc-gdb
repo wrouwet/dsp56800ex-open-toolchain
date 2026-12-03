@@ -1480,7 +1480,7 @@ class Debugger(cmd.Cmd):
     # Commands: inspection
 
     def do_info(self, arg):
-        """info breakpoints | locals | args | registers | frame | line | source | functions"""
+        """info breakpoints | locals | args | registers | frame | line | source | symbol | functions"""
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
@@ -1520,6 +1520,18 @@ class Debugger(cmd.Cmd):
         elif what == "source":
             for f in self.di.files:
                 print(f)
+        elif what == "symbol":
+            if not rest:
+                raise DebugError("usage: info symbol ADDR (a P address, or &var for data)")
+            if rest.startswith("&"):
+                self.need_halted()
+                b = self.as_int(self.eval(rest))
+                sym = self.data_symbol(b)
+                print(f"{sym} in X memory" if sym else f"No symbol matches {rest}.")
+            else:
+                a = self.code_addr(rest)
+                sym = self.code_symbol(a)
+                print(f"{sym.replace('+', ' + ')} in P memory" if sym else f"No symbol matches {rest}.")
         elif what == "functions":
             for f in sorted(self.di.functions, key=lambda f: f.name):
                 if not rest or re.search(rest, f.name):
@@ -1626,16 +1638,48 @@ class Debugger(cmd.Cmd):
             print(f"{'=>' if a == pc else '  '} P:{a:06x}  {words:<15} {text}")
             a += n
 
+    def code_addr(self, expr):
+        """A P-memory address: a number, *NUMBER, a function name, $pc or an
+        integer expression."""
+        expr = expr.strip().lstrip("*").strip()
+        if re.match(r"^(0x[0-9a-fA-F]+|\d+)$", expr):
+            return int(expr, 0)
+        if any(f.name == expr for f in self.di.functions):
+            return self.di.function(expr).lo
+        self.need_halted()
+        return self.as_int(self.decay(self.eval(expr))) & 0x1FFFFF
+
+    def code_symbol(self, a):
+        """fn+off for a P address, or None."""
+        fn = self.di.function_at(a)
+        if fn is None:
+            return None
+        return fn.name + (f"+{a - fn.lo}" if a != fn.lo else "")
+
     def do_x(self, arg):
-        """x/NFU ADDR: N units of format F (x d u c, or s for strings) and size
-        U (b h w). ADDR is a byte address for b and s, a word address for h and
-        w; &var works, and x/s takes a char pointer or array."""
-        m = re.match(r"^/(\d*)([xducs]?)([bhw]?)\s+(.*)$", arg.strip()) or \
+        """x/NFU ADDR: N units of format F (x d u c, s for strings, i for
+        instructions) and size U (b h w). ADDR is a byte address for b and s, a
+        word address for h and w, a P address for i; &var works, and x/s takes
+        a char pointer or array."""
+        m = re.match(r"^/(\d*)([xducsi]?)([bhw]?)\s+(.*)$", arg.strip()) or \
             re.match(r"^()()()(.*)$", arg.strip())
         fmt = m.group(2) or "x"
-        n = int(m.group(1) or (1 if fmt == "s" else 8))
+        n = int(m.group(1) or (1 if fmt in "si" else 8))
         unit = m.group(3) or "h"
         expr = m.group(4)
+        if fmt == "i":
+            a = self.code_addr(expr)
+            pc = self.t.reg(PC) if self.t.halted() else None
+            for _ in range(n):
+                if not 0 <= a < len(self.di.image):
+                    raise DebugError(f"P:{a:06x} is outside the image")
+                text, k = self.di.insn_text(a)
+                sym = self.code_symbol(a)
+                words = " ".join(f"{w:04x}" for w in self.di.image[a:a + k])
+                print(f"{'=>' if a == pc else '  '} P:{a:06x}{f' <{sym}>' if sym else ''}:  "
+                      f"{words:<15} {text}")
+                a += k
+            return
         self.need_halted()
         if fmt == "s":
             # Strings: EXPR is a char pointer or array, or a byte address.
