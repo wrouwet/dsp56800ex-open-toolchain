@@ -140,6 +140,15 @@ GCC-style `__asm__` with operands is supported (tests/c/t_asm.c):
 | `"a"` | address register R0-R5, N | `R2` |
 | `"i"`, `"n"` | constant | `#5` |
 | `"{Y0}"` etc. | that register | its name |
+| `"{a}"`..`"{d}"`, `register long x __asm__("a")` | that accumulator (A10..D10) | `A` |
+
+Clobbers name registers the same way: `"a"`..`"d"` (accumulators),
+`"y0"`, `"y1"`, `"x0"`, `"r0"`..`"r5"`, `"n"`, `"memory"`. (Before
+2026-12-03 the backend silently dropped `"a"`..`"d"` clobbers, because the
+accumulators' register names are A10..D10; an output could then be put in a
+clobbered accumulator.) Clobbering three accumulators leaves only one for
+32-bit operands; pin operands with register variables instead (see
+tests/c/t_mul64.c).
 
 C pointers hold byte addresses: before using one in `X:(Rn)`, shift it
 (`lsra`), as the compiler does. Example:

@@ -143,3 +143,11 @@ therefore SP+1, even, and addresses longs by their low word.
   understood yet; dsc-gdb's breakpoints, armed later in a run, do halt.
 - **Flash speed:** straight-line NOPs from flash take about 1.5 cycles each
   at 100 MHz (flash at 25 MHz).
+
+## 9. IMPY64 / IMPY64UU result layout
+
+`impy64 A,B,C:Y` (32 x 32 -> 64, signed) leaves the upper 32 bits of the
+product in the destination accumulator (C10) and the lower 32 bits in Y
+(Y1:Y0). IMPY64UU does the same for unsigned operands. Checked against the
+host's 64-bit products for every pair of the test values, including
+0x80000000 x 0x80000000 (tests/c/t_mul64.c).

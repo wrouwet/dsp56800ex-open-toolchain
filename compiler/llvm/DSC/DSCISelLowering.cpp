@@ -353,6 +353,22 @@ DSCTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
     default:
       break;
     }
+  // Clobbers and explicit registers "{a}".."{d}": the accumulators' register
+  // names are A10..D10, which the generic lookup would not find (and would
+  // silently drop the clobber).
+  if (Constraint.size() == 3 && Constraint[0] == '{' && Constraint[2] == '}')
+    switch (Constraint[1] | 0x20) {
+    case 'a':
+      return std::make_pair(unsigned(DSC::A10), &DSC::ACCRegClass);
+    case 'b':
+      return std::make_pair(unsigned(DSC::B10), &DSC::ACCRegClass);
+    case 'c':
+      return std::make_pair(unsigned(DSC::C10), &DSC::ACCRegClass);
+    case 'd':
+      return std::make_pair(unsigned(DSC::D10), &DSC::ACCRegClass);
+    default:
+      break;
+    }
   return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
 }
 
