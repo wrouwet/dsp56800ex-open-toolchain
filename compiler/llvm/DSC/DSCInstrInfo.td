@@ -471,8 +471,8 @@ def MUL16P : DSCInst<(outs DR16:$d), (ins DR16:$a, DR16:$b), "#MUL16P",
                      [(set DR16:$d, (mul DR16:$a, DR16:$b))]>;
 def IMPY32 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy32\t$a,$b,$d", []>;
 let isPseudo = 1, Defs = [SR] in
-def MUL32P : DSCInst<(outs ACC:$d), (ins ACC:$a, ACC:$b), "#MUL32P",
-                     [(set ACC:$d, (mul ACC:$a, ACC:$b))]>;
+def MUL32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$a, ACCABC:$b), "#MUL32P",
+                     [(set ACCABC:$d, (mul ACCABC:$a, ACCABC:$b))]>;
 
 // 32 x 32 -> 64: the upper half goes to the destination accumulator and the
 // lower half to Y (measured, docs/hardware-findings.md). Same source pairs
@@ -485,10 +485,10 @@ def IMPY64UU : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "impy64uu\t$a,$b,
 let Uses = [Y] in
 def TFRYL : DSCInst<(outs ACCf:$d), (ins), "tfr\tY,$d", []>;
 let isPseudo = 1, Defs = [Y, SR] in {
-def MUL64SP : DSCInst<(outs ACC:$lo, ACC:$hi), (ins ACC:$a, ACC:$b), "#MUL64SP",
-                      [(set ACC:$lo, ACC:$hi, (smullohi ACC:$a, ACC:$b))]>;
-def MUL64UP : DSCInst<(outs ACC:$lo, ACC:$hi), (ins ACC:$a, ACC:$b), "#MUL64UP",
-                      [(set ACC:$lo, ACC:$hi, (umullohi ACC:$a, ACC:$b))]>;
+def MUL64SP : DSCInst<(outs ACC:$lo, ACCABC:$hi), (ins ACCABC:$a, ACCABC:$b), "#MUL64SP",
+                      [(set ACC:$lo, ACCABC:$hi, (smullohi ACCABC:$a, ACCABC:$b))]>;
+def MUL64UP : DSCInst<(outs ACC:$lo, ACCABC:$hi), (ins ACCABC:$a, ACCABC:$b), "#MUL64UP",
+                      [(set ACC:$lo, ACCABC:$hi, (umullohi ACCABC:$a, ACCABC:$b))]>;
 }
 
 // 64-bit add / subtract: ADDC/SUBC then ADDE/SUBE. With OMR.CM clear the

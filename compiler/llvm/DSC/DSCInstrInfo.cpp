@@ -72,9 +72,10 @@ static bool impy32Pair(Register A, Register B) {
   return Ok(A) && Ok(B) && !(A == DSC::B10 && B == DSC::B10);
 }
 
-// MUL32P D = A * B with any accumulators: IMPY32 reads A, B, C (not B*B)
-// and writes A, B, C. Use D as scratch where that works, else save A and B
-// on the stack and multiply A * B (rare).
+// MUL32P D = A * B: IMPY32 reads A, B, C (not B*B) and writes A, B, C. The
+// pseudo's operands are in A, B, C (ACCABC), so register allocation does
+// the copies; for B*B use D as scratch where that works, else save A and B
+// on the stack and multiply A * B.
 // MUL64SP / MUL64UP (Lo, D) = A * B: the same with IMPY64 / IMPY64UU, which
 // write the upper half like IMPY32 and the lower half to Y, copied to Lo.
 static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI,

@@ -63,7 +63,9 @@ lays out the sections itself (code in P memory, data in X memory). See
 - 16- and 32-bit multiplies use IMPY.W and IMPY32 (low half of the
   product, no saturation, measured on the chip). Only some register pairs
   encode; MUL16P and MUL32P are expanded after register allocation into an
-  encodable form, saving two registers on the stack in the worst case.
+  encodable form, saving two registers on the stack in the worst case
+  (MUL32P's operands are allocated to A, B or C, which IMPY32 can encode,
+  so that case is left for x * x in B).
   32 x 32 -> 64 products (SMUL_LOHI / UMUL_LOHI, so also every i64
   multiply) use IMPY64 / IMPY64UU: upper half in the destination, lower
   half in Y (MUL64SP / MUL64UP, expanded the same way).

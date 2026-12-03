@@ -78,6 +78,8 @@ def DR16 : RegisterClass<"DSC", [i16], 16,
 def ACC : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10, D10)>;
 // Only A0/B0 can be moved as words (TRUNC32, ZEXT16).
 def ACCAB : RegisterClass<"DSC", [i32], 32, (add A10, B10)>;
+// IMPY32 / IMPY64 read and write only A, B and C.
+def ACCABC : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10)>;
 def AGU : RegisterClass<"DSC", [i32], 32,
                         (add R0, R1, R2, R3, N, R4, R5)>;
 def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;

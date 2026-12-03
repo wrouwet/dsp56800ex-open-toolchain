@@ -45,7 +45,7 @@ Prebuilt binaries: see the Releases page (Linux x86-64). From source:
   program at -O0 and -O2 and checks breakpoints, stepping, backtraces and
   printed values (needs the board).
 - `bench/run.py`: benchmarks on the board at 100 MHz with a cycle counter
-  (bench/README.md). CoreMark: 0.91 CoreMark/MHz at -O2, validated; DSP
+  (bench/README.md). CoreMark: 0.95 CoreMark/MHz at -O2, validated; DSP
   kernels, e.g. a Q15 dot product at 1.15 cycles per MAC.
 - `tests/ll/run_ll.py`: LLVM IR functions called from an assembly harness on
   the board.

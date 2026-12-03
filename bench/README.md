@@ -52,8 +52,9 @@ performance run; code size is the whole program including the runtime):
 | -Os   | 68.44    | 0.684        | 5803         |
 
 With the loop work of docs/compiler-notes.md (address registers, MAC,
-hardware loops, immediates), -O2 now gives 91.31 = 0.913 CoreMark/MHz
-(6638 words), validated.
+hardware loops, immediates) and multiplies whose operands are kept in
+A, B and C (so that `IMPY32` needs no saved registers), -O2 now gives
+95.35 = 0.954 CoreMark/MHz (6510 words), validated.
 
 These aren't published CoreMark scores: the CoreMark rules ask for a
 report in a set format. Some lines of CoreMark's own output (Total time,
@@ -81,7 +82,7 @@ MAC and hardware loops"):
 | dot     | 256 Q15 products, 32-bit sum        | 37.2 per MAC  | 1.15 per MAC  |
 | matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
 | fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 181 per bfly  |
-| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 160 per sample|
+| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 110 per sample|
 
 What changed, in order of effect:
 
@@ -107,9 +108,12 @@ cycles per output, including saving a borrowed pointer register). Still open:
 - **FFT:** four streams with non-constant distances (more than the address
   registers that the word-address pass takes on), a twiddle index with a
   variable step, and 16-bit arithmetic with `asr` scaling.
-- **Biquad:** 64-bit adds use `ADC` now (160 cycles per sample); the Q14
-  coefficients that are powers of two become 64-bit shifts, and the sums
-  spill.
+- **Biquad:** 110 cycles per sample: two `IMPY64`, `ADC` for the 64-bit
+  sums; the power-of-two coefficients become 64-bit shifts. A widened
+  constant (InstCombine turns -12000 into 0x3FFFFFFFD120 when only bits
+  14..45 are used) is narrowed back so that the product stays one `IMPY64`.
+  Still open: matmul8 is slower at -Os (8.0 cycles per MAC) and -O3 (10.8)
+  than at -O2 (5.6).
 - **Parallel moves:** the fractional `MAC` (not `IMAC.L`) can load both
   operands of the next product in the same instruction; that needs Q15
   fractional semantics (`<< 1`, saturation), so it would come from

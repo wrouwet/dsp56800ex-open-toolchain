@@ -17,16 +17,21 @@
 // register and folds its increment into X:(Rn)+.
 //
 // It also copies 16 -> 32-bit sign extensions into the blocks of the
-// multiplies that use them, so that they can become IMPY.L / IMAC.L.
+// multiplies that use them, so that they can become IMPY.L / IMAC.L, and
+// gives 64-bit multiplies of sign-extended values back the 32-bit constants
+// that InstCombine widened (so that they become one IMPY64).
 //
 //===----------------------------------------------------------------------===//
 
 #include "DSC.h"
+#include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/Analysis/DemandedBits.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolution.h"
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
@@ -51,6 +56,7 @@ public:
     AU.addRequired<LoopInfoWrapperPass>();
     AU.addRequired<ScalarEvolutionWrapperPass>();
     AU.addRequired<DominatorTreeWrapperPass>();
+    AU.addRequired<AssumptionCacheTracker>();
     AU.setPreservesCFG();
   }
 
@@ -78,6 +84,7 @@ INITIALIZE_PASS_BEGIN(DSCWordAddr, DEBUG_TYPE, "DSC word-address IVs", false,
 INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
+INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
 INITIALIZE_PASS_END(DSCWordAddr, DEBUG_TYPE, "DSC word-address IVs", false,
                     false)
 
@@ -244,10 +251,45 @@ static bool sinkSExtsToMuls(Function &F) {
   return Changed;
 }
 
+// mul i64 (sext i32 x), C: when only the low k bits of the product are
+// used, InstCombine may replace C by any value equal to it in those bits,
+// e.g. -12000 by 0x3FFFFFFFD120 when the product is shifted right by 14 and
+// truncated to 32 bits. Choose the one that fits in 32 bits again, so that
+// type legalization sees two sign-extended halves (SMUL_LOHI -> IMPY64)
+// instead of a full 64 x 64 multiply.
+static bool narrowMulConstants(Function &F, DemandedBits &DB) {
+  bool Changed = false;
+  for (Instruction &I : instructions(F)) {
+    auto *M = dyn_cast<BinaryOperator>(&I);
+    if (!M || M->getOpcode() != Instruction::Mul || !M->getType()->isIntegerTy(64))
+      continue;
+    auto *C = dyn_cast<ConstantInt>(M->getOperand(1));
+    auto *X = dyn_cast<SExtInst>(M->getOperand(0));
+    if (!C || !X || X->getSrcTy()->getIntegerBitWidth() > 32 ||
+        C->getValue().isSignedIntN(32))
+      continue;
+    unsigned K = DB.getDemandedBits(M).getActiveBits();
+    if (K == 0 || K >= 64)
+      continue;
+    APInt N = C->getValue().trunc(K).sext(64);
+    if (!N.isSignedIntN(32))
+      continue;
+    M->setOperand(1, ConstantInt::get(M->getType(), N));
+    M->dropPoisonGeneratingFlags();
+    Changed = true;
+  }
+  return Changed;
+}
+
 bool DSCWordAddr::runOnFunction(Function &F) {
   if (skipFunction(F))
     return false;
   bool Sunk = sinkSExtsToMuls(F);
+  {
+    DemandedBits DB(F, getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F),
+                    getAnalysis<DominatorTreeWrapperPass>().getDomTree());
+    Sunk |= narrowMulConstants(F, DB);
+  }
   auto &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
   auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
   const DataLayout &DL = F.getDataLayout();
