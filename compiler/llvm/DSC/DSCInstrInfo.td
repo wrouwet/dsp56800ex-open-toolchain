@@ -82,9 +82,15 @@ def DSCmulfrr : SDNode<"DSCISD::MULFRR", SDTIntBinOp, [SDNPCommutative]>;
 def SDT_DSCMulQ15 : SDTypeProfile<1, 2, [SDTCisVT<0, i16>, SDTCisVT<1, i16>, SDTCisVT<2, i16>]>;
 def DSCmpyfr  : SDNode<"DSCISD::MPYFR", SDT_DSCMulQ15, [SDNPCommutative]>;
 def DSCmpyfrr : SDNode<"DSCISD::MPYFRR", SDT_DSCMulQ15, [SDNPCommutative]>;
+// Saturate a 32-bit value known to fit in 20 bits to 16 (SAT16P).
+def DSCsat16 : SDNode<"DSCISD::SAT16", SDTypeProfile<1, 1, [SDTCisVT<0, i16>, SDTCisVT<1, i32>]>>;
 def DSCclb : SDNode<"DSCISD::CLB", SDTypeProfile<1, 1, [SDTCisVT<0, i16>, SDTCisInt<1>]>>;
 // Compare, setting the condition codes.
 def DSCcmp : SDNode<"DSCISD::CMP", SDT_DSCCmp, [SDNPOutGlue]>;
+// Bit-field tests: C = all bits of the mask clear (BFTSTL) / set (BFTSTH).
+def SDT_DSCBfTst : SDTypeProfile<0, 2, [SDTCisVT<0, i16>, SDTCisVT<1, i16>]>;
+def DSCbftstl : SDNode<"DSCISD::BFTSTL", SDT_DSCBfTst, [SDNPOutGlue]>;
+def DSCbftsth : SDNode<"DSCISD::BFTSTH", SDT_DSCBfTst, [SDNPOutGlue]>;
 // Conditional branch on the condition codes.
 def DSCbrcc : SDNode<"DSCISD::BR_CC", SDT_DSCBrCC, [SDNPHasChain, SDNPInGlue]>;
 // Store an outgoing stack argument at X:(SP-k), right before a call.
@@ -149,6 +155,7 @@ def memabs : Operand<iPTR> {
 def DRf  : RegisterOperand<DR16, "printFullReg">;
 def ACCf : RegisterOperand<ACC, "printFullReg">;
 def ACCABf : RegisterOperand<ACCAB, "printFullReg">;
+def ACCACf : RegisterOperand<ACCAC, "printFullReg">;
 // A1 / B1 printed as the accumulator (A, B), as Tcc names its destination.
 def AB1f : RegisterOperand<DRAB1, "printAccOfHalf">;
 // Condition codes Tcc accepts (all but HI and LS; NN/NR are never used).
@@ -295,6 +302,23 @@ def SXTB16 : DSCInst<(outs DRf:$dst), (ins DRf:$src), "sxt.b\t$src,$dst",
 let AddedComplexity = 10 in
 def ZXTB16 : DSCInst<(outs DRf:$dst), (ins DRf:$src), "zxt.b\t$src,$dst",
                      [(set DRf:$dst, (and DRf:$src, 255))]>;
+
+// Bit tests for (x & m) == 0 / == m (DSCISelLowering emitCMP): on a
+// register, or on memory in place (peripheral flags) when the load folds.
+def BFTSTL16 : DSCInst<(outs), (ins DR16:$x, mask16:$m), "bftstl\t$m,$x",
+                       [(DSCbftstl DR16:$x, timm:$m)]>;
+def BFTSTH16 : DSCInst<(outs), (ins DR16:$x, mask16:$m), "bftsth\t$m,$x",
+                       [(DSCbftsth DR16:$x, timm:$m)]>;
+let mayLoad = 1 in {
+def BFTSTLabs : DSCInst<(outs), (ins memabs:$a, mask16:$m), "bftstl\t$m,$a",
+                        [(DSCbftstl (i16 (load AbsW:$a)), timm:$m)]>;
+def BFTSTHabs : DSCInst<(outs), (ins memabs:$a, mask16:$m), "bftsth\t$m,$a",
+                        [(DSCbftsth (i16 (load AbsW:$a)), timm:$m)]>;
+def BFTSTLri : DSCInst<(outs), (ins memri:$a, mask16:$m), "bftstl\t$m,$a",
+                       [(DSCbftstl (i16 (load AddrW:$a)), timm:$m)]>;
+def BFTSTHri : DSCInst<(outs), (ins memri:$a, mask16:$m), "bftsth\t$m,$a",
+                       [(DSCbftsth (i16 (load AddrW:$a)), timm:$m)]>;
+}
 
 def CMP16rr : DSCInst<(outs), (ins DRf:$lhs, DRf:$rhs), "cmp.w\t$rhs,$lhs",
                       [(DSCcmp DRf:$lhs, DRf:$rhs)]>;
@@ -625,6 +649,42 @@ def MPYQP  : DSCInst<(outs DRACC1:$d), (ins DR16:$a, DR16:$b), "#MPYQP",
 def MPYRQP : DSCInst<(outs DRACC1:$d), (ins DR16:$a, DR16:$b), "#MPYRQP",
                      [(set DRACC1:$d, (DSCmpyfrr DR16:$a, DR16:$b))]>;
 }
+
+// Saturation. SAT S,D copies accumulator S to D, substituting $7FFF/$8000
+// when the 36-bit value doesn't fit (core manual 5.8). A 16-bit value
+// moved to an accumulator lands in its high half with the extension, so
+// a 16-bit sum or difference there is exact and SAT saturates it.
+let Defs = [SR] in {
+def MOVW2ACC : DSCInst<(outs ACCf:$d), (ins DR16:$s), "move.w\t$s,$d", []>;
+let Constraints = "$acc = $d" in {
+def ADDW2ACC : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, DRXY:$s), "add\t$s,$d", []>;
+def SUBW2ACC : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, DRXY:$s), "sub\t$s,$d", []>;
+}
+def ASL16ACC : DSCInst<(outs ACCf:$d), (ins ACCf:$s), "asl16\t$s,$d", []>;
+def SATW : DSCInst<(outs DRXY:$d), (ins ACCf:$s), "sat\t$s,$d", []>;
+}
+// Selected in DSCISelDAGToDAG (two results: the 16-bit value and the
+// accumulator used on the way, which must not overlap the inputs).
+let isPseudo = 1, Defs = [SR] in {
+let Constraints = "@earlyclobber $t" in {
+def SADDSAT16P : DSCInst<(outs DRXY:$d, ACC:$t), (ins DR16:$a, DRXY:$b), "#SADDSAT16P", []>;
+def SSUBSAT16P : DSCInst<(outs DRXY:$d, ACC:$t), (ins DR16:$a, DRXY:$b), "#SSUBSAT16P", []>;
+}
+// x (32 bits, fitting in 20): SXT.L, ASL16 (into the extension), SAT.
+let Constraints = "$x = $t" in
+def SAT16P : DSCInst<(outs DRXY:$d, ACC:$t), (ins ACC:$x), "#SAT16P", []>;
+}
+
+// (u32)a16 * b16 for factors known to fit in 16 unsigned bits, held in
+// the accumulators' low halves: IMPYUU, the 32-bit product, zero-extended.
+def mul_uu : PatFrag<(ops node:$a, node:$b), (mul node:$a, node:$b), [{
+  return CurDAG->computeKnownBits(N->getOperand(0)).countMinLeadingZeros() >= 16 &&
+         CurDAG->computeKnownBits(N->getOperand(1)).countMinLeadingZeros() >= 16;
+}]>;
+let AddedComplexity = 5 in
+def IMPYUU16 : DSCInst<(outs ACCf:$d), (ins ACCACf:$a, ACCf:$b),
+                       "impyuu\t${a:lo},${b:lo},$d",
+                       [(set ACCf:$d, (mul_uu ACCACf:$a, ACCf:$b))]>;
 
 // Count leading bits: clz(x) = CLB(x >> 1) for x != 0 (DSCISelLowering).
 let Defs = [SR] in {

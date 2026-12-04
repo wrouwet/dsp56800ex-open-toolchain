@@ -239,6 +239,26 @@ void DSCInstrInfo::expandSelect(MachineInstr &MI) const {
 
 bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   switch (MI.getOpcode()) {
+  case DSC::SADDSAT16P:
+  case DSC::SSUBSAT16P:
+  case DSC::SAT16P: {
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register D = MI.getOperand(0).getReg(), T = MI.getOperand(1).getReg();
+    if (MI.getOpcode() == DSC::SAT16P) {
+      BuildMI(MBB, MI, DL, get(DSC::SXTL), T).addReg(T);
+      BuildMI(MBB, MI, DL, get(DSC::ASL16ACC), T).addReg(T);
+    } else {
+      BuildMI(MBB, MI, DL, get(DSC::MOVW2ACC), T).addReg(MI.getOperand(2).getReg());
+      BuildMI(MBB, MI, DL,
+              get(MI.getOpcode() == DSC::SADDSAT16P ? DSC::ADDW2ACC : DSC::SUBW2ACC), T)
+          .addReg(T)
+          .addReg(MI.getOperand(3).getReg());
+    }
+    BuildMI(MBB, MI, DL, get(DSC::SATW), D).addReg(T);
+    MI.eraseFromParent();
+    return true;
+  }
   case DSC::MPYQP:
   case DSC::MPYRQP: {
     // A Q15 product into A1..D1: MPY / MPYR into the whole accumulator

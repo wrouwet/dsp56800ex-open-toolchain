@@ -17,9 +17,11 @@ Commands (gdb-style; most have the usual short forms):
   stepi | si [N]          one instruction
   nexti | ni [N]          one instruction, over calls
   finish                  run until the current function returns
+  return [EXPR]           pop the selected frame now (returning EXPR)
   until | advance LOC     run to LOC
   break | b  LOC          breakpoint (LOC: function, FILE:LINE, LINE, *ADDR)
   tbreak LOC              one-shot breakpoint
+  commands [N] ... end    commands to run when breakpoint N stops ("silent" first)
   watch EXPR              software watchpoint (continue single-steps)
   delete | d [N]          delete breakpoint/watchpoint N (or all)
   info breakpoints | locals | args | registers | frame | line | source
@@ -48,6 +50,7 @@ words at word addresses (x/h), or bytes at byte addresses (x/b).
 """
 import argparse
 import cmd
+import collections
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -839,6 +842,8 @@ class Debugger(cmd.Cmd):
         self.src_cache = {}
         self.batch = False
         self.timeout = None             # seconds a run/continue may take (batch)
+        self.pending = collections.deque()  # script lines not yet run (commands reads them)
+        self.in_bp_commands = False
 
     # Plumbing
 
@@ -991,9 +996,17 @@ class Debugger(cmd.Cmd):
         self.sel = 0
         f = self.cur_frame()
         s, li = self.where(f)
-        if reason:
+        m = re.match(r"^Breakpoint (\d+)$", reason or "")
+        cmds = next((b.get("commands") or [] for b in self.bps
+                     if m and b["num"] == int(m.group(1))), [])
+        silent = bool(cmds) and cmds[0].strip() == "silent"
+        if silent:
+            cmds = cmds[1:]
+        elif reason:
             print(f"{reason}, {s}")
-        if li:
+        if silent:
+            pass
+        elif li:
             print(self.source_line(li[0], li[1]))
         else:
             text, _ = self.di.insn_text(f.pc)
@@ -1003,6 +1016,19 @@ class Debugger(cmd.Cmd):
                 print(f"{i}: {expr} = {self.format_expr(expr, fmt)}")
             except DebugError as e:
                 print(f"{i}: {expr}: {e}")
+        # A breakpoint's commands; one that resumes (continue, step...) ends
+        # the list, as in gdb, since the next stop runs its own.
+        if cmds and not self.in_bp_commands:
+            self.in_bp_commands = True
+            try:
+                for c in cmds:
+                    verb = c.split()[0] if c.split() else ""
+                    self.onecmd(c)
+                    if verb in ("continue", "c", "step", "s", "next", "n", "stepi", "si",
+                                "nexti", "ni", "finish", "until", "advance", "jump", "run"):
+                        break
+            finally:
+                self.in_bp_commands = False
 
     def source_line(self, path, line):
         lines = self.source(path)
@@ -1178,7 +1204,8 @@ class Debugger(cmd.Cmd):
             else:
                 fids = list(range(len(self.di.files)))
             addr, line = self.di.line_addrs(fids, int(arg))
-            return addr, f"line {line}"
+            at = self.di.line_at(addr)
+            return addr, f"{os.path.basename(at[0])}:{line}" if at else f"line {line}"
         fn = self.di.function(arg)
         if getattr(fn, "inlined", 0):
             entries = [e[0] for e in self.di.lines if fn.lo <= e[0] < fn.hi and e[3]]
@@ -1363,6 +1390,54 @@ class Debugger(cmd.Cmd):
             rt = f.fn.die.get_DIE_from_attribute("DW_AT_type")
             print(f"Value returned: {self.format_value(self.return_value(rt), '')}")
 
+    def do_return(self, arg):
+        """return [EXPR]: pop the selected frame (and those it called) without
+        running it, with EXPR as its return value; registers it saved are
+        restored, as gdb does."""
+        self.need_halted()
+        frames = self.unwind()
+        disp = self.cur_frame()
+        if disp.inline is not None:
+            raise DebugError("can not return from an inlined function")
+        f = frames[min(disp.phys, len(frames) - 1)]
+        if f.level + 1 >= len(frames):
+            raise DebugError("no caller frame to return to")
+        caller = frames[f.level + 1]
+        name = f.fn.name if f.fn else "??"
+        if not self.batch and sys.stdin.isatty():
+            if input(f"Make {name} return now? (y or n) ").strip().lower()[:1] != "y":
+                raise DebugError("Not confirmed")
+        rt = None
+        if f.fn and f.fn.die is not None and "DW_AT_type" in f.fn.die.attributes:
+            rt = f.fn.die.get_DIE_from_attribute("DW_AT_type")
+        if arg.strip():
+            if rt is None:
+                raise DebugError(f"{name} returns void: no value to return")
+            v = self.as_int(self.eval(arg))
+            t, size = strip_type(rt), type_size(rt)
+            if t is not None and t.tag == "DW_TAG_pointer_type":
+                self.t.set_reg("r2", v & 0xFFFFFF)
+            elif size <= 2:
+                self.t.set_reg("y0", v & 0xFFFF)
+            else:
+                self.t.set_dwarf_reg(64, v & 0xFFFFFFFF)
+                self.t.set_reg("a2", 0xF if v & 0x80000000 else 0)
+        # Innermost first: an outer frame's save holds the older value.
+        for fr in frames[:f.level + 1]:
+            for reg, addr in self.saved_regs(fr):
+                lo, hi = self.t.words("x", addr, 2)
+                v = lo | hi << 16
+                if reg in ("R4", "R5"):
+                    self.t.set_reg(reg.lower(), v & 0xFFFFFF)
+                else:
+                    self.t.set_dwarf_reg(REG_ALIASES[reg.lower()], v)
+                    self.t.set_reg(reg[0].lower() + "2", 0xF if v & 0x80000000 else 0)
+        self.t.set_reg(SP, caller.sp)
+        self.t.set_reg(PC, caller.pc)
+        self.frames = None
+        self.sel = 0
+        print(self.where(self.cur_frame())[0])
+
     def finish_inline(self, disp, limit=20000):
         """finish in an inlined call: step (over calls) until the pc leaves
         every address range of that inlined instance, as gdb does. There is
@@ -1517,6 +1592,33 @@ class Debugger(cmd.Cmd):
                                  old=self.t.read_bytes(v.loc.addr(), size), type=v.type))
         print(f"Watchpoint {self.bp_num}: {arg} (software: continue single-steps)")
 
+    def do_commands(self, arg):
+        """commands [N]: the commands to run when breakpoint N (default: the
+        last one set) stops the program, one per line, ending with "end";
+        "silent" first suppresses the stop message. An empty list clears."""
+        if not self.bps:
+            raise DebugError("No breakpoints specified.")
+        num = int(arg) if arg.strip() else max(b["num"] for b in self.bps)
+        b = next((b for b in self.bps if b["num"] == num), None)
+        if b is None:
+            raise DebugError(f"No breakpoint number {num}.")
+        lines = []
+        while True:
+            if self.pending:
+                ln = self.pending.popleft()
+                print(f">{ln}")
+            elif not self.batch and sys.stdin.isatty():
+                try:
+                    ln = input(">")
+                except EOFError:
+                    break
+            else:
+                break
+            if ln.strip() == "end":
+                break
+            lines.append(ln.strip())
+        b["commands"] = lines
+
     def do_tbreak(self, arg):
         """One-shot breakpoint."""
         self.do_break(arg, temp=True)
@@ -1562,6 +1664,8 @@ class Debugger(cmd.Cmd):
                       + (f"  (hit {b['hits']} time{'s' * (b['hits'] != 1)})" if b['hits'] else ""))
                 if b.get("cond"):
                     print(f"        stop only if {b['cond']}")
+                for c in b.get("commands") or []:
+                    print(f"        {c}")
                 if b.get("ignore"):
                     print(f"        will ignore next {b['ignore']} crossings")
         elif what in ("locals", "args"):
@@ -1698,20 +1802,26 @@ class Debugger(cmd.Cmd):
                 val = "<unavailable>"
             args.append(f"{an}={val}")
         print(" args: " + (", ".join(args) if args else "none"))
-        # Callee-saved registers the prologue spilled: move.l REG,X:(SP-k)
-        # after the frame's ADDA; a long through X:(SP-k) is addressed by
-        # its upper word, so the register is at X:(sp-k-1)..X:(sp-k).
-        regs = []
-        if f.fn is not None and f.inline is None and f.pc > f.fn.lo:
-            a = f.fn.lo
-            for _ in range(12):
-                text, n = self.di.insn_text(a)
-                m = re.match(r"^move\.l\s+(C10|D10|R4|R5),X:\(SP-(\d+)\)$", text, re.I)
-                if m and a < f.pc:
-                    regs.append(f"{m.group(1)} at X:{f.sp - int(m.group(2)) - 1:04x}")
-                a += n
+        regs = [f"{r} at X:{a:04x}" for r, a in self.saved_regs(f)]
         if regs:
             print(" Saved registers:\n  " + ", ".join(regs))
+
+    def saved_regs(self, f):
+        """Callee-saved registers f's prologue has spilled by f.pc, as
+        (name, word address): move.l REG,X:(SP-k) or X:(SP) after the
+        frame's ADDA; a long through X:(SP-k) is addressed by its upper
+        word, so the register is at X:(sp-k-1) (low) and X:(sp-k) (high)."""
+        out = []
+        if f.fn is None or f.inline is not None or f.pc <= f.fn.lo:
+            return out
+        a = f.fn.lo
+        for _ in range(12):
+            text, n = self.di.insn_text(a)
+            m = re.match(r"^move\.l\s+(C10|D10|R4|R5),X:\(SP(?:-(\d+))?\)$", text, re.I)
+            if m and a < f.pc:
+                out.append((m.group(1).upper(), f.sp - int(m.group(2) or 0) - 1))
+            a += n
+        return out
 
     def info_address(self, name):
         """Where a symbol lives, in gdb's words."""
@@ -3024,8 +3134,10 @@ def main():
     cmds = list(a.ex)
     if a.script:
         cmds += [ln.rstrip("\n") for ln in open(a.script) if ln.strip() and not ln.startswith("#")]
+    d.pending.extend(cmds)
     try:
-        for c in cmds:
+        while d.pending:
+            c = d.pending.popleft()
             if getattr(d, "open_line", False):
                 print()
                 d.open_line = False

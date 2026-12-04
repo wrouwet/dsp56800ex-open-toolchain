@@ -402,6 +402,9 @@ def render(e, addr, words):
         if t in ("F1",):
             return ["A1", "B1"][f["F"]]
         if t == "FF":
+            # SAT FF,FFF: the source is bb, F is the 3-bit destination.
+            if "b" in f and width["b"] == 2:
+                return reg_field("b", T_FF)
             return _pick(T_FF, run_of("F", 2)) if "F" in f else reg_field("b", T_FF)
         if t == "FFF" and len(ops) == 1 and "b" in f and width["b"] == 3 and \
                 f["b"] != f.get("F"):

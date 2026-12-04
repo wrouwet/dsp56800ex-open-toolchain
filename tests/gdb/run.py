@@ -14,7 +14,8 @@ TOP = os.path.dirname(os.path.dirname(HERE))
 LLVM = os.environ.get("LLVM", os.path.join(os.path.dirname(TOP), "llvm-build", "bin"))
 BUILD = os.path.join(HERE, "build")
 
-# (commands, [regexes that must appear in the output, in order])
+# (commands, [regexes that must appear in the output, in order]); a step
+# of several lines is one command reading the lines after it.
 SESSION_O0 = [
     ("break area2", [r"Breakpoint 1 at P:\w+: area2 at demo.c:22"]),
     ("run", [r"Breakpoint 1, area2 \(\) at demo.c:22", r"22\s+int16_t a = 0;"]),
@@ -192,6 +193,18 @@ SESSION_O0 = [
     ("set $acc = 1", []),
     ("print $acc <<= 4", [r"= 16"]),
     ("print 3 = 4", [r"not an lvalue"]),
+    # Breakpoint commands (silent: no stop banner), then return with a value.
+    ("delete", []),
+    ("tbreak 49", [r"Temporary breakpoint \d+ at P:\w+: .*demo.c:49"]),
+    ("continue", [r"main \(\) at demo.c:49"]),
+    ("break sum", [r"Breakpoint \d+ at"]),
+    ("commands\nsilent\nprint n\nend", [r">silent", r">end"]),
+    ("info breakpoints", [r"break\s+y", r"silent", r"print n"]),
+    ("continue", [r"n = 5"]),
+    ("return 1000", [r"main \(\) at demo.c:49"]),
+    ("delete", []),
+    ("next", [r"50\s+counter \+= "]),
+    ("print s", [r"s = 1000"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;
@@ -250,7 +263,10 @@ def session(image, steps):
     args = [sys.executable, os.path.join(TOP, "tools", "dsc-gdb"), "--batch", "--timeout", "30",
             image]
     for c, _ in steps:
-        args += ["-ex", c]
+        # A step of several lines (commands ... end) is one prompt: the
+        # lines after the first are read by that command.
+        for line in c.split("\n"):
+            args += ["-ex", line]
     r = subprocess.run(args, capture_output=True, text=True, timeout=600)
     out = r.stdout + r.stderr
     # Split the transcript per command and check each part.

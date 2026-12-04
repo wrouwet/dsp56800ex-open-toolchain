@@ -206,5 +206,21 @@ void DSCDAGToDAGISel::Select(SDNode *Node) {
     return;
   }
 
+  // Saturation pseudos: a 16-bit result and the accumulator they use on
+  // the way (DSCInstrInfo.td).
+  unsigned SatOpc = 0;
+  switch (Node->getOpcode()) {
+  case ISD::SADDSAT: SatOpc = DSC::SADDSAT16P; break;
+  case ISD::SSUBSAT: SatOpc = DSC::SSUBSAT16P; break;
+  case DSCISD::SAT16: SatOpc = DSC::SAT16P; break;
+  }
+  if (SatOpc && Node->getValueType(0) == MVT::i16) {
+    SmallVector<SDValue, 2> Ops(Node->op_begin(), Node->op_end());
+    SDNode *M = CurDAG->getMachineNode(SatOpc, SDLoc(Node), MVT::i16, MVT::i32, Ops);
+    ReplaceUses(SDValue(Node, 0), SDValue(M, 0));
+    CurDAG->RemoveDeadNode(Node);
+    return;
+  }
+
   SelectCode(Node);
 }

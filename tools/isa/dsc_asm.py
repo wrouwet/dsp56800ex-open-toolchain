@@ -393,6 +393,9 @@ def _match_token(fl, e, t, s, pos, side, addr, evaluate):
     if t == "F1":
         return fl.set("F", _idx(["A1", "B1"], S))
     if t == "FF":
+        # SAT FF,FFF: the source is bb, F is the 3-bit destination.
+        if "b" in letters and width["b"] == 2:
+            return reg(T_FF, "b")
         if "F" in letters:
             return reg(T_FF, "F", 2 if width["F"] != 2 else None)
         return reg(T_FF, "b")

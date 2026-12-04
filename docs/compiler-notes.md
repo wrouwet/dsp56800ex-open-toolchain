@@ -222,6 +222,28 @@ accumulator's high half (tests/c/t_q15mul.c).
   instructions before registers), a byte loop keeps one pointer per stream:
   `strcpy` is 4 instructions per byte instead of 10, and Dhrystone went from
   0.265 to 0.311 DMIPS/MHz.
+- `BFTSTL` / `BFTSTH` for `(x & m) == 0` and `(x & m) == m` (and `!=`) on
+  16 bits, followed by a carry branch or Tcc: no copy of x to mask, and on a
+  word in memory no load (`while (!(REG & BIT));` is `bftstl` and `bcs`)
+  (tests/c/t_bittest.c). BRSET/BRCLR would do the same in one instruction
+  but take only an 8-bit mask and a 7-bit branch offset, which would need
+  branch relaxation in dsc-as.
+- `SAT` for saturation: LLVM turns the C clamp of a 16-bit sum into
+  `llvm.sadd.sat` / `llvm.ssub.sat`, which become `move.w a,A`, `add b,A`,
+  `sat A,Y0` (it was some 30 instructions); a clamp to 16 bits of a 32-bit
+  value known to fit in 20 bits becomes `sxt.l`, `asl16`, `sat` (SAT
+  saturates the 36-bit accumulator, so the value has to reach the extension
+  intact) (tests/c/t_satinsn.c).
+- `IMPYUU` for `(uint32_t)a * b` with both factors known to fit in 16
+  unsigned bits, taken from the accumulators' low halves; one of them is kept
+  in A or C, which makes every pair encodable.
+
+16-bit division in the runtime (`__udivhi3` and friends, runtime/libgcc.c)
+uses the DIV iteration as in the core manual (5.3.4.2): `asl`, clear C,
+`rep #16` / `div`, about 25 cycles instead of a 16-step C loop. DIV takes a
+signed 16-bit divisor and needs the shifted dividend's high word below it,
+so divisors of 1 and of 0x8000 and above are handled apart; for the rest
+the quotient is below 2^15 and fits (tests/c/t_div16.c).
 
 ## Loops: address registers, MAC and hardware loops
 

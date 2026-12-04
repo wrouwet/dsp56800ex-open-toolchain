@@ -80,6 +80,8 @@ def ACC : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10, D10)>;
 def ACCAB : RegisterClass<"DSC", [i32], 32, (add A10, B10)>;
 // IMPY32 / IMPY64 read and write only A, B and C.
 def ACCABC : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10)>;
+// IMPYUU encodes every pair of low halves with one of them in A0 or C0.
+def ACCAC : RegisterClass<"DSC", [i32], 32, (add A10, C10)>;
 def AGU : RegisterClass<"DSC", [i32], 32,
                         (add R0, R1, R2, R3, N, R4, R5)>;
 def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;

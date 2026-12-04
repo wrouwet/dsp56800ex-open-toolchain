@@ -2,7 +2,8 @@
  * (truncated high half of 2ab) and MPYR (rounded half up; crt0 sets OMR.R),
  * and 32-bit multiply-adds, which become IMAC32: edge values, rounding ties,
  * -1 * -1 (wraps to -1, as the C expression does), constants, a Q15 FIR, and
- * look-alikes that must keep their own meaning. */
+ * look-alikes that must keep their own meaning; and unsigned 16 x 16 -> 32
+ * products (IMPYUU), alone and accumulated. */
 #include "harness.h"
 
 static int16_t q15_t(int16_t a, int16_t b) { return (int16_t)(((int32_t)a * b) >> 15); }
@@ -60,8 +61,33 @@ __attribute__((noinline)) static int32_t f_dot32(const int32_t *a, const int32_t
     return (int32_t)s;
 }
 
+__attribute__((noinline)) static uint32_t f_muu(uint16_t a, uint16_t b) { return (uint32_t)a * b; }
+__attribute__((noinline)) static uint32_t f_macuu(uint32_t c, uint16_t a, uint16_t b)
+{
+    return c + (uint32_t)a * b;
+}
+__attribute__((noinline)) static uint32_t f_dotuu(const uint16_t *a, const uint16_t *b, int16_t n)
+{
+    uint32_t s = 0;
+    for (int16_t i = 0; i < n; i++)
+        s += (uint32_t)a[i] * b[i];
+    return s;
+}
+
 void run_tests(void)
 {
+    static const uint16_t uu[] = {0, 1, 2, 0x7fff, 0x8000, 0x8001, 0xfffe, 0xffff, 0x1234, 0xabcd};
+    for (unsigned i = 0; i < N_ELEMS(uu); i++)
+        for (unsigned j = 0; j < N_ELEMS(uu); j++) {
+            R32(f_muu(uu[i], uu[j]));
+            R32(f_macuu(u32v[(i + j) % N_ELEMS(u32v)], uu[i], uu[j]));
+        }
+    uint16_t ua[16], ub[16];
+    for (int16_t i = 0; i < 16; i++) {
+        ua[i] = (uint16_t)(0xffff - i * 4097);
+        ub[i] = (uint16_t)(i * 3001 + 7);
+    }
+    R32(f_dotuu(ua, ub, 16));
     static const int16_t e[] = {0, 1, -1, 2, -2, 0x4000, -0x4000, 0x7fff, -0x7fff, -0x8000,
                                 0x2aaa, -0x5555, 0x0101, 0x1234, -0x1234, 181, 0x0080, -0x0080};
     for (unsigned i = 0; i < N_ELEMS(e); i++)

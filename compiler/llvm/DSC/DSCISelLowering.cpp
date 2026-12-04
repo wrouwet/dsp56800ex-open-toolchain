@@ -82,6 +82,9 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   // Q31 multiplies written in C (high half of a 64-bit product): MPY32,
   // MPY64, MAC32.
   setTargetDAGCombine(ISD::TRUNCATE);
+  // 16-bit saturating add / subtract: selected as SADDSAT16P / SSUBSAT16P.
+  setOperationAction(ISD::SADDSAT, MVT::i16, Legal);
+  setOperationAction(ISD::SSUBSAT, MVT::i16, Legal);
   // Leading zeros with CLB (ctlz, and cttz / ctlz defined at 0 from it).
   setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i16, Custom);
   setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i32, Custom);
@@ -111,10 +114,37 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
 // tests/c/t_frac32.c, including -2^31 * -2^31).
 // The same one size down: (i16)(((i32)a * b [+ 2^14]) >> 15) with a and b
 // fitting in 16 signed bits -> MPYFR / MPYFRR (MPY / MPYR, high half).
+// (i16) clamp(x, -32768, 32767) for an i32 x that fits in 20 signed bits
+// (smin/smax in either order) -> SAT16 (SXT.L, ASL16, SAT).
+static SDValue combineSat16(SDNode *N, SelectionDAG &DAG) {
+  SDValue X = N->getOperand(0);
+  if (X.getValueType() != MVT::i32)
+    return SDValue();
+  auto Clamp = [](SDValue V, unsigned Opc, int64_t K, SDValue &In) {
+    if (V.getOpcode() != Opc)
+      return false;
+    auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1));
+    if (!C || C->getSExtValue() != K)
+      return false;
+    In = V.getOperand(0);
+    return true;
+  };
+  SDValue Mid, In;
+  if (!((Clamp(X, ISD::SMIN, 32767, Mid) && Clamp(Mid, ISD::SMAX, -32768, In)) ||
+        (Clamp(X, ISD::SMAX, -32768, Mid) && Clamp(Mid, ISD::SMIN, 32767, In))))
+    return SDValue();
+  if (DAG.ComputeNumSignBits(In) < 13)
+    return SDValue();
+  return DAG.getNode(DSCISD::SAT16, SDLoc(N), MVT::i16, In);
+}
+
 SDValue DSCTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
   if (N->getOpcode() != ISD::TRUNCATE)
     return SDValue();
+  if (N->getValueType(0) == MVT::i16)
+    if (SDValue S = combineSat16(N, DAG))
+      return S;
   bool Q15 = N->getValueType(0) == MVT::i16;
   if (!Q15 && N->getValueType(0) != MVT::i32)
     return SDValue();
@@ -285,6 +315,25 @@ static SDValue emitCMP(SDValue LHS, SDValue RHS, SDValue &TargetCC,
       CC = ISD::getSetCCSwappedOperands(CC); // UGT -> ULT, ULE -> UGE
     }
   }
+  // (x & m) == 0 / != 0 and (x & m) == m / != m on 16 bits: BFTSTL /
+  // BFTSTH set C when the masked bits are all clear / all set, with no copy
+  // of x to mask (and on memory, no load).
+  if ((CC == ISD::SETEQ || CC == ISD::SETNE) && LHS.getOpcode() == ISD::AND &&
+      LHS.getValueType() == MVT::i16 && LHS.hasOneUse())
+    if (auto *M = dyn_cast<ConstantSDNode>(LHS.getOperand(1)))
+      if (auto *K = dyn_cast<ConstantSDNode>(RHS)) {
+        unsigned Opc = 0;
+        if (K->isZero())
+          Opc = DSCISD::BFTSTL;
+        else if (K->getZExtValue() == M->getZExtValue())
+          Opc = DSCISD::BFTSTH;
+        if (Opc && !M->isZero()) {
+          TargetCC = DAG.getConstant(
+              CC == ISD::SETEQ ? DSCCC::COND_CS : DSCCC::COND_CC, DL, MVT::i16);
+          SDValue Mask = DAG.getTargetConstant(M->getZExtValue(), DL, MVT::i16);
+          return DAG.getNode(Opc, DL, MVT::Glue, LHS.getOperand(0), Mask);
+        }
+      }
   TargetCC = DAG.getConstant(getDSCCondCode(CC), DL, MVT::i16);
   return DAG.getNode(DSCISD::CMP, DL, MVT::Glue, LHS, RHS);
 }
