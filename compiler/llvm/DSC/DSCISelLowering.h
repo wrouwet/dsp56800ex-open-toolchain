@@ -27,6 +27,16 @@ public:
   MVT getScalarShiftAmountTy(const DataLayout &, EVT) const override {
     return MVT::i16;
   }
+  // X:(Rn+offset) and X:abs, but not Rn+Rm: loop strength reduction then
+  // keeps a pointer per access stream (X:(Rn)+) instead of one shared index
+  // added to each base every iteration.
+  bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM, Type *Ty,
+                             unsigned AS,
+                             Instruction *I = nullptr) const override {
+    if (AM.Scale == 0)
+      return !(AM.BaseGV && AM.HasBaseReg);
+    return AM.Scale == 1 && !AM.HasBaseReg && !AM.BaseGV;
+  }
   // compiler-rt's soft-float compares (__lesf2 ...) return a 32-bit
   // CMP_RESULT (si_int), in A.
   MVT::SimpleValueType getCmpLibcallReturnType() const override {

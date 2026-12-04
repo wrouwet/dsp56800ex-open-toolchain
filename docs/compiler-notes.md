@@ -198,6 +198,31 @@ subtraction of a rounded product stays MPY32 plus SUB: `MAC32 -a,b` rounds
 a Q31 biquad written this way (bench/dsp/dsp.c, iir32) runs at 44 cycles per
 sample instead of 170.
 
+The 16-bit forms are recognised the same way, for operands that fit in 16
+signed bits: `(int16_t)(((int32_t)a * b) >> 15)` becomes `MPY` and the
+rounded form (`+ 0x4000`) `MPYR`, each followed by a move of the
+accumulator's high half (tests/c/t_q15mul.c).
+
+## Other instructions the compiler uses
+
+- `Tcc` (transfer if condition) for selects (`c ? x : y`) on 16- and 32-bit
+  values: comparison, then one conditional move, no branch. Tcc writes only
+  A or B, from the other one or from X0/Y0/Y1, so selection uses pseudos on
+  any registers; after register allocation they become one Tcc when the
+  registers fit, otherwise a few moves through A/B (tests/c/t_select.c).
+- `CLB` for `__builtin_clz` and friends: `clz(x) = CLB(x >> 1)` (the shift
+  makes the top bit 0 and adds the leading zero that cancels CLB's "minus
+  one"); ctz and clrsb are built on it by LLVM (tests/c/t_clb.c).
+- `IMAC32` for `acc + a * b` on 32-bit integers whose factors don't both
+  fit in 16 bits (those use the 16-bit multiplies, which keep A, B and C
+  free); iir64 in bench/dsp went from 109 to 96 cycles per sample.
+- Byte accesses with post-increment (`moveu.bp X:(Rn)+`, `move.bp
+  ...,X:(Rn)+`), like the word and long ones. Together with telling loop
+  strength reduction that Rn+Rm isn't an addressing mode (and to count
+  instructions before registers), a byte loop keeps one pointer per stream:
+  `strcpy` is 4 instructions per byte instead of 10, and Dhrystone went from
+  0.265 to 0.311 DMIPS/MHz.
+
 ## Loops: address registers, MAC and hardware loops
 
 Pointers are byte addresses, X memory is word addressed, and instruction

@@ -194,13 +194,14 @@ SESSION_O0 = [
     ("print 3 = 4", [r"not an lvalue"]),
 ]
 SESSION_O2 = [
-    # Everything is inlined into main at -O2.
-    ("break sum", [r"Breakpoint 1 at P:\w+: sum at demo.c:3\d"]),
-    ("run", [r"Breakpoint 1, sum \(\) \(inlined into (main|twice)\) at demo.c:3\d"]),
-    ("bt", [r"#0\s+P:\w+ in sum \(\) \(inlined into (main|twice)\) at demo.c:3\d",
-            r"#\d\s+P:\w+ in main \(\) at demo.c:(49|50)"]),
-    ("up", [r"#1\s+(main \(\) at demo.c:49|twice \(\) \(inlined into main\) at demo.c:41)"]),
-    ("frame 0", [r"#0\s+sum \(\) \(inlined into (main|twice)\)"]),
+    # Everything is inlined into main at -O2 (area2 keeps its inline scope;
+    # sum's code merges with its callers' and loses its own).
+    ("break area2", [r"Breakpoint 1 at P:\w+: area2 at demo.c:2\d"]),
+    ("run", [r"Breakpoint 1, area2 \(\) \(inlined into main\) at demo.c:2\d"]),
+    ("bt", [r"#0\s+P:\w+ in area2 \(\) \(inlined into main\) at demo.c:2\d",
+            r"#1\s+P:\w+ in main \(\) at demo.c:48"]),
+    ("up", [r"#1\s+main \(\) at demo.c:48"]),
+    ("frame 0", [r"#0\s+area2 \(\) \(inlined into main\)"]),
     ("print tri.pts[1].x", [r"= 4"]),
     ("print table", [r"table = \{10, 20, 30, 40, 50\}"]),
     ("print greeting", [r"\"hello\""]),
@@ -213,10 +214,10 @@ SESSION_O2 = [
     ("print counter", [r"counter = -?\d+"]),
     # finish from an inlined call: runs until its code is left.
     ("delete", []),
-    ("break sum", [r"Breakpoint 3 at"]),
-    ("continue", [r"Breakpoint 3, sum \(\) \(inlined into (main|twice)\)"]),
-    ("finish", [r"Run till exit from sum \(\) \(inlined into (main|twice)\)",
-                r"(main|twice) \(\)( \(inlined into main\))? at demo.c:\d+"]),
+    ("break area2", [r"Breakpoint 3 at"]),
+    ("continue", [r"Breakpoint 3, area2 \(\) \(inlined into main\)"]),
+    ("finish", [r"Run till exit from area2 \(\) \(inlined into main\)",
+                r"main \(\) at demo.c:\d+"]),
 ]
 
 
@@ -244,7 +245,10 @@ def build(opt):
 
 def session(image, steps):
     sh([sys.executable, os.path.join(TOP, "tools", "dsc-probe"), "flash", "0", image])
-    args = [sys.executable, os.path.join(TOP, "tools", "dsc-gdb"), "--batch", image]
+    # A step that fails (say, no breakpoint set) shouldn't let the next
+    # continue run for the default 120 s.
+    args = [sys.executable, os.path.join(TOP, "tools", "dsc-gdb"), "--batch", "--timeout", "30",
+            image]
     for c, _ in steps:
         args += ["-ex", c]
     r = subprocess.run(args, capture_output=True, text=True, timeout=600)

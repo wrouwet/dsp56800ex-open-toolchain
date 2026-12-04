@@ -38,7 +38,7 @@
 #define UART_RATE_100MHZ  ((108 << 3) | 4)   /* 200 MHz / (16 * 108.5) = 115207 baud */
 
 /* Console log for the host: bench/run.py reads it after the run. */
-#define LOG_SIZE 1536
+#define LOG_SIZE 3072
 char bench_log[LOG_SIZE];
 volatile uint16_t bench_log_len;
 

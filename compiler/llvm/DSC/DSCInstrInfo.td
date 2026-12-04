@@ -74,6 +74,15 @@ def DSCWrapper : SDNode<"DSCISD::Wrapper", SDT_DSCWrapper>;
 // OMR.R). Formed from C idioms by DSCTargetLowering::PerformDAGCombine.
 def DSCmulfr  : SDNode<"DSCISD::MULFR", SDTIntBinOp, [SDNPCommutative]>;
 def DSCmulfrr : SDNode<"DSCISD::MULFRR", SDTIntBinOp, [SDNPCommutative]>;
+// CLB: leading zeros (or ones, for a negative value) minus one, as a 16-bit
+// count; 32 bits of an accumulator, 16 of X0/Y0/Y1, but 31 for a 16-bit 0
+// (tests/c/t_clb.c).
+// Q15 x Q15 -> Q15: the high half of the fractional product 2ab, truncated
+// (MPYFR, MPY) or rounded half up (MPYFRR, MPYR; crt0 sets OMR.R).
+def SDT_DSCMulQ15 : SDTypeProfile<1, 2, [SDTCisVT<0, i16>, SDTCisVT<1, i16>, SDTCisVT<2, i16>]>;
+def DSCmpyfr  : SDNode<"DSCISD::MPYFR", SDT_DSCMulQ15, [SDNPCommutative]>;
+def DSCmpyfrr : SDNode<"DSCISD::MPYFRR", SDT_DSCMulQ15, [SDNPCommutative]>;
+def DSCclb : SDNode<"DSCISD::CLB", SDTypeProfile<1, 1, [SDTCisVT<0, i16>, SDTCisInt<1>]>>;
 // Compare, setting the condition codes.
 def DSCcmp : SDNode<"DSCISD::CMP", SDT_DSCCmp, [SDNPOutGlue]>;
 // Conditional branch on the condition codes.
@@ -140,6 +149,10 @@ def memabs : Operand<iPTR> {
 def DRf  : RegisterOperand<DR16, "printFullReg">;
 def ACCf : RegisterOperand<ACC, "printFullReg">;
 def ACCABf : RegisterOperand<ACCAB, "printFullReg">;
+// A1 / B1 printed as the accumulator (A, B), as Tcc names its destination.
+def AB1f : RegisterOperand<DRAB1, "printAccOfHalf">;
+// Condition codes Tcc accepts (all but HI and LS; NN/NR are never used).
+def tcc_cc : ImmLeaf<i16, [{ return Imm >= 0 && Imm < 8; }]>;
 
 def AddrFI : ComplexPattern<iPTR, 2, "SelectAddrFI", [], []>;
 def AddrW  : ComplexPattern<iPTR, 2, "SelectAddrW", [], []>;
@@ -174,6 +187,33 @@ def ADJCALLSTACKUP   : Pseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
 // Byte address of a frame object; expanded by eliminateFrameIndex.
 let Uses = [SP] in
 def FRMADDR : Pseudo<(outs AGU:$dst), (ins memsp:$addr), "# FRMADDR", []>;
+
+// Selects without a branch: Tcc transfers the true value if the condition
+// holds; the false value is already in the destination (tied). 32-bit values
+// between A and B; 16-bit values from X0/Y0/Y1 into A1/B1 (Tcc DD,F writes
+// the value sign-extended into A2:A1 with A0 cleared, which is how a 16-bit
+// value sits in an accumulator). The flags are tested, not changed. Other
+// conditions keep the branching Select pseudos below.
+let Uses = [SR], Constraints = "$f = $d", hasSideEffects = 0 in {
+def TCC32 : DSCInst<(outs ACCABf:$d), (ins ACCABf:$t, ACCABf:$f, cc:$cc),
+                    "t$cc\t$t,$d", []>;
+def TCC16 : DSCInst<(outs AB1f:$d), (ins DRXY:$t, AB1f:$f, cc:$cc),
+                    "t$cc\t$t,$d", []>;
+}
+// Selected as pseudos on the full register classes (A and B alone are too
+// few to allocate around) with hints towards Tcc's registers; expanded after
+// register allocation into Tcc, through A/B when the registers don't fit
+// (expandPostRAPseudo).
+let isPseudo = 1, Uses = [SR], Constraints = "$f = $d", hasSideEffects = 0 in {
+def SEL32P : DSCInst<(outs ACC:$d), (ins ACC:$t, ACC:$f, i16imm:$cc), "#SEL32P", []>;
+def SEL16P : DSCInst<(outs DR16:$d), (ins DR16:$t, DR16:$f, i16imm:$cc), "#SEL16P", []>;
+}
+let AddedComplexity = 10 in {
+def : Pat<(i32 (DSCselectcc ACC:$t, ACC:$f, tcc_cc:$cc)),
+          (SEL32P ACC:$t, ACC:$f, imm:$cc)>;
+def : Pat<(i16 (DSCselectcc DR16:$t, DR16:$f, tcc_cc:$cc)),
+          (SEL16P DR16:$t, DR16:$f, imm:$cc)>;
+}
 
 let usesCustomInserter = 1, Uses = [SR] in {
 def Select16 : Pseudo<(outs DR16:$dst),
@@ -468,10 +508,14 @@ def ADDArr : DSCInst<(outs AGU:$dst), (ins AGU:$src, AGU:$rhs),
                      "adda\t$rhs,$dst", []>;
 
 // Word and long accesses with post-increment: X:(Rn)+ adds 1 for a word and
-// 2 for a long. Formed by DSCAGUOpt from an access at offset 0 and an
-// ADDAri of the same base.
+// 2 for a long, and 1 for a byte through a byte pointer (.BP). Formed by
+// DSCAGUOpt from an access at offset 0 and an ADDAri of the same base.
 let Constraints = "$base = $wb", hasSideEffects = 0 in {
 let mayLoad = 1 in {
+def LDS8pi : DSCInst<(outs DRf:$dst, AGU:$wb), (ins AGU:$base),
+                     "move.bp\tX:($base)+,$dst", []>;
+def LDZ8pi : DSCInst<(outs DRf:$dst, AGU:$wb), (ins AGU:$base),
+                     "moveu.bp\tX:($base)+,$dst", []>;
 def LD16pi : DSCInst<(outs DRf:$dst, AGU:$wb), (ins AGU:$base),
                      "move.w\tX:($base)+,$dst", []>;
 def LD32pi : DSCInst<(outs ACCf:$dst, AGU:$wb), (ins AGU:$base),
@@ -480,6 +524,8 @@ def LD32pi : DSCInst<(outs ACCf:$dst, AGU:$wb), (ins AGU:$base),
 let mayStore = 1 in {
 def ST16pi : DSCInst<(outs AGU:$wb), (ins DR16:$src, AGU:$base),
                      "move.w\t$src,X:($base)+", []>;
+def ST8pi  : DSCInst<(outs AGU:$wb), (ins DR16:$src, AGU:$base),
+                     "move.bp\t$src,X:($base)+", []>;
 def ST32pi : DSCInst<(outs AGU:$wb), (ins ACC:$src, AGU:$base),
                      "move.l\t$src,X:($base)+", []>;
 }
@@ -526,9 +572,13 @@ let Defs = [SR] in {
 def MPY32 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "mpy32\t$a,$b,$d", []>;
 let Defs = [SR, Y] in
 def MPY64 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "mpy64\t$a,$b,$d", []>;
-let Constraints = "$acc = $d" in
+let Constraints = "$acc = $d" in {
 def MAC32 : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, ACCf:$a, ACCf:$b),
                     "mac32\t$a,$b,$d", []>;
+// Integer: D += the low 32 bits of a * b.
+def IMAC32 : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, ACCf:$a, ACCf:$b),
+                     "imac32\t$a,$b,$d", []>;
+}
 }
 let isPseudo = 1, Defs = [SR] in {
 def MPY32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$a, ACCABC:$b), "#MPY32P",
@@ -536,14 +586,53 @@ def MPY32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$a, ACCABC:$b), "#MPY32P",
 let Defs = [SR, Y] in
 def MPY64HP : DSCInst<(outs ACCABC:$d), (ins ACCABC:$a, ACCABC:$b), "#MPY64HP",
                       [(set ACCABC:$d, (DSCmulfr ACCABC:$a, ACCABC:$b))]>;
-let Constraints = "$acc = $d" in
+let Constraints = "$acc = $d" in {
 def MAC32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$acc, ACCABC:$a, ACCABC:$b), "#MAC32P", []>;
+def IMAC32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$acc, ACCABC:$a, ACCABC:$b), "#IMAC32P", []>;
+}
 }
 // acc + round(2ab) in one MAC32 (the 36-bit addition's low 32 bits are the
 // 32-bit sum).
-let AddedComplexity = 10 in
+let AddedComplexity = 10 in {
 def : Pat<(add ACCABC:$acc, (DSCmulfrr ACCABC:$a, ACCABC:$b)),
           (MAC32P ACCABC:$acc, ACCABC:$a, ACCABC:$b)>;
+}
+// acc + a * b (32-bit integers): IMAC32, but only when the factors don't
+// both fit in 16 bits: those products have their own 16-bit multiplies,
+// and IMAC32 would tie up three of A, B, C (t_bigint ran out of registers).
+def mul_wide : PatFrag<(ops node:$a, node:$b), (mul node:$a, node:$b), [{
+  auto Fits16 = [&](SDValue V) {
+    return CurDAG->ComputeNumSignBits(V) > 16 ||
+           CurDAG->computeKnownBits(V).countMinLeadingZeros() >= 16;
+  };
+  return !(Fits16(N->getOperand(0)) && Fits16(N->getOperand(1)));
+}]>;
+def : Pat<(add ACCABC:$acc, (mul_wide ACCABC:$a, ACCABC:$b)),
+          (IMAC32P ACCABC:$acc, ACCABC:$a, ACCABC:$b)>;
+
+// 16-bit fractional multiplies: the accumulator gets 2ab (MPY) or 2ab
+// rounded at bit 16 (MPYR); the Q15 result is its high half. Source pairs as
+// IMPY.L (every pair of A1, B1, C1, D1, X0, Y0, Y1).
+let Defs = [SR] in {
+def MPY16  : DSCInst<(outs ACCf:$d), (ins DR16:$a, DR16:$b), "mpy\t$a,$b,$d", []>;
+def MPYR16 : DSCInst<(outs ACCf:$d), (ins DR16:$a, DR16:$b), "mpyr\t$a,$b,$d", []>;
+}
+// The result lives in an accumulator's high half; after register
+// allocation the pseudo becomes MPY / MPYR into the whole accumulator.
+let isPseudo = 1, Defs = [SR] in {
+def MPYQP  : DSCInst<(outs DRACC1:$d), (ins DR16:$a, DR16:$b), "#MPYQP",
+                     [(set DRACC1:$d, (DSCmpyfr DR16:$a, DR16:$b))]>;
+def MPYRQP : DSCInst<(outs DRACC1:$d), (ins DR16:$a, DR16:$b), "#MPYRQP",
+                     [(set DRACC1:$d, (DSCmpyfrr DR16:$a, DR16:$b))]>;
+}
+
+// Count leading bits: clz(x) = CLB(x >> 1) for x != 0 (DSCISelLowering).
+let Defs = [SR] in {
+def CLB32 : DSCInst<(outs DRXY:$d), (ins ACCf:$s), "clb\t$s,$d",
+                    [(set DRXY:$d, (DSCclb ACCf:$s))]>;
+def CLB16 : DSCInst<(outs DRXY:$d), (ins DRXY:$s), "clb\t$s,$d",
+                    [(set DRXY:$d, (DSCclb DRXY:$s))]>;
+}
 
 // 64-bit add / subtract: ADDC/SUBC then ADDE/SUBE. With OMR.CM clear the
 // carry is taken out of bit 35 of the accumulator; for operands whose

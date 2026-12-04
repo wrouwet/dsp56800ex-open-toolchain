@@ -1,8 +1,14 @@
 # Benchmarks on the board
 
+    bench/run.py                     # everything: timer, CoreMark, Dhrystone, DSP
     bench/run.py timer               # clock and cycle-counter check
-    bench/run.py coremark            # CoreMark at -O2
-    bench/run.py coremark --opt=-Os  # other flags (note the =)
+    bench/run.py coremark            # CoreMark at -O2 (quick: 300 iterations)
+    bench/run.py coremark --full     # CoreMark's own >10 s calibrated run
+    bench/run.py dhrystone           # Dhrystone 2.1
+    bench/run.py dsp coremark --opt=-Os  # other flags (note the =)
+
+When several benchmarks run, `run.py` ends with a summary of all of them
+(cycles per tap/MAC/sample for the DSP kernels, CoreMark/MHz, DMIPS/MHz).
 
 `run.py` builds each program with clang and dsc-as, flashes it, resets the
 chip into debug mode and lets it run. Programs print through `printf()` to
@@ -69,7 +75,12 @@ CoreMark is fetched from github.com/eembc/coremark at a fixed commit into
 (`coremark/core_portme.c`, `core_portme.h`) is ours: the cycle counter as
 the timer, static memory, 16-bit `int` types, no floating point. A run
 calibrates itself to more than 10 s, and CoreMark checks its own results
-("Correct operation validated").
+("Correct operation validated"). That is what `--full` runs (about 35 s at
+-O2). By default `run.py` sets 300 iterations (about 8 s on the board):
+CoreMark then reports an error for running under 10 s, so `run.py` checks
+the list, matrix and state CRCs against the known values for the
+performance-run data instead and reports "CRCs correct, quick run". The
+score of a quick run is within noise of the full run; quote full runs.
 
 Results, clang 23.1.6 with the DSC backend, 100 MHz, code from flash (2K
 performance run; code size is the whole program including the runtime):
@@ -83,15 +94,45 @@ performance run; code size is the whole program including the runtime):
 
 With the loop work of docs/compiler-notes.md (address registers, MAC,
 hardware loops, immediates) and multiplies whose operands are kept in
-A, B and C (so that `IMPY32` needs no saved registers), -O2 now gives
+A, B and C (so that `IMPY32` needs no saved registers), -O2 gave
 104.46 = 1.045 CoreMark/MHz (6341 words), validated; -O3 1.051 (6486
-words) and -Os 0.806 (5361 words).
+words) and -Os 0.806 (5361 words). With Tcc, CLB, IMAC32 and byte
+post-increment (docs/compiler-notes.md, "Other instructions"), full runs
+give -O2 1.042, -O3 1.050 and -Os 0.792 CoreMark/MHz, all validated: the
+same within the 1-2.5 % that code placement in flash moves CoreMark.
 
 These aren't published CoreMark scores: the CoreMark rules ask for a
 report in a set format. Some lines of CoreMark's own output (Total time,
 Iterations/Sec) show wrong values, because CoreMark prints 32-bit numbers
 with `%d` and `int` is 16 bits here. `run.py` computes the score from the
 iteration count and the cycle count, which are printed correctly.
+
+## Dhrystone
+
+Dhrystone 2.1 (`dhry.h`, `dhry_1.c`, `dhry_2.c`) is fetched unchanged from
+github.com/sifive/benchmark-dhrystone at a fixed commit into
+`../dhrystone`. The two files are compiled separately, as Dhrystone's rules
+ask (no inlining across them), as the K&R C they are. Our part is
+`dhrystone/dhry_port.c`: `clock()` from the cycle counter (Dhrystone's
+`MSC_CLOCK` timing, with `CLK_TCK` = 100 MHz), a static `malloc` for its two
+records and a `main` that prints the cycle count; `dhrystone/include` has
+the minimal `time.h` and `stdio.h` it includes. `run.py` computes DMIPS
+(Dhrystones per second / 1757) and checks every "should be" value that
+Dhrystone prints.
+
+`Number_Of_Runs` is an `int`, 16 bits here, so a run is 30000 iterations,
+about 0.6 s, and Dhrystone prints "Measured time too small"; the cycle count
+is exact regardless.
+
+| Flags | Cycles per run | DMIPS/MHz | Code (words) |
+|-------|---------------:|----------:|-------------:|
+| -O2   | 1832           | 0.311     | 4422         |
+| -O3   | 1832           | 0.311     | 4430         |
+| -Os   | 1908           | 0.298     | 4359         |
+
+Before byte post-increment and the loop strength reduction hooks
+(docs/compiler-notes.md) -O2 took 2144 cycles per run (0.265): Dhrystone
+spends much of its time in `strcpy`, `strcmp` and a struct copy.
 
 ## DSP kernels
 

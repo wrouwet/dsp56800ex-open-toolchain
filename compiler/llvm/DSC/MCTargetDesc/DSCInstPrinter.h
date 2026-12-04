@@ -41,6 +41,7 @@ private:
   void printSPOff(const MCInst *MI, unsigned OpNo, raw_ostream &O);
   void printMemRI(const MCInst *MI, unsigned OpNo, raw_ostream &O);
   void printMemRN(const MCInst *MI, unsigned OpNo, raw_ostream &O);
+  void printAccOfHalf(const MCInst *MI, unsigned OpNo, raw_ostream &O);
   void printMemAbs(const MCInst *MI, unsigned OpNo, raw_ostream &O);
 };
 

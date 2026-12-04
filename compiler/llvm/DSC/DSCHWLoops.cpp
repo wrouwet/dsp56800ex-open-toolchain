@@ -355,6 +355,19 @@ bool DSCHWLoops::runOnMachineFunction(MachineFunction &MF) {
   MRI = &MF.getRegInfo();
   TII = MF.getSubtarget().getInstrInfo();
   auto &MLI = getAnalysis<MachineLoopInfoWrapperPass>().getLI();
+  // Branch-free selects (SEL32P / SEL16P): hint Tcc's registers so that the
+  // post-RA expansion is one instruction (DSCInstrInfo::expandSelect).
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB) {
+      if (MI.getOpcode() != DSC::SEL32P && MI.getOpcode() != DSC::SEL16P)
+        continue;
+      bool Wide = MI.getOpcode() == DSC::SEL32P;
+      for (unsigned K : {0u, 2u})
+        if (MI.getOperand(K).getReg().isVirtual())
+          MRI->setSimpleHint(MI.getOperand(K).getReg(), Wide ? DSC::A10 : DSC::A1);
+      if (MI.getOperand(1).getReg().isVirtual())
+        MRI->setSimpleHint(MI.getOperand(1).getReg(), Wide ? DSC::B10 : DSC::X0);
+    }
   SmallVector<MachineLoop *, 8> Work(MLI.begin(), MLI.end());
   bool Changed = false;
   while (!Work.empty()) {

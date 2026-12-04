@@ -127,6 +127,11 @@ void DSCInstPrinter::printMemRI(const MCInst *MI, unsigned OpNo,
   O << ')';
 }
 
+void DSCInstPrinter::printAccOfHalf(const MCInst *MI, unsigned OpNo,
+                                    raw_ostream &O) {
+  O << (MI->getOperand(OpNo).getReg() == DSC::B1 ? "B" : "A");
+}
+
 void DSCInstPrinter::printMemRN(const MCInst *MI, unsigned OpNo,
                                 raw_ostream &O) {
   O << "X:(" << getRegisterName(MI->getOperand(OpNo).getReg()) << "+"

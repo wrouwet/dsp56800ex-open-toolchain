@@ -86,6 +86,10 @@ def AGUSP : RegisterClass<"DSC", [i32], 32, (add AGU, SP)>;
 // Inline asm "r" for 16-bit values: the plain data registers (the
 // accumulator halves A1... print in forms most instructions don't take).
 def DRXY : RegisterClass<"DSC", [i16], 16, (add Y0, Y1, X0)>;
+// 16-bit values in A1 / B1: the destinations of Tcc (DSCInstrInfo.td).
+def DRAB1 : RegisterClass<"DSC", [i16], 16, (add A1, B1)>;
+// Accumulator high halves: Q15 multiply results (MPYQP, MPYRQP).
+def DRACC1 : RegisterClass<"DSC", [i16], 16, (add A1, B1, C1, D1)>;
 // JMP (N) is the only indirect jump.
 def NR : RegisterClass<"DSC", [i32], 32, (add N)>;
 // Base registers of X:(Rn+N).

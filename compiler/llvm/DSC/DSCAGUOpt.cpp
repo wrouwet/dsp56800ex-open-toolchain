@@ -342,6 +342,9 @@ bool DSCAGUOpt::postIncrement(MachineFunction &MF) {
       case DSC::LD32ri: NewOpc = DSC::LD32pi; Step = 2; break;
       case DSC::ST16ri: NewOpc = DSC::ST16pi; Step = 1; break;
       case DSC::ST32ri: NewOpc = DSC::ST32pi; Step = 2; break;
+      case DSC::LDS8ri: NewOpc = DSC::LDS8pi; Step = 1; break;
+      case DSC::LDZ8ri: NewOpc = DSC::LDZ8pi; Step = 1; break;
+      case DSC::ST8ri: NewOpc = DSC::ST8pi; Step = 1; break;
       default: continue;
       }
       MachineOperand &BaseMO = MI.getOperand(BaseIdx);

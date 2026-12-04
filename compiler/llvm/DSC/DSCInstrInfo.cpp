@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "DSCInstrInfo.h"
+#include "llvm/CodeGen/LivePhysRegs.h"
 #include "DSC.h"
 #include "DSCSubtarget.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -165,8 +166,92 @@ static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI,
   BuildMI(MBB, MI, DL, TII.get(DSC::SUBSPi)).addImm(4);
 }
 
+// SEL32P / SEL16P: D (holding the false value) = cond ? T : D, without a
+// branch. Tcc moves A <-> B, or X0/Y0/Y1 into A1/B1; other registers go
+// through A and B, which are saved on the stack around it if they hold live
+// values. None of the moves change the condition codes Tcc tests.
+void DSCInstrInfo::expandSelect(MachineInstr &MI) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineFunction &MF = *MBB.getParent();
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  bool Wide = MI.getOpcode() == DSC::SEL32P;
+  Register D = MI.getOperand(0).getReg(), T = MI.getOperand(1).getReg();
+  int64_t CC = MI.getOperand(3).getImm();
+  auto Erase = [&]() { MBB.erase(MI); };
+  if (D == T)
+    return Erase();
+  // Tcc's own registers: the accumulator (A10/B10) for a value in it.
+  auto AccOf = [](Register R) -> Register {
+    if (R == DSC::A10 || R == DSC::A1)
+      return DSC::A10;
+    if (R == DSC::B10 || R == DSC::B1)
+      return DSC::B10;
+    return Register();
+  };
+  bool TIsDD = !Wide && (T == DSC::X0 || T == DSC::Y0 || T == DSC::Y1);
+  Register DA = AccOf(D), TA = AccOf(T);
+  if (DA && (TA || TIsDD) && DA != TA) {
+    if (TIsDD)
+      BuildMI(MBB, MI, DL, get(DSC::TCC16), D).addReg(T).addReg(D).addImm(CC);
+    else
+      BuildMI(MBB, MI, DL, get(DSC::TCC32), DA).addReg(TA).addReg(DA).addImm(CC);
+    return Erase();
+  }
+  // Through A and B. Live after the select: what must survive the detour.
+  LivePhysRegs Live(*TRI);
+  Live.addLiveOuts(MBB);
+  for (auto I = MBB.rbegin(); &*I != &MI; ++I)
+    Live.stepBackward(*I);
+  // The scratch accumulators: SD takes the false value, ST the true one.
+  Register SD = DA ? DA : (TA == DSC::A10 ? DSC::B10 : DSC::A10);
+  Register ST = TA && TA != SD ? TA : (SD == DSC::A10 ? DSC::B10 : DSC::A10);
+  SmallVector<Register, 2> Saved;
+  for (Register S : {SD, ST})
+    if (S != DA && S != TA && !Live.available(MRI, S))
+      Saved.push_back(S);
+  if (!Saved.empty()) {
+    BuildMI(MBB, MI, DL, get(DSC::ADDSPi)).addImm(2 * Saved.size());
+    for (unsigned K = 0; K < Saved.size(); ++K)
+      BuildMI(MBB, MI, DL, get(DSC::ST32fi)).addReg(Saved[K]).addReg(DSC::SP).addImm(2 * K);
+  }
+  auto Move = [&](Register Dst, Register Src) {    // into a scratch accumulator
+    if (AccOf(Src) == Dst)
+      return;
+    if (Wide)
+      copyPhysReg(MBB, MI, DL, Dst, Src, false);
+    else
+      copyPhysReg(MBB, MI, DL, Dst == DSC::A10 ? DSC::A1 : DSC::B1, Src, false);
+  };
+  Move(ST, T);
+  Move(SD, D);
+  BuildMI(MBB, MI, DL, get(DSC::TCC32), SD).addReg(ST).addReg(SD).addImm(CC);
+  if (AccOf(D) != SD)
+    copyPhysReg(MBB, MI, DL, D, Wide ? SD : (SD == DSC::A10 ? DSC::A1 : DSC::B1), false);
+  if (!Saved.empty()) {
+    for (unsigned K = 0; K < Saved.size(); ++K)
+      BuildMI(MBB, MI, DL, get(DSC::LD32fi), Saved[K]).addReg(DSC::SP).addImm(2 * K);
+    BuildMI(MBB, MI, DL, get(DSC::SUBSPi)).addImm(2 * Saved.size());
+  }
+  Erase();
+}
+
 bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   switch (MI.getOpcode()) {
+  case DSC::MPYQP:
+  case DSC::MPYRQP: {
+    // A Q15 product into A1..D1: MPY / MPYR into the whole accumulator
+    // (A1 overlaps A10, so nothing else lives there; printFullReg prints
+    // A1 as "A").
+    Register D = MI.getOperand(0).getReg();
+    BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
+            get(MI.getOpcode() == DSC::MPYQP ? DSC::MPY16 : DSC::MPYR16), D)
+        .addReg(MI.getOperand(1).getReg())
+        .addReg(MI.getOperand(2).getReg());
+    MI.eraseFromParent();
+    return true;
+  }
   case DSC::ADDCP:
   case DSC::SUBCP: {
     // d (= a) +/- b, carry/borrow out of bit 31 (see DSCInstrInfo.td).
@@ -213,22 +298,28 @@ bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
                                                  : DSC::MPY64);
     MI.getParent()->erase(MI);
     return true;
-  case DSC::MAC32P: {
-    // D (= acc) += round(2ab). Sources in A, B, C; only B * B doesn't
-    // encode: then the product's operand goes to A (or C, if D is A),
-    // saved on the stack around the MAC32.
+  case DSC::SEL32P:
+  case DSC::SEL16P:
+    expandSelect(MI);
+    return true;
+  case DSC::MAC32P:
+  case DSC::IMAC32P: {
+    // D (= acc) += round(2ab) (MAC32) or the low half of ab (IMAC32).
+    // Sources in A, B, C; only B * B doesn't encode: then the product's
+    // operand goes to A (or C, if D is A), saved on the stack around it.
+    unsigned Opc = MI.getOpcode() == DSC::MAC32P ? DSC::MAC32 : DSC::IMAC32;
     MachineBasicBlock &MBB = *MI.getParent();
     DebugLoc DL = MI.getDebugLoc();
     Register D = MI.getOperand(0).getReg(), A = MI.getOperand(2).getReg(),
              B = MI.getOperand(3).getReg();
     if (impy32Pair(A, B)) {
-      BuildMI(MBB, MI, DL, get(DSC::MAC32), D).addReg(D).addReg(A).addReg(B);
+      BuildMI(MBB, MI, DL, get(Opc), D).addReg(D).addReg(A).addReg(B);
     } else {
       Register T = D == DSC::A10 ? DSC::C10 : DSC::A10;
       BuildMI(MBB, MI, DL, get(DSC::ADDSPi)).addImm(2);
       BuildMI(MBB, MI, DL, get(DSC::ST32fi)).addReg(T).addReg(DSC::SP).addImm(0);
       copyPhysReg(MBB, MI, DL, T, A, false);
-      BuildMI(MBB, MI, DL, get(DSC::MAC32), D).addReg(D).addReg(T).addReg(T);
+      BuildMI(MBB, MI, DL, get(Opc), D).addReg(D).addReg(T).addReg(T);
       BuildMI(MBB, MI, DL, get(DSC::LD32fi), T).addReg(DSC::SP).addImm(0);
       BuildMI(MBB, MI, DL, get(DSC::SUBSPi)).addImm(2);
     }

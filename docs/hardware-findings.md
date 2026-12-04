@@ -179,3 +179,13 @@ pair of 16 edge values, exact rounding ties, both rounding modes):
 Sources: two of A, B, C, Y (A,A A,B A,C A,Y B,C B,Y C,C C,Y, as IMPY32).
 crt0 sets OMR.R (NXP's startup clears it), so the compiler can use MPY32
 and MAC32 for the C rounding idiom.
+
+## 12. CLB on a 16-bit register counts 0 as 32 bits
+
+`clb S,D` puts the number of leading sign bits minus one in D: leading zeros
+for a positive source, leading ones for a negative one. For an accumulator
+it counts bits 31..0 (A10; the extension is ignored), as the manual says.
+For X0, Y0 or Y1 it counts the 16 bits as the top half of a 32-bit value
+with a zero low word (tests/c/t_clb.c): every value gives the 16-bit count,
+including 0xFFFF (15), except 0, which gives 31 rather than 15. The
+compiler's 16-bit `clz` masks the count with 15 for that reason.

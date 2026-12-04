@@ -82,6 +82,9 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   // Q31 multiplies written in C (high half of a 64-bit product): MPY32,
   // MPY64, MAC32.
   setTargetDAGCombine(ISD::TRUNCATE);
+  // Leading zeros with CLB (ctlz, and cttz / ctlz defined at 0 from it).
+  setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i16, Custom);
+  setOperationAction(ISD::CTLZ_ZERO_POISON, MVT::i32, Custom);
   // 64-bit add / subtract with the carry flag (ADC / SBC).
   for (auto Op : {ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE})
     setOperationAction(Op, MVT::i32, Legal);
@@ -106,16 +109,23 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
 // 31..62 of ab: exactly the truncated C result. MPY32 with OMR.R set (crt0)
 // adds 2^31 to 2ab before taking them: the C idiom with + 2^30 (measured,
 // tests/c/t_frac32.c, including -2^31 * -2^31).
+// The same one size down: (i16)(((i32)a * b [+ 2^14]) >> 15) with a and b
+// fitting in 16 signed bits -> MPYFR / MPYFRR (MPY / MPYR, high half).
 SDValue DSCTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
-  if (N->getOpcode() != ISD::TRUNCATE || N->getValueType(0) != MVT::i32)
+  if (N->getOpcode() != ISD::TRUNCATE)
     return SDValue();
+  bool Q15 = N->getValueType(0) == MVT::i16;
+  if (!Q15 && N->getValueType(0) != MVT::i32)
+    return SDValue();
+  MVT Wide = Q15 ? MVT::i32 : MVT::i64;
+  unsigned Bits = Q15 ? 16 : 32;
   SDValue Sh = N->getOperand(0);
-  if (Sh.getValueType() != MVT::i64 ||
+  if (Sh.getValueType() != Wide ||
       (Sh.getOpcode() != ISD::SRA && Sh.getOpcode() != ISD::SRL))
     return SDValue();
   auto *Amt = dyn_cast<ConstantSDNode>(Sh.getOperand(1));
-  if (!Amt || Amt->getZExtValue() != 31)
+  if (!Amt || Amt->getZExtValue() != Bits - 1)
     return SDValue();
   SDValue X = Sh.getOperand(0);
   bool Round = false;
@@ -124,7 +134,7 @@ SDValue DSCTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) co
     if (isa<ConstantSDNode>(P))
       std::swap(P, K);
     auto *KC = dyn_cast<ConstantSDNode>(K);
-    if (!KC || KC->getSExtValue() != (int64_t(1) << 30))
+    if (!KC || KC->getSExtValue() != (int64_t(1) << (Bits - 2)))
       return SDValue();
     X = P;
     Round = true;
@@ -132,16 +142,36 @@ SDValue DSCTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) co
   if (X.getOpcode() != ISD::MUL)
     return SDValue();
   SDValue A = X.getOperand(0), B = X.getOperand(1);
-  if (DAG.ComputeNumSignBits(A) <= 32 || DAG.ComputeNumSignBits(B) <= 32)
+  if (DAG.ComputeNumSignBits(A) <= Bits || DAG.ComputeNumSignBits(B) <= Bits)
     return SDValue();
   SDLoc DL(N);
-  A = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, A);
-  B = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, B);
-  return DAG.getNode(Round ? DSCISD::MULFRR : DSCISD::MULFR, DL, MVT::i32, A, B);
+  MVT Narrow = Q15 ? MVT::i16 : MVT::i32;
+  A = DAG.getNode(ISD::TRUNCATE, DL, Narrow, A);
+  B = DAG.getNode(ISD::TRUNCATE, DL, Narrow, B);
+  unsigned Opc = Q15 ? (Round ? DSCISD::MPYFRR : DSCISD::MPYFR)
+                     : (Round ? DSCISD::MULFRR : DSCISD::MULFR);
+  return DAG.getNode(Opc, DL, Narrow, A, B);
+}
+
+// ctlz_zero_poison(x) = CLB(x >> 1): the logical shift makes the top bit zero
+// and adds one leading zero, which cancels CLB's "minus one" (x = 1 gives
+// CLB(0) = 31 for an accumulator). A 16-bit register holding 0 also gives
+// 31 (tests/c/t_clb.c), so the 16-bit count is masked to 15.
+static SDValue lowerCTLZ(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  SDValue X = DAG.getNode(ISD::SRL, DL, VT, Op.getOperand(0),
+                          DAG.getShiftAmountConstant(1, VT, DL));
+  SDValue C = DAG.getNode(DSCISD::CLB, DL, MVT::i16, X);
+  if (VT == MVT::i16)
+    return DAG.getNode(ISD::AND, DL, VT, C, DAG.getConstant(15, DL, VT));
+  return DAG.getNode(ISD::ZERO_EXTEND, DL, VT, C);
 }
 
 SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
+  case ISD::CTLZ_ZERO_POISON:
+    return lowerCTLZ(Op, DAG);
   case ISD::GlobalAddress:
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:

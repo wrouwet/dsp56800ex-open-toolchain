@@ -44,3 +44,27 @@ int memcmp(const void *a, const void *b, size_t n)
             return *p - *q;
     return 0;
 }
+
+char *strcpy(char *dst, const char *src)
+{
+    char *d = dst;
+    while ((*d++ = *src++) != 0)
+        ;
+    return dst;
+}
+
+int strcmp(const char *a, const char *b)
+{
+    const unsigned char *p = (const unsigned char *)a, *q = (const unsigned char *)b;
+    for (; *p && *p == *q; p++, q++)
+        ;
+    return *p - *q;
+}
+
+size_t strlen(const char *s)
+{
+    const char *p = s;
+    while (*p)
+        p++;
+    return (size_t)(p - s);
+}

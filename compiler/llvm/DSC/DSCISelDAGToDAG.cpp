@@ -18,6 +18,7 @@
 #include "DSCTargetMachine.h"
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
+#include "llvm/Support/KnownBits.h"
 
 using namespace llvm;
 
