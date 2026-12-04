@@ -1640,6 +1640,31 @@ class Debugger(cmd.Cmd):
             names = [n for b, n in bits if v >> b & 1]
         return "[ " + " ".join(names) + " ]" if names else "[ ]"
 
+    def fmt_int(self, n, size, signed, fmt):
+        """An integer of size bytes (n unsigned) in print/FMT: x z o t d u c a,
+        as gdb does; no format means decimal in the value's signedness."""
+        bits = 8 * size
+        n &= (1 << bits) - 1
+        sval = n - (1 << bits) if signed and n >> (bits - 1) else n
+        if fmt == "x":
+            return f"0x{n:x}"
+        if fmt == "z":
+            return f"0x{n:0{2 * size}x}"
+        if fmt == "o":
+            return f"0{n:o}" if n else "0"
+        if fmt == "t":
+            return f"{n:b}"
+        if fmt == "u":
+            return str(n)
+        if fmt == "c":
+            c = n & 0xFF
+            ch = chr(c) if 32 <= c < 127 else f"\\{c:03o}"
+            return f"{c - 256 if c >> 7 else c} '{ch}'"
+        if fmt == "a":
+            sym = self.code_symbol(n)
+            return f"0x{n:x}" + (f" <{sym}>" if sym else "")
+        return str(sval)
+
     def info_frame(self, f):
         """gdb-style frame description: where, saved pc, neighbours,
         arguments, and the registers the prologue saved."""
@@ -2182,7 +2207,7 @@ class Debugger(cmd.Cmd):
         self.frames = None
 
     def split_fmt(self, arg):
-        m = re.match(r"^/([xdcutf])\s*(.*)$", arg.strip())
+        m = re.match(r"^/([xzdcutfao])\s*(.*)$", arg.strip())
         if m:
             return m.group(1), m.group(2).strip()
         return "", arg.strip()
@@ -2784,12 +2809,14 @@ class Debugger(cmd.Cmd):
             if t[0] in ("func", "fptr"):
                 sym = self.code_symbol(n)
                 tail = f" <{sym}>" if sym else ""
+                if fmt in ("a", "x"):
+                    return f"0x{n:x}{tail}"
                 if t[0] == "func":
                     return f"{{{self.func_sig(t[1])}}} 0x{n:x}{tail}"
                 return f"({self.func_sig(t[1], '(*)')}) 0x{n:x}{tail}"
             if t[0] == "ptr":
                 return f"({type_name(t[1]) if not isinstance(t[1], tuple) else 'int'} *) 0x{n:x}"
-            return f"0x{n:x}" if fmt == "x" else str(n - (1 << 32) if n >> 31 else n)
+            return self.fmt_int(n, len(v.data) or 4, t[0] == "int", fmt)
         st = strip_type(t)
         if st is None:
             return "void"
@@ -2802,8 +2829,8 @@ class Debugger(cmd.Cmd):
                 f = struct.unpack("<f", v.data[:4])[0] if size == 4 else struct.unpack("<d", v.data[:8])[0]
                 return f"{f:.9g}"
             signed = enc in (5, 6, 13)
-            if fmt == "x":
-                return f"0x{n:x}"
+            if fmt in ("x", "z", "o", "t", "u", "a") or (fmt in ("d", "c") and enc != 2):
+                return self.fmt_int(n, size, signed, fmt)
             if signed and n >> (8 * size - 1):
                 n -= 1 << 8 * size
             if enc == 2:                                 # bool

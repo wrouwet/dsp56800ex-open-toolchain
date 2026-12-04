@@ -170,6 +170,14 @@ SESSION_O0 = [
     ("up", [r"#1\s+main \(\)"]),
     ("info frame", [r"Stack level 1, frame at X:\w+:", r"caller of frame at X:\w+", r"args: none"]),
     ("down", [r"#0\s+sum \(\)"]),
+    # print/FMT.
+    ("print/t table[1]", [r"= 10100"]),
+    ("print/o table[1]", [r"= 024"]),
+    ("print/z table[1]", [r"= 0x0014"]),
+    ("print/c 65", [r"= 65 'A'"]),
+    ("print/x table", [r"= \{0xa, 0x14, 0x1e, 0x28, 0x32\}"]),
+    ("print/a twice", [r"= 0x\w+ <twice>"]),
+    ("output/t 5", [r"\n101\b"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
