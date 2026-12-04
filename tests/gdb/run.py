@@ -141,6 +141,10 @@ SESSION_O0 = [
     ("list ,33", [r"\n\s*24\s", r"33\s+int32_t s = 0;"]),
     ("search counter \\+=", [r"50\s+counter \+="]),
     ("forward-search nosuchtext", [r"Expression not found"]),
+    # until without an argument: leave sum's loop (stopped in sum, n == 5).
+    ("next", [r"35\s+s \+= t\[i\];"]),
+    ("until", [r"36\s+return s;"]),
+    ("print s", [r"s = 150"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

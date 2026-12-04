@@ -1401,10 +1401,31 @@ class Debugger(cmd.Cmd):
         return Value(rt, (v & ((1 << 8 * max(size, 1)) - 1)).to_bytes(max(size, 1), "little"))
 
     def do_until(self, arg):
-        """Run to a location: until LOC."""
-        addr, desc = self.parse_loc(arg)
-        self.run_to(addr, reason=None)
-    do_advance = do_until
+        """Run to a location: until LOC. Without LOC: like next, but don't
+        stop on a jump back to an earlier line (finish a loop)."""
+        if arg.strip():
+            addr, desc = self.parse_loc(arg)
+            self.run_to(addr, reason=None)
+            return
+        self.need_halted()
+        start = self.di.line_at(self.t.reg(PC))
+        fn0 = self.di.function_at(self.t.reg(PC))
+        for _ in range(2000):
+            if not self.step_line(over=True):
+                break
+            pc = self.t.reg(PC)
+            li = self.di.line_at(pc)
+            if self.di.function_at(pc) is not fn0 or start is None or li is None or \
+                    li[0] != start[0] or li[1] > start[1]:
+                break
+        self.stopped()
+    do_u = do_until
+
+    def do_advance(self, arg):
+        """Run to a location: advance LOC."""
+        if not arg.strip():
+            raise DebugError("usage: advance LOC")
+        self.do_until(arg)
 
     # Commands: breakpoints
 
