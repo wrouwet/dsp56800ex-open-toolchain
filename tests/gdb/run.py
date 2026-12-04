@@ -148,6 +148,13 @@ SESSION_O0 = [
     # SR and OMR flags (crt0 masks interrupts: I=3).
     ("info registers sr omr", [r"sr = 0x\w+ \[ [A-Z ]*I=3", r"omr = 0x\w+ \[ [A-Z ]*\]"]),
     ("info registers", [r"x0 = 0x\w+", r"sr \[ [A-Z ]*I=3"]),
+    # Functions as values.
+    ("print main", [r"main = \{int \(void\)\} 0x\w+ <main>"]),
+    ("print &twice", [r"\(int32_t \(\*\)\(int32_t\)\) 0x\w+ <twice>"]),
+    ("print *&sum", [r"\{int32_t \(const int16_t \*, int\)\} 0x\w+ <sum>"]),
+    ("whatis twice", [r"type = int32_t \(int32_t\)"]),
+    ("print $pc", [r"\(void \(\*\)\(\)\) 0x\w+ <sum\+\d+>"]),
+    ("print *42", [r"not a pointer"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

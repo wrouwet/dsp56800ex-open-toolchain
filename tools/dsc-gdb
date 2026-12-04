@@ -1981,8 +1981,26 @@ class Debugger(cmd.Cmd):
 
     def value_type_name(self, v):
         if isinstance(v.type, tuple):
+            if v.type[0] == "func":
+                return self.func_sig(v.type[1])
+            if v.type[0] == "fptr":
+                return self.func_sig(v.type[1], "(*)")
             return "int" if v.type[0] == "int" else type_name(v.type[1]) + " *"
         return type_name(v.type)
+
+    def func_sig(self, fn, inner=""):
+        """C type of a function: int32_t (int32_t), or with inner = "(*)" the
+        pointer type int32_t (*)(int32_t)."""
+        die = getattr(fn, "die", None)
+        if die is None:
+            return f"void {inner}()".replace("  ", " ") if inner else "<text variable, no debug info>"
+        ret = type_name(die.get_DIE_from_attribute("DW_AT_type")) if "DW_AT_type" in die.attributes \
+            else "void"
+        params = [type_name(c.get_DIE_from_attribute("DW_AT_type"))
+                  for c in die.iter_children() if c.tag == "DW_TAG_formal_parameter"]
+        if any(c.tag == "DW_TAG_unspecified_parameters" for c in die.iter_children()):
+            params.append("...")
+        return f"{ret} {inner}({', '.join(params) or 'void'})"
 
     def describe_type(self, ty, indent=""):
         st = strip_type(ty)
@@ -2312,6 +2330,8 @@ class Debugger(cmd.Cmd):
         if t == "&":
             self.take()
             v = self.parse_unary()
+            if isinstance(v.type, tuple) and v.type[0] == "func":
+                return Value(("fptr", v.type[1]), v.data)
             if v.loc is None or not v.loc.is_mem():
                 raise DebugError("can't take the address of that")
             return Value(("ptr", v.type), v.loc.addr().to_bytes(4, "little"))
@@ -2365,6 +2385,8 @@ class Debugger(cmd.Cmd):
             if t[1:] in self.conv:
                 return self.conv[t[1:]]
             v = self.reg_value(t[1:])
+            if t[1:].lower() == "pc":     # gdb: (void (*)()) 0x... <fn+off>
+                return Value(("fptr", None), (v & 0xFFFFFFFF).to_bytes(4, "little"))
             return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"))
         if self.peek() == "(" and re.match(r"^[A-Za-z_]\w*$", t):
             self.take("(")
@@ -2385,6 +2407,10 @@ class Debugger(cmd.Cmd):
             if data is None:
                 raise DebugError(f"{t}: <optimized out>")
             return Value(ty, data, loc, t)
+        fn = next((f for f in self.di.functions if f.name == t), None)
+        if fn is not None:                # a function: {type} 0x... <name>
+            fn = self.di.function(t)
+            return Value(("func", fn), fn.lo.to_bytes(4, "little"))
         if t in self.di.symbols:
             a = self.di.symbols[t]
             return Value(("int", 4), a.to_bytes(4, "little"))
@@ -2549,8 +2575,16 @@ class Debugger(cmd.Cmd):
 
     def deref(self, v):
         t = v.type
+        if isinstance(t, tuple) and t[0] in ("func", "fptr"):
+            addr = int.from_bytes(v.data[:4], "little")
+            fn = t[1] if t[1] is not None else self.di.function_at(addr)
+            if fn is None:
+                raise DebugError(f"no function at P:{addr:06x}")
+            return Value(("func", fn), v.data[:4])
         if isinstance(t, tuple) and t[0] == "ptr":
             target_t = t[1]
+        elif isinstance(t, tuple):
+            raise DebugError("not a pointer")
         else:
             st = strip_type(t)
             if st is None or st.tag not in ("DW_TAG_pointer_type", "DW_TAG_array_type"):
@@ -2641,6 +2675,12 @@ class Debugger(cmd.Cmd):
         t = v.type
         if isinstance(t, tuple):
             n = int.from_bytes(v.data, "little")
+            if t[0] in ("func", "fptr"):
+                sym = self.code_symbol(n)
+                tail = f" <{sym}>" if sym else ""
+                if t[0] == "func":
+                    return f"{{{self.func_sig(t[1])}}} 0x{n:x}{tail}"
+                return f"({self.func_sig(t[1], '(*)')}) 0x{n:x}{tail}"
             if t[0] == "ptr":
                 return f"({type_name(t[1]) if not isinstance(t[1], tuple) else 'int'} *) 0x{n:x}"
             return f"0x{n:x}" if fmt == "x" else str(n - (1 << 32) if n >> 31 else n)
