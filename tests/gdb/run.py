@@ -164,6 +164,12 @@ SESSION_O0 = [
     ("info display", [r"1:\s+y\s+/x table\[1\]"]),
     ("undisplay", []),
     ("info display", [r"There are no auto-display expressions now."]),
+    # info frame (stopped in sum, n == 5).
+    ("info frame", [r"Stack level 0, frame at X:\w+:", r"pc = P:\w+ in sum \(demo.c:\d+\); saved pc = P:\w+",
+                    r"called by frame at X:\w+", r"args: t=\(const int16_t \*\) 0x\w+ <table>, n=5"]),
+    ("up", [r"#1\s+main \(\)"]),
+    ("info frame", [r"Stack level 1, frame at X:\w+:", r"caller of frame at X:\w+", r"args: none"]),
+    ("down", [r"#0\s+sum \(\)"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

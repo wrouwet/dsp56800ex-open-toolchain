@@ -1577,10 +1577,7 @@ class Debugger(cmd.Cmd):
             self.print_regs(names)
         elif what == "frame":
             self.need_halted()
-            f = self.cur_frame()
-            s, li = self.where(f)
-            print(f"#{f.level}  {s}\n  pc = P:{f.pc:06x}, sp = X:{f.sp:04x}, "
-                  f"frame {self.frame_size(f.fn, f.pc)} words")
+            self.info_frame(self.cur_frame())
         elif what == "line":
             self.need_halted()
             s, li = self.where(self.cur_frame())
@@ -1642,6 +1639,54 @@ class Debugger(cmd.Cmd):
             bits = [(15, "NL"), (8, "CM"), (7, "XP"), (5, "R"), (4, "SA"), (3, "EX")]
             names = [n for b, n in bits if v >> b & 1]
         return "[ " + " ".join(names) + " ]" if names else "[ ]"
+
+    def info_frame(self, f):
+        """gdb-style frame description: where, saved pc, neighbours,
+        arguments, and the registers the prologue saved."""
+        s, li = self.where(f)
+        frames = self.frames or []
+        print(f"Stack level {f.level}, frame at X:{f.sp:04x}:")
+        loc = f" ({os.path.basename(li[0])}:{li[1]})" if li else ""
+        name = die_name(f.inline) if f.inline is not None else (f.fn.name if f.fn else "??")
+        caller = frames[f.level + 1] if f.level + 1 < len(frames) else None
+        saved = f"; saved pc = P:{caller.pc:06x}" if caller is not None else ""
+        print(f" pc = P:{f.pc:06x} in {name}{loc}{saved}")
+        if f.inline is not None:
+            print(f" inlined into frame {f.level + 1} ({f.into})")
+        links = []
+        if caller is not None:
+            links.append(f"called by frame at X:{caller.sp:04x}")
+        if f.level > 0:
+            links.append(f"caller of frame at X:{frames[f.level - 1].sp:04x}")
+        if links:
+            print(" " + ", ".join(links))
+        if f.inline is None and f.fn is not None:
+            print(f" frame size {self.frame_size(f.fn, f.pc)} words")
+        args = []
+        for an, die, cu in self.scope_vars(f, args=True):
+            try:
+                ty = self.var_type(die)
+                data = self.fetch(self.var_loc(die, cu, f), type_size(ty))
+                val = "<optimized out>" if data is None else \
+                    self.format_value(Value(ty, data, None, an), "", 1)
+            except Exception:
+                val = "<unavailable>"
+            args.append(f"{an}={val}")
+        print(" args: " + (", ".join(args) if args else "none"))
+        # Callee-saved registers the prologue spilled: move.l REG,X:(SP-k)
+        # after the frame's ADDA; a long through X:(SP-k) is addressed by
+        # its upper word, so the register is at X:(sp-k-1)..X:(sp-k).
+        regs = []
+        if f.fn is not None and f.inline is None and f.pc > f.fn.lo:
+            a = f.fn.lo
+            for _ in range(12):
+                text, n = self.di.insn_text(a)
+                m = re.match(r"^move\.l\s+(C10|D10|R4|R5),X:\(SP-(\d+)\)$", text, re.I)
+                if m and a < f.pc:
+                    regs.append(f"{m.group(1)} at X:{f.sp - int(m.group(2)) - 1:04x}")
+                a += n
+        if regs:
+            print(" Saved registers:\n  " + ", ".join(regs))
 
     def info_address(self, name):
         """Where a symbol lives, in gdb's words."""
