@@ -51,6 +51,7 @@ FunctionPass *createDSCWordAddrPass();
 FunctionPass *createDSCAGUOptPass();
 FunctionPass *createDSCHWLoopsPass();
 FunctionPass *createDSCHWLoopsFinalPass();
+FunctionPass *createDSCPeepholePass();
 
 void initializeDSCAsmPrinterPass(PassRegistry &);
 void initializeDSCDAGToDAGISelLegacyPass(PassRegistry &);
@@ -58,6 +59,7 @@ void initializeDSCWordAddrPass(PassRegistry &);
 void initializeDSCAGUOptPass(PassRegistry &);
 void initializeDSCHWLoopsPass(PassRegistry &);
 void initializeDSCHWLoopsFinalPass(PassRegistry &);
+void initializeDSCPeepholePass(PassRegistry &);
 } // namespace llvm
 
 #endif

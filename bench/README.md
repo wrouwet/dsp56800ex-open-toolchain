@@ -113,9 +113,9 @@ MAC and hardware loops"):
 | dot     | 256 Q15 products, 32-bit sum        | 37.2 per MAC  | 1.15 per MAC  |
 | matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
 | fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 141 per bfly  |
-| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 110 per sample|
+| biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 104 per sample|
 | iir32   | 64 samples, Q31 data and coefficients, rounded Q31 products | 170 per sample | 44 per sample |
-| iir64   | the same filter, exact 64-bit accumulator, one >> 31 | | 117 per sample |
+| iir64   | the same filter, exact 64-bit accumulator, one >> 31 | 117 per sample | 109 per sample |
 
 What changed, in order of effect:
 

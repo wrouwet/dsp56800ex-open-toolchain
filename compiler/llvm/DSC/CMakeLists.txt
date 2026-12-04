@@ -17,6 +17,7 @@ add_llvm_target(DSCCodeGen
   DSCAsmPrinter.cpp
   DSCFrameLowering.cpp
   DSCHWLoops.cpp
+  DSCPeephole.cpp
   DSCInstrInfo.cpp
   DSCISelDAGToDAG.cpp
   DSCISelLowering.cpp

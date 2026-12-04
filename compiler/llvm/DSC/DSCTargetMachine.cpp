@@ -27,6 +27,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeDSCTarget() {
   initializeDSCAGUOptPass(PR);
   initializeDSCHWLoopsPass(PR);
   initializeDSCHWLoopsFinalPass(PR);
+  initializeDSCPeepholePass(PR);
 }
 
 DSCTargetMachine::DSCTargetMachine(const Target &T, const Triple &TT,
@@ -87,7 +88,11 @@ bool DSCPassConfig::addILPOpts() {
 }
 
 // After block placement: hardware loops get their DO and end label.
-void DSCPassConfig::addPreEmitPass() { addPass(createDSCHWLoopsFinalPass()); }
+void DSCPassConfig::addPreEmitPass() {
+  // The peephole may remove instructions: before DO bodies are laid out.
+  addPass(createDSCPeepholePass());
+  addPass(createDSCHWLoopsFinalPass());
+}
 
 bool DSCPassConfig::addInstSelector() {
   addPass(createDSCISelDag(getDSCTargetMachine(), getOptLevel()));
