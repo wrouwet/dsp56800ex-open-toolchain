@@ -2175,36 +2175,12 @@ class Debugger(cmd.Cmd):
             del self.displays[int(arg) - 1]
 
     def do_set(self, arg):
-        """set var LVALUE = VALUE | set $REG = VALUE | set $name = EXPR (convenience variable)"""
+        """set var LVALUE = EXPR (also op=: += -= *= /= ...), set $REG = EXPR,
+        set $name = EXPR (convenience variable)"""
         arg = re.sub(r"^(var|variable)\s+", "", arg.strip())
-        m = re.match(r"^(.+?)\s*=\s*(.+)$", arg)
-        if not m:
-            raise DebugError("usage: set var LVALUE = VALUE")
-        lhs, rhs = m.group(1).strip(), m.group(2).strip()
-        if re.match(r"^\$[A-Za-z_]\w*$", lhs) and lhs[1:].lower() not in REG_ALIASES and \
-                lhs[1:].lower() not in dp.REGS:
-            # Convenience variable: keeps the value (and its type), not a location.
-            v = self.eval(rhs)
-            self.conv[lhs[1:]] = Value(v.type, bytes(v.data), None, lhs)
-            return
-        self.need_halted()
-        if lhs.startswith("$"):
-            name = lhs[1:].lower()
-            v = self.eval_number(rhs)
-            if name in REG_ALIASES:
-                self.t.set_dwarf_reg(REG_ALIASES[name], v)
-            else:
-                self.t.set_reg(name, v & 0xFFFFFF)
-            return
-        dst = self.eval(lhs)
-        t = strip_type(dst.type)
-        size = type_size(dst.type)
-        if t is not None and t.tag == "DW_TAG_base_type" and t.attributes["DW_AT_encoding"].value == 4:
-            data = struct.pack("<f", float(rhs)) if size == 4 else struct.pack("<d", float(rhs))
-        else:
-            data = (self.eval_number(rhs) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
-        self.store(dst.loc, data)
-        self.frames = None
+        if not any(op in self.tokens(arg) for op in self.ASSIGN_OPS):
+            raise DebugError("usage: set var LVALUE = EXPR")
+        self.eval(arg)
 
     def split_fmt(self, arg):
         m = re.match(r"^/([xzdcutfao])\s*(.*)$", arg.strip())
@@ -2362,12 +2338,13 @@ class Debugger(cmd.Cmd):
     # Expressions: NAME, $reg, number, &e, *e, e.m, e->m, e[i], (e)
 
     def tokens(self, s):
-        return re.findall(r"->|==|!=|<=|>=|&&|\|\||[<>!]|0x[0-9a-fA-F]+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@]", s)
+        return re.findall(r"->|<<=|>>=|==|!=|<=|>=|&&|\|\||[-+*/%&|^]=|<<|>>|[<>!=|^~]|0x[0-9a-fA-F]+|"
+                          r"\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
         self.pos = 0
-        v = self.parse_or()
+        v = self.parse_assign()
         if self.pos != len(self.toks):
             raise DebugError(f"can't parse: {s}")
         return v
@@ -2386,7 +2363,14 @@ class Debugger(cmd.Cmd):
         v = self.parse_unary()
         while self.peek() in ("*", "/", "%"):
             op = self.take()
-            a, b = self.as_int(v), self.as_int(self.parse_unary())
+            w = self.parse_unary()
+            if op != "%" and (self.is_float(v) or self.is_float(w)):
+                a, b = float(self.number(v)), float(self.number(w))
+                if op == "/" and b == 0:
+                    raise DebugError("division by zero")
+                v = self.dbl(a * b if op == "*" else a / b)
+                continue
+            a, b = self.as_int(v), self.as_int(w)
             if op != "*" and b == 0:
                 raise DebugError("division by zero")
             n = a * b if op == "*" else int(a / b) if op == "/" else a - int(a / b) * b
@@ -2395,6 +2379,8 @@ class Debugger(cmd.Cmd):
 
     def number(self, v):
         """An int, or a float for floating-point values (for comparisons)."""
+        if isinstance(v.type, tuple) and v.type[0] == "double":
+            return struct.unpack("<d", v.data[:8])[0]
         st = strip_type(v.type) if not isinstance(v.type, tuple) else None
         if st is not None and st.tag == "DW_TAG_base_type" and \
                 st.attributes["DW_AT_encoding"].value == 4:
@@ -2403,6 +2389,86 @@ class Debugger(cmd.Cmd):
 
     def truth(self, b):
         return Value(("int", 4), (1 if b else 0).to_bytes(4, "little"))
+
+    ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=")
+
+    def parse_assign(self):
+        """LVALUE = EXPR and LVALUE op= EXPR, right-associative, as in C."""
+        v = self.parse_or()
+        if self.peek() in self.ASSIGN_OPS:
+            op = self.take()
+            return self.assign(v, op, self.parse_assign())
+        return v
+
+    def enumerator(self, name):
+        """(value, enum type DIE) of an enumerator, from all compile units."""
+        if not hasattr(self, "_enums"):
+            self._enums = {}
+            if self.di.dwarf is not None:
+                for cu in self.di.dwarf.iter_CUs():
+                    for die in cu.iter_DIEs():
+                        if die.tag == "DW_TAG_enumerator":
+                            self._enums.setdefault(die_name(die), (die.attributes["DW_AT_const_value"].value,
+                                                                   die.get_parent()))
+        return self._enums.get(name)
+
+    def is_float(self, v):
+        if isinstance(v.type, tuple):
+            return v.type[0] == "double"
+        st = strip_type(v.type)
+        return st is not None and st.tag == "DW_TAG_base_type" and \
+            st.attributes["DW_AT_encoding"].value == 4
+
+    @staticmethod
+    def dbl(x):
+        return Value(("double", 8), struct.pack("<d", x))
+
+    def assign(self, lhs, op, rhs):
+        """Store into a variable, member, element, register or convenience
+        variable; the result is the new value."""
+        if op != "=":
+            o = op[:-1]
+            if self.is_float(lhs) or self.is_float(rhs):
+                a, b = float(self.number(lhs)), float(self.number(rhs))
+                if o not in ("+", "-", "*", "/"):
+                    raise DebugError(f"{op} needs integers")
+                if o == "/" and b == 0:
+                    raise DebugError("division by zero")
+                rhs = self.dbl(a + b if o == "+" else a - b if o == "-" else a * b if o == "*" else a / b)
+            else:
+                a, b = self.as_int(self.decay(lhs)), self.as_int(self.decay(rhs))
+                if o in ("/", "%") and b == 0:
+                    raise DebugError("division by zero")
+                n = {"+": a + b, "-": a - b, "*": a * b, "&": a & b, "|": a | b, "^": a ^ b,
+                     "<<": a << b, ">>": a >> b, "/": int(a / b) if b else 0,
+                     "%": a - int(a / b) * b if b else 0}[o]
+                rhs = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
+        name = lhs.name if isinstance(lhs.name, str) else ""
+        if name.startswith("$"):
+            reg = name[1:].lower()
+            if reg in REG_ALIASES or reg in dp.REGS:
+                self.need_halted()
+                v = self.as_int(self.decay(rhs))
+                if reg in REG_ALIASES:
+                    self.t.set_dwarf_reg(REG_ALIASES[reg], v)
+                else:
+                    self.t.set_reg(reg, v & 0xFFFFFF)
+                self.frames = None
+                return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"), None, name)
+            self.conv[name[1:]] = Value(rhs.type, bytes(rhs.data), None, name)
+            return self.conv[name[1:]]
+        if lhs.loc is None or lhs.loc.pieces[0][0] in ("value", "none"):
+            raise DebugError("left operand of assignment is not an lvalue")
+        self.need_halted()
+        size = len(lhs.data) or type_size(lhs.type)
+        if self.is_float(lhs):
+            x = float(self.number(rhs))
+            data = struct.pack("<f", x) if size == 4 else struct.pack("<d", x)
+        else:
+            data = (int(self.number(self.decay(rhs))) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
+        self.store(lhs.loc, data)
+        self.frames = None
+        return Value(lhs.type, data, lhs.loc, lhs.name)
 
     def parse_or(self):
         v = self.parse_and()
@@ -2451,6 +2517,9 @@ class Debugger(cmd.Cmd):
                 es = type_size(target) if not isinstance(target, tuple) else 1
                 n = int.from_bytes(v.data[:4], "little") + (1 if op == "+" else -1) * self.as_int(w) * max(es, 1)
                 v = Value(v.type, (n & 0xFFFFFFFF).to_bytes(4, "little"))
+            elif self.is_float(v) or self.is_float(w):
+                a, b = float(self.number(v)), float(self.number(w))
+                v = self.dbl(a + b if op == "+" else a - b)
             else:
                 n = self.as_int(v) + (1 if op == "+" else -1) * self.as_int(w)
                 v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
@@ -2475,6 +2544,8 @@ class Debugger(cmd.Cmd):
         if t == "-":
             self.take()
             v = self.parse_unary()
+            if self.is_float(v):
+                return self.dbl(-float(self.number(v)))
             return Value(("int", 4), (-self.as_int(v) & 0xFFFFFFFF).to_bytes(4, "little"))
         return self.parse_postfix()
 
@@ -2512,13 +2583,18 @@ class Debugger(cmd.Cmd):
             return v
         if re.match(r"^(0x[0-9a-fA-F]+|\d+)$", t):
             return Value(("int", 4), int(t, 0).to_bytes(4, "little"))
+        if re.match(r"^(\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)$", t):
+            return self.dbl(float(t))
         if t.startswith("$"):
             if t[1:] in self.conv:
                 return self.conv[t[1:]]
+            if t[1:].lower() not in REG_ALIASES and t[1:].lower() not in dp.REGS and \
+                    self.peek() in self.ASSIGN_OPS:
+                return Value(("int", 4), bytes(4), None, t)    # new convenience variable
             v = self.reg_value(t[1:])
             if t[1:].lower() == "pc":     # gdb: (void (*)()) 0x... <fn+off>
-                return Value(("fptr", None), (v & 0xFFFFFFFF).to_bytes(4, "little"))
-            return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"))
+                return Value(("fptr", None), (v & 0xFFFFFFFF).to_bytes(4, "little"), None, t)
+            return Value(("int", 4), (v & 0xFFFFFFFF).to_bytes(4, "little"), None, t)
         if self.peek() == "(" and re.match(r"^[A-Za-z_]\w*$", t):
             self.take("(")
             args = []
@@ -2538,6 +2614,11 @@ class Debugger(cmd.Cmd):
             if data is None:
                 raise DebugError(f"{t}: <optimized out>")
             return Value(ty, data, loc, t)
+        en = self.enumerator(t)
+        if en is not None:                # an enum constant, typed as its enum
+            val, ety = en
+            size = type_size(ety) or 2
+            return Value(ety, (val & ((1 << 8 * size) - 1)).to_bytes(size, "little"))
         fn = next((f for f in self.di.functions if f.name == t), None)
         if fn is not None:                # a function: {type} 0x... <name>
             fn = self.di.function(t)
@@ -2693,6 +2774,8 @@ class Debugger(cmd.Cmd):
 
     def as_int(self, v):
         t = v.type
+        if isinstance(t, tuple) and t[0] == "double":
+            return int(struct.unpack("<d", v.data[:8])[0])
         if isinstance(t, tuple):
             return int.from_bytes(v.data, "little", signed=(t[0] == "int"))
         st = strip_type(t)
@@ -2816,6 +2899,8 @@ class Debugger(cmd.Cmd):
                 return f"({self.func_sig(t[1], '(*)')}) 0x{n:x}{tail}"
             if t[0] == "ptr":
                 return f"({type_name(t[1]) if not isinstance(t[1], tuple) else 'int'} *) 0x{n:x}"
+            if t[0] == "double":
+                return f"{struct.unpack('<d', v.data[:8])[0]:.17g}"
             return self.fmt_int(n, len(v.data) or 4, t[0] == "int", fmt)
         st = strip_type(t)
         if st is None:

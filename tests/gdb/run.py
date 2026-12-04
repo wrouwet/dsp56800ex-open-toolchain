@@ -178,6 +178,20 @@ SESSION_O0 = [
     ("print/x table", [r"= \{0xa, 0x14, 0x1e, 0x28, 0x32\}"]),
     ("print/a twice", [r"= 0x\w+ <twice>"]),
     ("output/t 5", [r"\n101\b"]),
+    # Assignment expressions, compound operators, floats and enums.
+    ("print table[3] = 44", [r"= 44"]),
+    ("set var table[3] += 6", []),
+    ("print table[3]", [r"table\[3\] = 50"]),
+    ("set var tri.scale = table[0] / 4.0", []),
+    ("print tri.scale", [r"tri\.scale = 2\.5"]),
+    ("print tri.scale *= 3", [r"= 7\.5"]),
+    ("print 2.5 * 2 + 1", [r"= 6"]),
+    ("set var mode = SLOW", []),
+    ("print mode == SLOW", [r"= 1"]),
+    ("set var mode = FAST", []),
+    ("set $acc = 1", []),
+    ("print $acc <<= 4", [r"= 16"]),
+    ("print 3 = 4", [r"not an lvalue"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
