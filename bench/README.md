@@ -32,6 +32,36 @@ The flash (25 MHz, with a small cache and prefetch) can't deliver one word
 per cycle. Loops that fit in the cache run faster than that, and code
 copied to RAM would too.
 
+Reading the counter: `cycles()` reads channel 0's counter first; that read
+copies channel 1 into its hold register at the same instant, so reading the
+hold next gives a consistent 32-bit value. Every timer register is written
+explicitly in `board_init()`: one control register (CSCTRL) read 0x211 after
+reset, which reloaded the counter on every compare.
+
+Using it:
+
+- DSP kernels (`dsp/dsp.c`): `TIME(stmt, 10, c)` reads `cycles()`, runs the
+  kernel 10 times and divides the difference by 10. An empty asm with a
+  memory clobber in that loop keeps the compiler from computing a pure kernel
+  (`dot`) once for all repetitions. Per-tap and per-MAC figures are that
+  count divided by the work. Each kernel prints a checksum of its output,
+  which must match a host build of the same source.
+- CoreMark (`coremark/core_portme.c`): `start_time()` and `stop_time()` read
+  `cycles()`; the score is iterations / (ticks / 100 000 000), and only runs
+  that print "Correct operation validated" are quoted.
+
+Getting the results out without disturbing the timing: `run.py` flashes the
+program, resets the chip into debug mode and starts it, then only polls
+whether the core has halted (halting it would stop the core while the timer
+runs on). `main` returns, crt0 executes DEBUGHLT, and `run.py` reads the
+program's `printf` output from a RAM buffer (`bench_log`) through the probe;
+the same text goes to the UART.
+
+Caveats: the figures include one `cycles()` pair and the repetition loop
+(small next to the kernels; `run.py timer` prints the empty pair); code runs
+from flash, so wait states are part of every figure; interrupts are masked
+(crt0), so nothing else runs during a measurement.
+
 ## CoreMark
 
 CoreMark is fetched from github.com/eembc/coremark at a fixed commit into
