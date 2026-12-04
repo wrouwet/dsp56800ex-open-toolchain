@@ -155,6 +155,15 @@ SESSION_O0 = [
     ("whatis twice", [r"type = int32_t \(int32_t\)"]),
     ("print $pc", [r"\(void \(\*\)\(\)\) 0x\w+ <sum\+\d+>"]),
     ("print *42", [r"not a pointer"]),
+    # info address / variables / display.
+    ("info address counter", [r'Symbol "counter" is static storage at address X:0x\w+']),
+    ("info address s", [r'Symbol "s" is a variable']),
+    ("info address twice", [r'Symbol "twice" is a function at address P:0x\w+']),
+    ("info variables ^ta", [r"int16_t table\[5\];"]),
+    ("display/x table[1]", [r"\d+: table\[1\] = 0x14"]),
+    ("info display", [r"1:\s+y\s+/x table\[1\]"]),
+    ("undisplay", []),
+    ("info display", [r"There are no auto-display expressions now."]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.

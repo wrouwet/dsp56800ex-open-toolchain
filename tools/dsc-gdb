@@ -1547,7 +1547,8 @@ class Debugger(cmd.Cmd):
     # Commands: inspection
 
     def do_info(self, arg):
-        """info breakpoints | locals | args | registers | frame | line | source | symbol | functions"""
+        """info breakpoints | locals | args | registers | frame | line | source | symbol |
+        address SYM | functions [REGEX] | variables [REGEX] | display"""
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
@@ -1587,6 +1588,26 @@ class Debugger(cmd.Cmd):
         elif what == "source":
             for f in self.di.files:
                 print(f)
+        elif "address".startswith(what) and len(what) >= 2:
+            self.info_address(rest)
+        elif "variables".startswith(what) and len(what) >= 3:
+            print("All defined variables:")
+            for name in sorted(self.di.globals):
+                if rest and not re.search(rest, name):
+                    continue
+                die, cu = self.di.globals[name]
+                tn = type_name(self.var_type(die))
+                decl = f"{tn.split('[', 1)[0]} {name}[{tn.split('[', 1)[1]}" if "[" in tn \
+                    else f"{tn} {name}"
+                static = "" if "DW_AT_external" in die.attributes else "static "
+                print(f"{static}{decl};")
+        elif "display".startswith(what) and len(what) >= 3:
+            if not self.displays:
+                print("There are no auto-display expressions now.")
+            else:
+                print("Auto-display expressions now in effect:\nNum Enb Expression")
+                for i, (fmt, expr) in enumerate(self.displays, 1):
+                    print(f"{i}:   y  {('/' + fmt + ' ') if fmt else ''}{expr}")
         elif what == "symbol":
             if not rest:
                 raise DebugError("usage: info symbol ADDR (a P address, or &var for data)")
@@ -1621,6 +1642,46 @@ class Debugger(cmd.Cmd):
             bits = [(15, "NL"), (8, "CM"), (7, "XP"), (5, "R"), (4, "SA"), (3, "EX")]
             names = [n for b, n in bits if v >> b & 1]
         return "[ " + " ".join(names) + " ]" if names else "[ ]"
+
+    def info_address(self, name):
+        """Where a symbol lives, in gdb's words."""
+        name = name.strip()
+        if not name:
+            raise DebugError("usage: info address SYMBOL")
+        frame = self.cur_frame() if self.t.halted() else None
+        found = self.find_var(name, frame) if frame else \
+            (self.di.globals.get(name) if self.di.dwarf is not None else None)
+        if found:
+            die, cu = found
+            if frame is None:
+                frame = Frame(0, 0, None)
+            loc = self.var_loc(die, cu, frame)
+            kind, val, _ = loc.pieces[0] if len(loc.pieces) == 1 else ("pieces", 0, 0)
+            if kind == "mem":
+                where = "static storage" if name in self.di.globals and \
+                    self.di.globals[name][0].offset == die.offset else "a variable"
+                print(f'Symbol "{name}" is {where} at address X:0x{val // 2:04x} '
+                      f"(byte address 0x{val:x}).")
+            elif kind == "reg":
+                rn = next((k for k, v in REG_ALIASES.items() if v == val and len(k) == 3), None) \
+                    or (dp.REGS[val] if val < len(dp.REGS) else f"#{val}")
+                print(f'Symbol "{name}" is a variable in register ${rn}.')
+            elif kind == "value":
+                print(f'Symbol "{name}" is constant (value {val}).')
+            elif kind == "pieces":
+                print(f'Symbol "{name}" is a variable in {len(loc.pieces)} pieces.')
+            else:
+                print(f'Symbol "{name}" is optimized out here.')
+            return
+        fn = next((f for f in self.di.functions if f.name == name), None)
+        if fn is not None:
+            print(f'Symbol "{name}" is a function at address P:0x{fn.lo:06x}.')
+            return
+        if name in self.di.symbols:
+            print(f'Symbol "{name}" is at 0x{self.di.symbols[name]:x} in a file compiled '
+                  "without debugging.")
+            return
+        raise DebugError(f'No symbol "{name}" in current context.')
 
     def print_regs(self, names=None):
         regs = names or dp.REGS
