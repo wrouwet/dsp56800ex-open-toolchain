@@ -1606,6 +1606,22 @@ class Debugger(cmd.Cmd):
         else:
             print(self.do_info.__doc__)
 
+    @staticmethod
+    def flags(name, v):
+        """SR and OMR bits by name, as gdb shows eflags (core manual figure
+        for SR: LF P4..P0 I1 I0 SZ L E U N Z V C; OMR bits from mc56f83789.h)."""
+        if name == "sr":
+            bits = [(15, "LF"), (7, "SZ"), (6, "L"), (5, "E"), (4, "U"), (3, "N"), (2, "Z"),
+                    (1, "V"), (0, "C")]
+            names = [n for b, n in bits if v >> b & 1]
+            names.append(f"I={v >> 8 & 3}")
+            if v >> 10 & 0x1F:
+                names.append(f"P=0x{v >> 10 & 0x1F:x}")
+        else:
+            bits = [(15, "NL"), (8, "CM"), (7, "XP"), (5, "R"), (4, "SA"), (3, "EX")]
+            names = [n for b, n in bits if v >> b & 1]
+        return "[ " + " ".join(names) + " ]" if names else "[ ]"
+
     def print_regs(self, names=None):
         regs = names or dp.REGS
         out = []
@@ -1614,11 +1630,18 @@ class Debugger(cmd.Cmd):
                 v = self.t.dwarf_reg(REG_ALIASES[name])
                 out.append(f"{name:>5} = 0x{v:08x}")
             elif name in dp.REGS:
-                out.append(f"{name:>5} = 0x{self.t.reg(name):06x}")
+                v = self.t.reg(name)
+                text = f"{name:>5} = 0x{v:06x}"
+                if names and name in ("sr", "omr"):
+                    text += " " + self.flags(name, v)
+                out.append(text)
             else:
                 raise DebugError(f"no register {name}")
         for i in range(0, len(out), 4):
             print("   ".join(out[i:i + 4]))
+        if not names:
+            print(f"   sr {self.flags('sr', self.t.reg('sr'))}   "
+                  f"omr {self.flags('omr', self.t.reg('omr'))}")
 
     def do_backtrace(self, arg):
         """Call stack."""

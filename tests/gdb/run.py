@@ -145,6 +145,9 @@ SESSION_O0 = [
     ("next", [r"35\s+s \+= t\[i\];"]),
     ("until", [r"36\s+return s;"]),
     ("print s", [r"s = 150"]),
+    # SR and OMR flags (crt0 masks interrupts: I=3).
+    ("info registers sr omr", [r"sr = 0x\w+ \[ [A-Z ]*I=3", r"omr = 0x\w+ \[ [A-Z ]*\]"]),
+    ("info registers", [r"x0 = 0x\w+", r"sr \[ [A-Z ]*I=3"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2.
