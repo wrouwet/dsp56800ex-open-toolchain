@@ -69,6 +69,11 @@ def DSCcallseq_end : SDNode<"ISD::CALLSEQ_END", SDT_DSCCallSeqEnd,
                             [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
 // Address of a global; the target flag says word or byte address.
 def DSCWrapper : SDNode<"DSCISD::Wrapper", SDT_DSCWrapper>;
+// Q1.31 x Q1.31: the high 32 bits of the fractional product 2ab, truncated
+// (MULFR, MPY64's high half) or rounded half up (MULFRR, MPY32; crt0 sets
+// OMR.R). Formed from C idioms by DSCTargetLowering::PerformDAGCombine.
+def DSCmulfr  : SDNode<"DSCISD::MULFR", SDTIntBinOp, [SDNPCommutative]>;
+def DSCmulfrr : SDNode<"DSCISD::MULFRR", SDTIntBinOp, [SDNPCommutative]>;
 // Compare, setting the condition codes.
 def DSCcmp : SDNode<"DSCISD::CMP", SDT_DSCCmp, [SDNPOutGlue]>;
 // Conditional branch on the condition codes.
@@ -514,6 +519,31 @@ def MUL64SP : DSCInst<(outs ACC:$lo, ACCABC:$hi), (ins ACCABC:$a, ACCABC:$b), "#
 def MUL64UP : DSCInst<(outs ACC:$lo, ACCABC:$hi), (ins ACCABC:$a, ACCABC:$b), "#MUL64UP",
                       [(set ACC:$lo, ACCABC:$hi, (umullohi ACCABC:$a, ACCABC:$b))]>;
 }
+
+// 32-bit fractional multiplies (measured: tests/c/t_frac32.c). Sources and
+// destinations as for IMPY32; MPY64 also writes the low half to Y.
+let Defs = [SR] in {
+def MPY32 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "mpy32\t$a,$b,$d", []>;
+let Defs = [SR, Y] in
+def MPY64 : DSCInst<(outs ACCf:$d), (ins ACCf:$a, ACCf:$b), "mpy64\t$a,$b,$d", []>;
+let Constraints = "$acc = $d" in
+def MAC32 : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, ACCf:$a, ACCf:$b),
+                    "mac32\t$a,$b,$d", []>;
+}
+let isPseudo = 1, Defs = [SR] in {
+def MPY32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$a, ACCABC:$b), "#MPY32P",
+                     [(set ACCABC:$d, (DSCmulfrr ACCABC:$a, ACCABC:$b))]>;
+let Defs = [SR, Y] in
+def MPY64HP : DSCInst<(outs ACCABC:$d), (ins ACCABC:$a, ACCABC:$b), "#MPY64HP",
+                      [(set ACCABC:$d, (DSCmulfr ACCABC:$a, ACCABC:$b))]>;
+let Constraints = "$acc = $d" in
+def MAC32P : DSCInst<(outs ACCABC:$d), (ins ACCABC:$acc, ACCABC:$a, ACCABC:$b), "#MAC32P", []>;
+}
+// acc + round(2ab) in one MAC32 (the 36-bit addition's low 32 bits are the
+// 32-bit sum).
+let AddedComplexity = 10 in
+def : Pat<(add ACCABC:$acc, (DSCmulfrr ACCABC:$a, ACCABC:$b)),
+          (MAC32P ACCABC:$acc, ACCABC:$a, ACCABC:$b)>;
 
 // 64-bit add / subtract: ADDC/SUBC then ADDE/SUBE. With OMR.CM clear the
 // carry is taken out of bit 35 of the accumulator; for operands whose

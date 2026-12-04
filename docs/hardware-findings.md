@@ -161,3 +161,21 @@ as the encoded offset of `X:(Rn+xxxx)` does. Measured with N from -4 to 7
 distance to a single size and loads N with the distance in words for word
 accesses and in longs for long accesses.
 
+## 11. 32-bit fractional multiplies: MPY32, MAC32, MPY64
+
+Measured against the core manual's description (tests/c/t_frac32.c, every
+pair of 16 edge values, exact rounding ties, both rounding modes):
+
+- `mpy64 S1,S2,D` leaves the high 32 bits of the fractional product 2ab
+  (64-bit, wrapping: -2^31 * -2^31 gives 0x80000000, no saturation) in D and
+  the low 32 bits in Y. The high half equals C's
+  `(int32_t)(((int64_t)a * b) >> 31)`.
+- `mpy32 S1,S2,D` rounds the high half: convergent (ties to even) with
+  OMR.R clear, round half up with OMR.R set. With R set it equals C's
+  `(int32_t)(((int64_t)a * b + (1 << 30)) >> 31)`.
+- `mac32 S1,S2,D` adds that rounded high half, sign-extended, to the 36-bit
+  accumulator D (the extension bits change as for a 36-bit addition).
+
+Sources: two of A, B, C, Y (A,A A,B A,C A,Y B,C B,Y C,C C,Y, as IMPY32).
+crt0 sets OMR.R (NXP's startup clears it), so the compiler can use MPY32
+and MAC32 for the C rounding idiom.

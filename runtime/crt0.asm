@@ -135,7 +135,12 @@ reset:
         ; NXP's init sets OMR.NL here; that marks a nested DO loop as active
         ; and made the first DO + ENDDO overflow the hardware stack on the
         ; chip (examples/nop-tests t19). NL is 0 after reset; leave it.
-        bfclr #OMR_CM|OMR_XP|OMR_R|OMR_SA|OMR_EX,OMR
+        bfclr #OMR_CM|OMR_XP|OMR_SA|OMR_EX,OMR
+        ; Round half up (two's-complement rounding) in MPY32/MAC32/MACR/RND:
+        ; MPY32 then equals C's (int32_t)(((int64_t)a * b + (1 << 30)) >> 31),
+        ; which the compiler maps onto it (tests/c/t_frac32.c measures both
+        ; modes). NXP's startup clears R (convergent rounding).
+        bfset #OMR_R,OMR
         moveu.w #$ffff,M01                      ; linear addressing
 
         move.l #__data_load,R0                  ; copy .data / .rodata

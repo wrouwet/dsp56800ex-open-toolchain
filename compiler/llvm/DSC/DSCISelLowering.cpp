@@ -79,6 +79,9 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   // IMPY64 / IMPY64UU (MULHS / MULHU i32 expand to these).
   setOperationAction(ISD::SMUL_LOHI, MVT::i32, Legal);
   setOperationAction(ISD::UMUL_LOHI, MVT::i32, Legal);
+  // Q31 multiplies written in C (high half of a 64-bit product): MPY32,
+  // MPY64, MAC32.
+  setTargetDAGCombine(ISD::TRUNCATE);
   // 64-bit add / subtract with the carry flag (ADC / SBC).
   for (auto Op : {ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE})
     setOperationAction(Op, MVT::i32, Legal);
@@ -94,6 +97,47 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
 
   setMaxAtomicSizeInBitsSupported(0);
+}
+
+// (i32)(((i64)a * b) >> 31)            -> MULFR  (MPY64, high half)
+// (i32)(((i64)a * b + 2^30) >> 31)     -> MULFRR (MPY32, rounded half up)
+// with a and b known to fit in 32 signed bits. MPY64's high half is the high
+// 32 bits of the fractional product 2ab (64-bit, wrapping), which are bits
+// 31..62 of ab: exactly the truncated C result. MPY32 with OMR.R set (crt0)
+// adds 2^31 to 2ab before taking them: the C idiom with + 2^30 (measured,
+// tests/c/t_frac32.c, including -2^31 * -2^31).
+SDValue DSCTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const {
+  SelectionDAG &DAG = DCI.DAG;
+  if (N->getOpcode() != ISD::TRUNCATE || N->getValueType(0) != MVT::i32)
+    return SDValue();
+  SDValue Sh = N->getOperand(0);
+  if (Sh.getValueType() != MVT::i64 ||
+      (Sh.getOpcode() != ISD::SRA && Sh.getOpcode() != ISD::SRL))
+    return SDValue();
+  auto *Amt = dyn_cast<ConstantSDNode>(Sh.getOperand(1));
+  if (!Amt || Amt->getZExtValue() != 31)
+    return SDValue();
+  SDValue X = Sh.getOperand(0);
+  bool Round = false;
+  if (X.getOpcode() == ISD::ADD) {
+    SDValue P = X.getOperand(0), K = X.getOperand(1);
+    if (isa<ConstantSDNode>(P))
+      std::swap(P, K);
+    auto *KC = dyn_cast<ConstantSDNode>(K);
+    if (!KC || KC->getSExtValue() != (int64_t(1) << 30))
+      return SDValue();
+    X = P;
+    Round = true;
+  }
+  if (X.getOpcode() != ISD::MUL)
+    return SDValue();
+  SDValue A = X.getOperand(0), B = X.getOperand(1);
+  if (DAG.ComputeNumSignBits(A) <= 32 || DAG.ComputeNumSignBits(B) <= 32)
+    return SDValue();
+  SDLoc DL(N);
+  A = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, A);
+  B = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, B);
+  return DAG.getNode(Round ? DSCISD::MULFRR : DSCISD::MULFR, DL, MVT::i32, A, B);
 }
 
 SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {

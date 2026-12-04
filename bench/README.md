@@ -114,6 +114,8 @@ MAC and hardware loops"):
 | matmul8 | 8x8 Q15                             | 33.3 per MAC  | 5.6 per MAC   |
 | fft64   | radix-2, Q15, 192 butterflies       | 234 per bfly  | 141 per bfly  |
 | biquad  | 64 samples, Q31 data, 64-bit sums   | 598 per sample| 110 per sample|
+| iir32   | 64 samples, Q31 data and coefficients, rounded Q31 products | 170 per sample | 44 per sample |
+| iir64   | the same filter, exact 64-bit accumulator, one >> 31 | | 117 per sample |
 
 What changed, in order of effect:
 
@@ -141,6 +143,10 @@ cycles per output, including saving a borrowed pointer register). Still open:
   Still open: the inner loop has a branch (the twiddle table lookup) so it
   isn't a hardware loop, the 16-bit arithmetic is done in 32 bits with
   shifts, and some values spill.
+- **iir32:** the same filter shape written as Q31 code usually is (Q31
+  coefficients, each product `(int32_t)(((int64_t)c * x + (1 << 30)) >> 31)`,
+  32-bit sums): one `MPY32` and four `MAC32` per sample, 44 cycles (170
+  before). See docs/compiler-notes.md, "Q31 fractional multiplies".
 - **Biquad:** 110 cycles per sample: two `IMPY64`, `ADC` for the 64-bit
   sums; the power-of-two coefficients become 64-bit shifts. A widened
   constant (InstCombine turns -12000 into 0x3FFFFFFFD120 when only bits

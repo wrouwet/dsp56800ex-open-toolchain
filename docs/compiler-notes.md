@@ -177,6 +177,27 @@ Name it after the vector so it replaces crt0's weak default
 The accumulator extension registers (A2, B2...) and the hardware loop
 registers are not saved; compiled code doesn't depend on them.
 
+## Q31 fractional multiplies
+
+The 56800EX has 32 x 32 fractional multiplies, but C has no fractional
+type, so the compiler recognises the usual C spellings of a Q31 multiply
+(before 64-bit operations are split into halves) and uses them when both
+operands provably fit in 32 signed bits:
+
+| C | Instruction |
+|---|---|
+| `(int32_t)(((int64_t)a * b) >> 31)` | `MPY64` (high half; exact) |
+| `(int32_t)(((int64_t)a * b + (1 << 30)) >> 31)` | `MPY32` (rounded half up) |
+| `acc + ` the rounded product | `MAC32` |
+
+The results are bit-exact with C (tests/c/t_q31frac.c), which is why the
+rounding form needs OMR.R set: crt0 sets it, NXP's startup clears it
+(convergent rounding, which differs from the C idiom on exact ties). A
+subtraction of a rounded product stays MPY32 plus SUB: `MAC32 -a,b` rounds
+-2ab, which differs from C on ties. No intrinsics or assembly are needed;
+a Q31 biquad written this way (bench/dsp/dsp.c, iir32) runs at 44 cycles per
+sample instead of 170.
+
 ## Loops: address registers, MAC and hardware loops
 
 Pointers are byte addresses, X memory is word addressed, and instruction

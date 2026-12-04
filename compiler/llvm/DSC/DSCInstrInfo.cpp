@@ -82,7 +82,9 @@ static void expandMul32(const DSCInstrInfo &TII, MachineInstr &MI,
                         unsigned Opc = DSC::IMPY32) {
   MachineBasicBlock &MBB = *MI.getParent();
   DebugLoc DL = MI.getDebugLoc();
-  unsigned First = Opc == DSC::IMPY32 ? 0 : 1;
+  // IMPY64 / IMPY64UU define (lo, hi); IMPY32, MPY32 and MPY64 (high half
+  // only) define one result.
+  unsigned First = Opc == DSC::IMPY64 || Opc == DSC::IMPY64UU ? 1 : 0;
   Register Lo = First && !MI.getOperand(0).isDead() ? MI.getOperand(0).getReg()
                                                      : Register();
   Register D = MI.getOperand(First).getReg();
@@ -197,14 +199,44 @@ bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   default:
     break;
   }
-  if (MI.getOpcode() == DSC::MUL32P || MI.getOpcode() == DSC::MUL64SP ||
-      MI.getOpcode() == DSC::MUL64UP) {
+  switch (MI.getOpcode()) {
+  case DSC::MUL32P:
+  case DSC::MUL64SP:
+  case DSC::MUL64UP:
+  case DSC::MPY32P:
+  case DSC::MPY64HP:
     expandMul32(*this, MI,
                 MI.getOpcode() == DSC::MUL32P    ? DSC::IMPY32
                 : MI.getOpcode() == DSC::MUL64SP ? DSC::IMPY64
-                                                 : DSC::IMPY64UU);
+                : MI.getOpcode() == DSC::MUL64UP ? DSC::IMPY64UU
+                : MI.getOpcode() == DSC::MPY32P  ? DSC::MPY32
+                                                 : DSC::MPY64);
     MI.getParent()->erase(MI);
     return true;
+  case DSC::MAC32P: {
+    // D (= acc) += round(2ab). Sources in A, B, C; only B * B doesn't
+    // encode: then the product's operand goes to A (or C, if D is A),
+    // saved on the stack around the MAC32.
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register D = MI.getOperand(0).getReg(), A = MI.getOperand(2).getReg(),
+             B = MI.getOperand(3).getReg();
+    if (impy32Pair(A, B)) {
+      BuildMI(MBB, MI, DL, get(DSC::MAC32), D).addReg(D).addReg(A).addReg(B);
+    } else {
+      Register T = D == DSC::A10 ? DSC::C10 : DSC::A10;
+      BuildMI(MBB, MI, DL, get(DSC::ADDSPi)).addImm(2);
+      BuildMI(MBB, MI, DL, get(DSC::ST32fi)).addReg(T).addReg(DSC::SP).addImm(0);
+      copyPhysReg(MBB, MI, DL, T, A, false);
+      BuildMI(MBB, MI, DL, get(DSC::MAC32), D).addReg(D).addReg(T).addReg(T);
+      BuildMI(MBB, MI, DL, get(DSC::LD32fi), T).addReg(DSC::SP).addImm(0);
+      BuildMI(MBB, MI, DL, get(DSC::SUBSPi)).addImm(2);
+    }
+    MBB.erase(MI);
+    return true;
+  }
+  default:
+    break;
   }
   if (MI.getOpcode() != DSC::MUL16P)
     return false;

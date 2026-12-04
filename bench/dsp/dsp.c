@@ -61,6 +61,47 @@ __attribute__((noinline)) static void biquad(const int32_t *x, int32_t *y, int n
     }
 }
 
+/* 32-bit biquad as Q31 code is usually written: Q31 coefficients halved
+ * (so that a1 = -1.14 fits) and the output doubled, each product the
+ * rounding idiom (int32_t)(((int64_t)c * x + 2^30) >> 31), sums in 32 bits.
+ * Butterworth low-pass at fs/8. */
+static const int32_t iq[5] = {72480027, 144960054, 72480027, 613601312, -221553108};
+static int32_t mulr(int32_t a, int32_t b)
+{
+    return (int32_t)(((int64_t)a * b + ((int64_t)1 << 30)) >> 31);
+}
+__attribute__((noinline)) static void iir32(const int32_t *x, int32_t *y, int n)
+{
+    int32_t x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t acc = (uint32_t)mulr(iq[0], x[i]);
+        acc += (uint32_t)mulr(iq[1], x1);
+        acc += (uint32_t)mulr(iq[2], x2);
+        acc += (uint32_t)mulr(iq[3], y1);
+        acc += (uint32_t)mulr(iq[4], y2);
+        int32_t out = (int32_t)(acc << 1);
+        x2 = x1; x1 = x[i];
+        y2 = y1; y1 = out;
+        y[i] = out;
+    }
+}
+
+/* The same filter with an exact 64-bit accumulator: every product kept in
+ * full and one shift at the end (the high 32 bits of the sum of fractional
+ * products), as a 32-bit IIR without rounding per product is written. */
+__attribute__((noinline)) static void iir64(const int32_t *x, int32_t *y, int n)
+{
+    int32_t x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (int i = 0; i < n; i++) {
+        int64_t acc = (int64_t)iq[0] * x[i] + (int64_t)iq[1] * x1 + (int64_t)iq[2] * x2 +
+                      (int64_t)iq[3] * y1 + (int64_t)iq[4] * y2;
+        int32_t out = (int32_t)((uint32_t)(int32_t)(acc >> 31) << 1);
+        x2 = x1; x1 = x[i];
+        y2 = y1; y1 = out;
+        y[i] = out;
+    }
+}
+
 /* Radix-2 FFT, 64 points, Q15, scaled by 1/2 per stage. */
 static const int16_t sin_q15[N_FFT / 2] = {
     0, 3212, 6393, 9512, 12539, 15446, 18204, 20787, 23170, 25329, 27245, 28898, 30273, 31356,
@@ -146,6 +187,15 @@ int main(void)
     TIME(biquad(x32, iir_out, N_IIR), 10, c);
     for (int i = 0; i < N_IIR; i++) mix((uint32_t)iir_out[i]);
     report("biquad", c, c * 100 / N_IIR, "sample");
+
+    hash = 2166136261u;
+    TIME(iir32(x32, iir_out, N_IIR), 10, c);
+    for (int i = 0; i < N_IIR; i++) mix((uint32_t)iir_out[i]);
+    report("iir32", c, c * 100 / N_IIR, "sample");
+    hash = 2166136261u;
+    TIME(iir64(x32, iir_out, N_IIR), 10, c);
+    for (int i = 0; i < N_IIR; i++) mix((uint32_t)iir_out[i]);
+    report("iir64", c, c * 100 / N_IIR, "sample");
 
     hash = 2166136261u;
     {
