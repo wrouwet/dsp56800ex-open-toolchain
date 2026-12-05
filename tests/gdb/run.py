@@ -193,6 +193,11 @@ SESSION_O0 = [
     ("set $acc = 1", []),
     ("print $acc <<= 4", [r"= 16"]),
     ("print 3 = 4", [r"not an lvalue"]),
+    ("info types int", [r"typedef short int16_t;", r"typedef long int32_t;"]),
+    # Layout with offsets: the float needs an even word, so a hole after n.
+    ("ptype/o struct shape", [r"/\*\s+20\s+\|\s+1 \*/\s+uint8_t n;", r"3-byte hole",
+                              r"/\*\s+24\s+\|\s+4 \*/\s+float scale;",
+                              r"total size \(bytes\):\s+28"]),
     # Breakpoint commands (silent: no stop banner), then return with a value.
     ("delete", []),
     ("tbreak 49", [r"Temporary breakpoint \d+ at P:\w+: .*demo.c:49"]),

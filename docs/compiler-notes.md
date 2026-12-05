@@ -238,12 +238,28 @@ accumulator's high half (tests/c/t_q15mul.c).
   unsigned bits, taken from the accumulators' low halves; one of them is kept
   in A or C, which makes every pair encodable.
 
+Delayed returns are filled by the assembler, which alone knows exact
+instruction sizes: in compiler output (.s files) dsc-as turns `rts` (8
+cycles) into `rtsd` (5) and moves the instructions just before it into the
+three delay-slot words, padding with NOP; each word moved saves a cycle.
+Moved are instructions without symbolic operands (so their size is exact)
+that leave SP, SR and the loop registers alone and aren't flow control
+(core manual 4.3.2); they may hop over SP-only instructions such as
+`suba #2,SP` when they share no register or memory access with them, never
+cross a label, and never take the instruction a REP repeats. If a hazard NOP would land in the slots the file is
+assembled without them. `--delay-slots=size` (what the test and bench
+runners pass for -Os) fills only slots that need no NOP; `off` keeps RTS.
+
 16-bit division in the runtime (`__udivhi3` and friends, runtime/libgcc.c)
 uses the DIV iteration as in the core manual (5.3.4.2): `asl`, clear C,
 `rep #16` / `div`, about 25 cycles instead of a 16-step C loop. DIV takes a
 signed 16-bit divisor and needs the shifted dividend's high word below it,
 so divisors of 1 and of 0x8000 and above are handled apart; for the rest
-the quotient is below 2^15 and fits (tests/c/t_div16.c).
+the quotient is below 2^15 and fits (tests/c/t_div16.c). 32-bit division by
+a divisor of 2..0x7FFF takes three DIV runs: the high word, then two bytes
+of the low word, each with a dividend below d * 2^8 so that the quotient
+fits; other 32-bit divisions keep the shift-and-subtract loop
+(tests/c/t_div32.c).
 
 ## Loops: address registers, MAC and hardware loops
 

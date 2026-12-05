@@ -92,7 +92,9 @@ def target_build(test, name, extra_c=()):
     companion = test[:-2] + ".asm"      # optional hand-written assembly
     program = asm[:2] + ([companion] if os.path.exists(companion) else [])
     libs = asm[2:] + builtins_asm()     # runtime: only what's referenced
-    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), "-o", image, "-l", lst,
+    ds = "--delay-slots=" + os.environ.get(
+        "DELAY_SLOTS", "size" if {"-Os", "-Oz"} & set(TFLAGS) else "speed")
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), ds, "-o", image, "-l", lst,
         os.path.join(TOP, "runtime", "crt0.asm")] + program +
        [x for lib in libs for x in ("-L", lib)])
     syms = {}

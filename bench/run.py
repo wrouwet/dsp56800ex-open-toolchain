@@ -94,7 +94,8 @@ def build(name, sources, opt, defines=(), includes=(), extra=()):
         (libs if lib else program).append(out)
     image = os.path.join(BUILD, name + ".bin")
     lst = os.path.join(BUILD, name + ".lst")
-    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), "-o", image, "-l", lst,
+    ds = "--delay-slots=size" if "-Os" in flags or "-Oz" in flags else "--delay-slots=speed"
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), ds, "-o", image, "-l", lst,
         os.path.join(TOP, "runtime", "crt0.asm")] + program +
        [x for l in libs + builtins_asm() for x in ("-L", l)])
     syms = {}

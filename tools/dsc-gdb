@@ -30,7 +30,8 @@ Commands (gdb-style; most have the usual short forms):
   print | p [/x] EXPR     variable, member, element, *ptr, &var, $reg, number,
                           (type) casts: *(unsigned short *)0x1c200 is X:$E100
                           (pointers hold byte addresses)
-  ptype | whatis EXPR     type of an expression (ptype shows the members)
+  ptype | whatis EXPR     type of an expression (ptype shows the members;
+                          ptype/o their offsets, sizes and holes)
   set var LVALUE = VALUE  change a variable (or $reg)
   display [/x] EXPR       print EXPR after every stop (undisplay N)
   x/NFU ADDR              memory: N units, F x|d|u|c, U b|h|w; ADDR may be &var
@@ -103,8 +104,8 @@ REG_ALIASES = {"a": 64, "b": 65, "c": 66, "d": 67, "y": 68, "a10": 64, "b10": 65
                "c10": 66, "d10": 67}
 
 CALL_RE = re.compile(r"^(jsr|bsr)\b", re.I)
-FLOW_RE = re.compile(r"^(jsr|bsr|jmp|bra|j[a-z]{1,2}|b[a-z]{2}|brset|brclr|rts|rti|frts|"
-                     r"rtid|do|dosp|bfsc|swi|debughlt|illegal|stop|wait)\b", re.I)
+FLOW_RE = re.compile(r"^(jsr|bsr|jmp|jmpd|bra|brad|j[a-z]{1,2}|b[a-z]{2}|brset|brclr|rts|rtsd|"
+                     r"rti|frts|rtid|do|dosp|bfsc|swi|debughlt|illegal|stop|wait)\b", re.I)
 
 
 class DebugError(Exception):
@@ -1650,7 +1651,7 @@ class Debugger(cmd.Cmd):
 
     def do_info(self, arg):
         """info breakpoints | locals | args | registers | frame | line | source | symbol |
-        address SYM | functions [REGEX] | variables [REGEX] | display"""
+        address SYM | functions [REGEX] | variables [REGEX] | types [REGEX] | display"""
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
@@ -1721,6 +1722,18 @@ class Debugger(cmd.Cmd):
                 a = self.code_addr(rest)
                 sym = self.code_symbol(a)
                 print(f"{sym.replace('+', ' + ')} in P memory" if sym else f"No symbol matches {rest}.")
+        elif what == "types":
+            self.di.find_type("")               # fills the type table
+            for name, die in sorted(getattr(self.di, "_types", {}).items(),
+                                    key=lambda kv: kv[0].split()[-1]):
+                if name.startswith("__") or (rest and not re.search(rest, name)):
+                    continue
+                if die.tag == "DW_TAG_typedef" and "DW_AT_type" in die.attributes:
+                    print(f"typedef {type_name(die.get_DIE_from_attribute('DW_AT_type'))} {name};")
+                elif die.tag == "DW_TAG_base_type":
+                    print(name)
+                else:
+                    print(f"{name};")
         elif what == "functions":
             for f in sorted(self.di.functions, key=lambda f: f.name):
                 if not rest or re.search(rest, f.name):
@@ -2207,7 +2220,12 @@ class Debugger(cmd.Cmd):
         print(f"type = {self.value_type_name(v)}")
 
     def do_ptype(self, arg):
-        """Type of an expression, with struct/union/enum members: ptype EXPR | TYPE"""
+        """Type of an expression, with struct/union/enum members: ptype EXPR | TYPE;
+        ptype/o shows member offsets and sizes in bytes, and holes."""
+        offsets = False
+        m = re.match(r"^\s*/o\s+(.*)$", arg)
+        if m:
+            offsets, arg = True, m.group(1)
         self.toks = self.tokens(arg)
         self.pos = 0
         ty = self.try_type() if self.toks else None
@@ -2218,7 +2236,43 @@ class Debugger(cmd.Cmd):
                 print(f"type = {self.value_type_name(v)}")
                 return
             ty = v.type
+        if offsets:
+            st = strip_type(ty)
+            if st is not None and st.tag == "DW_TAG_pointer_type" and "DW_AT_type" in st.attributes:
+                st = strip_type(st.get_DIE_from_attribute("DW_AT_type"))
+            if st is not None and st.tag in ("DW_TAG_structure_type", "DW_TAG_union_type"):
+                print(self.describe_offsets(st))
+                return
         print("type = " + self.describe_type(ty))
+
+    def describe_offsets(self, st):
+        """gdb's ptype/o layout: offset and size of each member (bytes; a
+        word is 2 bytes here), holes and trailing padding, total size."""
+        out = [f"/* offset      |    size */  type = {type_name(st)} {{"]
+        end, union = 0, st.tag == "DW_TAG_union_type"
+        for mem in st.iter_children():
+            if mem.tag != "DW_TAG_member":
+                continue
+            mt = mem.get_DIE_from_attribute("DW_AT_type")
+            loc = mem.attributes.get("DW_AT_data_member_location")
+            off = loc.value if loc is not None and isinstance(loc.value, int) else 0
+            size = type_size(mt)
+            if not union and off > end:
+                out.append(f"/* XXX {off - end:2d}-byte hole      */")
+            bits = mem.attributes.get("DW_AT_bit_size")
+            name = die_name(mem) + (f" : {bits.value}" if bits else "")
+            tn = type_name(mt)
+            decl = (f"{tn.split('[', 1)[0].rstrip()} {name}[{tn.split('[', 1)[1]}"
+                    if "[" in tn else f"{tn} {name}")
+            out.append(f"/* {off:6d}      |  {size:6d} */    {decl};")
+            end = max(end, off + size)
+        total = type_size(st)
+        if not union and total > end:
+            out.append(f"/* XXX {total - end:2d}-byte padding   */")
+        out.append("")
+        out.append(f"                               /* total size (bytes): {total:4d} */")
+        out.append("                             }")
+        return "\n".join(out)
 
     def value_type_name(self, v):
         if isinstance(v.type, tuple):
