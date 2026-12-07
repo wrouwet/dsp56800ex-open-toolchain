@@ -125,3 +125,21 @@ bool DSCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
 Register DSCRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   return MF.getSubtarget().getFrameLowering()->hasFP(MF) ? DSC::R5 : DSC::SP;
 }
+
+// Joining a copy between two classes of several registers whose
+// intersection is a single register (ACCAB and ACCAC give A10) pins the
+// joined value to that register for its whole life. With a few such
+// values, or a call that needs A10 for its arguments, allocation then
+// fails ("ran out of registers"; the operand classes of IMPYUU16 and
+// ZEXT16/TRUNC32 do this). Keep such copies: the register allocator can
+// still put both ends in the same register when that works.
+bool DSCRegisterInfo::shouldCoalesce(MachineInstr *MI,
+                                     const TargetRegisterClass *SrcRC,
+                                     unsigned SubReg,
+                                     const TargetRegisterClass *DstRC,
+                                     unsigned DstSubReg,
+                                     const TargetRegisterClass *NewRC,
+                                     LiveIntervals &LIS) const {
+  return !(NewRC->getNumRegs() == 1 && SrcRC->getNumRegs() > 1 &&
+           DstRC->getNumRegs() > 1);
+}

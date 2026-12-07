@@ -299,6 +299,12 @@ class Probe:
 
     def agent_start(self):
         img = load_image(AGENT_BIN)
+        # Start from a reset into debug mode: the core stops at the reset
+        # vector, before the program in flash enables its interrupts or
+        # changes clocks (a halted program's pending interrupts can take
+        # the agent away from its loop).
+        self.reset(RESET_TO_DEBUG)
+        time.sleep(0.05)
         self.cmd([CMD_HALT])
         self.write_words("p", AGENT_ADDR, img)
         if self.read_words("p", AGENT_ADDR, len(img)) != img:

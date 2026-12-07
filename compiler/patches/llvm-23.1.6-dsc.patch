@@ -180,6 +180,27 @@ index 6b8f86139..117f1f126 100644
  }
  
  /// Initialize the set of available library functions based on the specified
+diff --git a/llvm/lib/CodeGen/MachineCSE.cpp b/llvm/lib/CodeGen/MachineCSE.cpp
+index 01ccd742d..1829fd3e6 100644
+--- a/llvm/lib/CodeGen/MachineCSE.cpp
++++ b/llvm/lib/CodeGen/MachineCSE.cpp
+@@ -198,7 +198,15 @@ bool MachineCSEImpl::PerformTrivialCopyPropagation(MachineInstr *MI,
+     // class given a super-reg class and subreg index.
+     if (DefMI->getOperand(1).getSubReg())
+       continue;
+-    if (!MRI->constrainRegAttrs(SrcReg, Reg))
++    // Don't narrow SrcReg to a single register when both classes allow
++    // more (e.g. A-or-B and A-or-C giving only A): a value pinned to one
++    // register for its whole life can make allocation fail.
++    const TargetRegisterClass *SrcRC = MRI->getRegClassOrNull(SrcReg);
++    const TargetRegisterClass *DstRC = MRI->getRegClassOrNull(Reg);
++    unsigned MinRegs = 0;
++    if (SrcRC && DstRC)
++      MinRegs = std::min({2u, SrcRC->getNumRegs(), DstRC->getNumRegs()});
++    if (!MRI->constrainRegAttrs(SrcReg, Reg, MinRegs))
+       continue;
+     LLVM_DEBUG(dbgs() << "Coalescing: " << *DefMI);
+     LLVM_DEBUG(dbgs() << "***     to: " << *MI);
 diff --git a/llvm/lib/CodeGen/RegisterPressure.cpp b/llvm/lib/CodeGen/RegisterPressure.cpp
 index dd7468a13..995cbabb5 100644
 --- a/llvm/lib/CodeGen/RegisterPressure.cpp
