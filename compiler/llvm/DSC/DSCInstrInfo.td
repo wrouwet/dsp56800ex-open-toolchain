@@ -84,6 +84,8 @@ def DSCmpyfr  : SDNode<"DSCISD::MPYFR", SDT_DSCMulQ15, [SDNPCommutative]>;
 def DSCmpyfrr : SDNode<"DSCISD::MPYFRR", SDT_DSCMulQ15, [SDNPCommutative]>;
 // Saturate a 32-bit value known to fit in 20 bits to 16 (SAT16P).
 def DSCsat16 : SDNode<"DSCISD::SAT16", SDTypeProfile<1, 1, [SDTCisVT<0, i16>, SDTCisVT<1, i32>]>>;
+// A 16-bit value zero-extended into an address register (moveu.w).
+def DSCzxtagu : SDNode<"DSCISD::ZXTAGU", SDTypeProfile<1, 1, [SDTCisVT<0, i32>, SDTCisVT<1, i16>]>>;
 def DSCclb : SDNode<"DSCISD::CLB", SDTypeProfile<1, 1, [SDTCisVT<0, i16>, SDTCisInt<1>]>>;
 // Compare, setting the condition codes.
 def DSCcmp : SDNode<"DSCISD::CMP", SDT_DSCCmp, [SDNPOutGlue]>;
@@ -685,6 +687,29 @@ let AddedComplexity = 5 in
 def IMPYUU16 : DSCInst<(outs ACCf:$d), (ins ACCACf:$a, ACCf:$b),
                        "impyuu\t${a:lo},${b:lo},$d",
                        [(set ACCf:$d, (mul_uu ACCACf:$a, ACCf:$b))]>;
+// The factors as 16-bit registers: only the low halves are set (IMPYUU
+// doesn't read the high ones), one move each instead of ZEXT16's two.
+// Only A0 and B0 can be written as words.
+def MOVW2LO : DSCInst<(outs ACCABf:$d), (ins DR16:$s), "move.w\t$s,${d:lo}", []>;
+// Second factor in B, first in A or C (A0,B0 and C0,B0 encode): A is
+// then usually free for the first factor. The word moves can only write A0
+// and B0; the first factor is copied to C when A is taken (at -O0, say).
+def ACCBf : RegisterOperand<ACCB, "printFullReg">;
+def IMPYUU16AB : DSCInst<(outs ACCf:$d), (ins ACCACf:$a, ACCBf:$b),
+                         "impyuu\t${a:lo},${b:lo},$d", []>;
+let AddedComplexity = 15 in
+def : Pat<(mul (i32 (zext DR16:$a)), (i32 (zext DR16:$b))),
+          (IMPYUU16AB (MOVW2LO DR16:$a), (MOVW2LO DR16:$b))>;
+
+// An index for X:(Rn+N), zero-extended from 16 bits (DSCISelLowering).
+def MOVEUW2AGU : DSCInst<(outs AGU:$d), (ins DR16:$s), "moveu.w\t$s,$d",
+                         [(set AGU:$d, (DSCzxtagu DR16:$s))]>;
+
+// abs() on 32 bits: SXT.L makes the extension a copy of bit 31, ABS then
+// works on 36 bits; INT_MIN gives 0x80000000 in FF1:FF0, as C's wrap does.
+let Defs = [SR], Constraints = "$s = $d", Size = 4 in
+def ABS32 : DSCInst<(outs ACCf:$d), (ins ACCf:$s), "sxt.l\t$d,$d\n\tabs\t$d",
+                    [(set ACCf:$d, (abs ACCf:$s))]>;
 
 // Count leading bits: clz(x) = CLB(x >> 1) for x != 0 (DSCISelLowering).
 let Defs = [SR] in {

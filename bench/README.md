@@ -99,7 +99,9 @@ A, B and C (so that `IMPY32` needs no saved registers), -O2 gave
 words) and -Os 0.806 (5361 words). With Tcc, CLB, IMAC32 and byte
 post-increment (docs/compiler-notes.md, "Other instructions"), full runs
 give -O2 1.042, -O3 1.050 and -Os 0.792 CoreMark/MHz, all validated: the
-same within the 1-2.5 % that code placement in flash moves CoreMark.
+same within the 1-2.5 % that code placement in flash moves CoreMark. With
+the delay slots and X:(Rn+N) table lookups: -O2 1.045, -O3 1.047, -Os
+0.796.
 
 These aren't published CoreMark scores: the CoreMark rules ask for a
 report in a set format. Some lines of CoreMark's own output (Total time,
@@ -126,13 +128,15 @@ is exact regardless.
 
 | Flags | Cycles per run | DMIPS/MHz | Code (words) |
 |-------|---------------:|----------:|-------------:|
-| -O2   | 1832           | 0.311     | 4422         |
-| -O3   | 1832           | 0.311     | 4430         |
-| -Os   | 1908           | 0.298     | 4359         |
+| -O2   | 1572           | 0.362     | 4091         |
+| -O3   | 1572           | 0.362     | 4099         |
+| -Os   | 1660           | 0.343     | 3972         |
 
-Before byte post-increment and the loop strength reduction hooks
-(docs/compiler-notes.md) -O2 took 2144 cycles per run (0.265): Dhrystone
-spends much of its time in `strcpy`, `strcmp` and a struct copy.
+Dhrystone spends much of its time in `strcpy`, `strcmp` and a struct copy:
+-O2 took 2144 cycles per run (0.265) before byte post-increment and the
+loop strength reduction hooks, 1832 after them, 1804 with RTSD delay slots
+and 1572 with BRAD slots, word-copying `memcpy`, the faster `strcmp` and
+X:(Rn+N) for global arrays (docs/compiler-notes.md).
 
 ## DSP kernels
 

@@ -2,7 +2,8 @@
  * 16-bit saturating add and subtract (move.w, add/sub, sat), clamps of
  * sums of 16-bit values (sxt.l, asl16, sat), and a full-range 32-bit clamp
  * that must stay a compare (it doesn't fit in 20 bits); edge values, a
- * saturating accumulation loop and a saturating Q15 mix. */
+ * saturating accumulation loop and a saturating Q15 mix; and abs() on 32
+ * bits (SXT.L, ABS). */
 #include "harness.h"
 
 static int16_t clamp16(int32_t s) { return (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s); }
@@ -35,8 +36,15 @@ __attribute__((noinline)) static int16_t mix(int16_t a, int16_t b, int16_t g, in
     return clamp16(s);
 }
 
+/* abs() on 32 bits: SXT.L + ABS (INT_MIN wraps, as -fwrapv defines). */
+__attribute__((noinline)) static int32_t abs32(int32_t x) { return x < 0 ? -x : x; }
+
 void run_tests(void)
 {
+    static const int32_t av[] = {0, 1, -1, 32767, -32768, 65535, -65536, 0x7fffffff,
+                                 -0x7fffffff, (int32_t)0x80000000, 0x12345678, -0x12345678};
+    for (unsigned i = 0; i < N_ELEMS(av); i++)
+        R32(abs32(av[i]));
     static const int16_t e[] = {0, 1, -1, 2, -2, 100, -100, 16384, -16384, 32766, -32767, 32767,
                                 -32768, 20000, -20000, 0x1234};
     for (unsigned i = 0; i < N_ELEMS(e); i++)

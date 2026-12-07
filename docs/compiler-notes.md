@@ -236,19 +236,44 @@ accumulator's high half (tests/c/t_q15mul.c).
   intact) (tests/c/t_satinsn.c).
 - `IMPYUU` for `(uint32_t)a * b` with both factors known to fit in 16
   unsigned bits, taken from the accumulators' low halves; one of them is kept
-  in A or C, which makes every pair encodable.
+  in A or C, which makes every pair encodable. For two 16-bit registers only
+  the low halves are set (one move each), the second factor in B, so that a
+  product into A needs no callee-saved register: 3 instructions in all.
+- `ABS` for `abs()` on 32 bits, after `SXT.L` (the extension must be a copy
+  of bit 31); INT_MIN wraps to itself as in C.
+- `X:(Rn+N)` for global arrays indexed by a variable: `&g[x]` with 16- or
+  32-bit elements is rewritten from `g*2 + (x << k)` (byte address) to
+  `(g + (x << (k-1))) << 1`, with `g` the word address, so the access is
+  `move.l #g,R0`, x into N, `move.w X:(R0+N),...` instead of forming the
+  byte address and shifting it back. A 16-bit index (zero- or any-extended,
+  or masked to 16 bits) goes into N with one `moveu.w`, which zero-extends:
+  a table lookup takes 3 instructions instead of about 10
+  (tests/c/t_gindex.c).
 
-Delayed returns are filled by the assembler, which alone knows exact
+Delay slots are filled by the assembler, which alone knows exact
 instruction sizes: in compiler output (.s files) dsc-as turns `rts` (8
-cycles) into `rtsd` (5) and moves the instructions just before it into the
-three delay-slot words, padding with NOP; each word moved saves a cycle.
+cycles) into `rtsd` (5) and `bra` (5) into `brad` (3), and moves the
+instructions just before them into the three (RTSD) or two (BRAD)
+delay-slot words, padding with NOP; each word moved saves a cycle. A `bra`
+right before the end of a DO loop stays (BRAD may not sit at LA or LA-1).
 Moved are instructions without symbolic operands (so their size is exact)
 that leave SP, SR and the loop registers alone and aren't flow control
 (core manual 4.3.2); they may hop over SP-only instructions such as
 `suba #2,SP` when they share no register or memory access with them, never
-cross a label, and never take the instruction a REP repeats. If a hazard NOP would land in the slots the file is
+cross a label, and never take the instruction a REP repeats or a two-stage
+instruction (a multiply: the NOP a dependent next instruction needs would
+fall at the branch target or in the caller, where the assembler's hazard
+check doesn't look). BRAD counts as a PC-relative branch for the measured
+quirk after a not-taken Bcc (docs/hardware-findings.md): moving the
+instructions out from between a `bcc` and a `bra` can make them adjacent,
+and the assembler then puts a NOP between them. If a hazard NOP would land in the slots the file is
 assembled without them. `--delay-slots=size` (what the test and bench
 runners pass for -Os) fills only slots that need no NOP; `off` keeps RTS.
+
+In the runtime, `memcpy` copies words when both pointers are even (the odd
+last byte first), 2 instructions per byte instead of 5, and `strcmp` loads
+both bytes with post-increment before comparing, 6 instructions per
+character (tests/c/t_strfn.c).
 
 16-bit division in the runtime (`__udivhi3` and friends, runtime/libgcc.c)
 uses the DIV iteration as in the core manual (5.3.4.2): `asl`, clear C,

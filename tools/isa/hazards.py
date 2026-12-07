@@ -85,7 +85,7 @@ def _writes(mn, ops, reg):
     return d is not None and d.upper() == reg and not d.upper().startswith("X:")
 
 
-_PCREL_BRANCH = re.compile(r"(BRA|BSR|B(CC|CS|NE|EQ|GE|LT|GT|LE|HI|LS|NN|NR))")
+_PCREL_BRANCH = re.compile(r"(BRA|BRAD|BSR|B(CC|CS|NE|EQ|GE|LT|GT|LE|HI|LS|NN|NR))")
 
 
 def nops_between(prev, cur):

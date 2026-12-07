@@ -231,14 +231,16 @@ DATA_SIZES = {".byte": 1, ".short": 2, ".hword": 2, ".2byte": 2, ".long": 4, ".4
               ".quad": 8, ".8byte": 8}
 
 
-# Delayed returns. RTS takes 8 cycles, RTSD 5 plus its three delay-slot
-# words, which run before the return (core manual, RTSD). In compiler output
-# the instructions just before an RTS can go into those slots: each word
-# moved saves a cycle (the rest is padded with NOP). Moved: instructions
+# Delay slots. RTS takes 8 cycles, RTSD 5 plus its three delay-slot words,
+# and BRA 5, BRAD 3 plus two; the slots run before the jump (core manual,
+# RTSD/BRAD). In compiler output the instructions just before an RTS or BRA
+# can go into those slots: each word moved saves a cycle (the rest is
+# padded with NOP). Moved: instructions
 # whose size is exact (no symbols), that leave SP, SR and the loop
 # registers alone and aren't flow control (manual 4.3.2), hopping only
 # over SP-only instructions they share no register or memory with, never
-# across a label, and never the instruction a REP repeats.
+# across a label, never the instruction a REP repeats, and no two-stage
+# instruction (its hazard NOP would fall at the target).
 # assemble_with_delay_slots checks the slots.
 _DS_BAD_MN = re.compile(
     r"^(b(ra|rad|sr|rset|rclr|fsc|cc|cs|ne|eq|ge|lt|gt|le|hi|ls|pl|mi|nn|nr|hs|lo|vc|vs)|"
@@ -264,6 +266,11 @@ def _ds_info(text):
     mn, _, ops = text.replace("\t", " ").strip().partition(" ")
     if not mn or mn.startswith(".") or _DS_BAD_MN.match(mn) or re.search(r"\bP:", ops, re.I):
         return None
+    # Two-stage instructions (multiplies...) need a NOP before some next
+    # instructions, which after the slots run at the target or the caller,
+    # where the hazard check doesn't see them.
+    if mn.upper() in hazards.TWO_STAGE or (mn.upper() == "TFR" and len(ops.split()) > 1):
+        return None
     regs, mem = _ds_regs(ops), "X:" in ops.upper()
     special = {m.upper() for m in _DS_SPECIAL.findall(ops)}
     if special:
@@ -282,18 +289,45 @@ _DS_DEC = None
 
 def fill_delay_slots(lines, policy="speed"):
     """lines of one compiler-generated file -> new Line list with RTS turned
-    into RTSD where something can fill its slots ("size": only where no NOP
-    is needed, so the code doesn't grow); the RTSD lines get .ds_lines (the
-    lines that must make up exactly its 3 slot words)."""
+    into RTSD (3 slot words) and BRA into BRAD (2; 5 cycles -> 3) where
+    something can fill the slots ("size": only where no NOP is needed, so
+    the code doesn't grow); those lines get .ds_lines (the lines that must
+    make up exactly .ds_slots words)."""
     global _DS_DEC
     if _DS_DEC is None:
         _DS_DEC = isa.Decoder()
     out = [Line(ln.path, ln.lineno, ln.text) for ln in lines]
     def code(ln):
         return _strip_comment(ln.text).strip()
+    def prev_code(k):
+        k -= 1
+        while k >= 0 and (not code(out[k]) or code(out[k]).lower().startswith(".loc")):
+            k -= 1
+        return code(out[k]) if k >= 0 else ""
+    def next_label(k):
+        for ln in out[k + 1:]:
+            t = code(ln)
+            m = re.match(r"^([A-Za-z_.][\w.]*):", t)
+            if m:
+                return m.group(1)
+            if t and not t.startswith("."):
+                return None
+        return None
+    # Ends of DO loops: BRAD may not sit at LA or LA-1.
+    do_ends = {m.group(1) for ln in out
+               for m in [re.match(r"^do(?:slc)?\s+[^,]+,\s*(\S+)$", code(ln), re.I)] if m}
     i = 0
     while i < len(out):
-        if code(out[i]).lower() != "rts":
+        c = code(out[i])
+        mb = re.match(r"^bra\s+(\S+)$", c, re.I)
+        if c.lower() == "rts":
+            slots, new_text = 3, "\trtsd"
+        elif mb and next_label(i) not in do_ends:
+            slots, new_text = 2, f"\tbrad\t{mb.group(1)}"
+        else:
+            i += 1
+            continue
+        if re.match(r"^rep\b", prev_code(i), re.I):
             i += 1
             continue
         moved, hopped, total = [], [], 0
@@ -310,38 +344,35 @@ def fill_delay_slots(lines, policy="speed"):
                 break
             kind, regs, mem, words = info
             # The instruction after a REP is the one it repeats: it stays.
-            k = j - 1
-            while k >= 0 and (not code(out[k]) or code(out[k]).lower().startswith(".loc")):
-                k -= 1
-            if k >= 0 and re.match(r"^rep\b", code(out[k]), re.I):
+            if re.match(r"^rep\b", prev_code(j), re.I):
                 break
             if kind == "sp":
                 hopped.append((regs, mem))
             else:
-                if any(regs & r or (mem and m) for r, m in hopped) or total + words > 3:
+                if any(regs & r or (mem and m) for r, m in hopped) or total + words > slots:
                     break
                 moved.append(j)
                 total += words
             j -= 1
-        if not moved or (policy == "size" and total < 3):
+        if not moved or (policy == "size" and total < slots):
             i += 1
             continue
         moved.reverse()
         movers = [out[k] for k in moved]
-        rts = out[i]
-        rtsd = Line(rts.path, rts.lineno, "\trtsd")
-        pads = [Line(rts.path, rts.lineno, "\tnop") for _ in range(3 - total)]
-        rtsd.ds_lines = movers + pads
+        old = out[i]
+        new = Line(old.path, old.lineno, new_text)
+        pads = [Line(old.path, old.lineno, "\tnop") for _ in range(slots - total)]
+        new.ds_lines, new.ds_slots = movers + pads, slots
         keep = [ln for k, ln in enumerate(out[:i]) if k not in set(moved)]
-        out = keep + [rtsd] + movers + pads + out[i + 1:]
+        out = keep + [new] + movers + pads + out[i + 1:]
         i = len(keep) + 1 + len(movers) + len(pads)
     return out
 
 
 def assemble_with_delay_slots(lines, defines, policy="speed", **kw):
     """assemble() on lines with delay slots filled in the compiler-generated
-    (.s) files; if any RTSD's slots don't come to exactly 3 words (a hazard
-    NOP, say), assemble the original lines instead."""
+    (.s) files; if any RTSD's or BRAD's slots don't come to exactly 3 / 2
+    words (a hazard NOP, say), assemble the original lines instead."""
     by_file, order = {}, []
     for ln in lines:
         if ln.path not in by_file:
@@ -355,10 +386,10 @@ def assemble_with_delay_slots(lines, defines, policy="speed", **kw):
         return assemble(lines, defines, **kw), lines
     result = assemble(ds, defines, **kw)
     bad = [ln for ln in ds if hasattr(ln, "ds_lines") and
-           sum(len(x.words) for x in ln.ds_lines) != 3]
+           sum(len(x.words) for x in ln.ds_lines) != ln.ds_slots]
     if not bad:
         return result, ds
-    print(f"dsc-as: {bad[0].where()}: delay slots don't come to 3 words; "
+    print(f"dsc-as: {bad[0].where()}: delay slots don't come to {bad[0].ds_slots} words; "
           "assembling without delay slots", file=sys.stderr)
     return assemble(lines, defines, **kw), lines
 

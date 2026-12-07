@@ -33,10 +33,11 @@ Commands (gdb-style; most have the usual short forms):
   ptype | whatis EXPR     type of an expression (ptype shows the members;
                           ptype/o their offsets, sizes and holes)
   set var LVALUE = VALUE  change a variable (or $reg)
+  set print pretty on|off one struct member per line; set print elements N
   display [/x] EXPR       print EXPR after every stop (undisplay N)
   x/NFU ADDR              memory: N units, F x|d|u|c, U b|h|w; ADDR may be &var
   list | l [LOC]          source around the current line or LOC
-  disassemble [LOC]       instructions around PC or of a function
+  disassemble [LOC]       instructions around PC, of a function, or START,END / START,+LEN
   halt                    stop the core now
   monitor reset|hwreset   reset (halted at the reset vector) / pulse RESET
   quit | q
@@ -844,6 +845,8 @@ class Debugger(cmd.Cmd):
         self.batch = False
         self.timeout = None             # seconds a run/continue may take (batch)
         self.pending = collections.deque()  # script lines not yet run (commands reads them)
+        self.pretty = False             # set print pretty: struct members one per line
+        self.elements = 64              # set print elements: array elements shown
         self.in_bp_commands = False
 
     # Plumbing
@@ -2023,8 +2026,17 @@ class Debugger(cmd.Cmd):
         print("Expression not found")
 
     def do_disassemble(self, arg):
-        """Instructions of a function, or around PC."""
-        if arg:
+        """Instructions of a function, around PC, or of a range: disassemble
+        [/m|/s|/r] [FUNC | START,END | START,+LENGTH] (source lines and raw
+        words are always shown)."""
+        arg = re.sub(r"^\s*/[msr]+\s*", "", arg)
+        if "," in arg:
+            a, b = (x.strip() for x in arg.split(",", 1))
+            lo = self.code_addr(a)
+            hi = lo + self.code_addr(b[1:]) if b.startswith("+") else self.code_addr(b)
+            if hi <= lo:
+                raise DebugError("empty range")
+        elif arg:
             fn = self.di.function(arg.strip())
             lo, hi = fn.lo, fn.hi
         else:
@@ -2340,7 +2352,16 @@ class Debugger(cmd.Cmd):
 
     def do_set(self, arg):
         """set var LVALUE = EXPR (also op=: += -= *= /= ...), set $REG = EXPR,
-        set $name = EXPR (convenience variable)"""
+        set $name = EXPR (convenience variable), set print pretty on|off,
+        set print elements N"""
+        m = re.match(r"^print\s+(pretty|elements)\s*(\S*)$", arg.strip())
+        if m:
+            if m.group(1) == "pretty":
+                self.pretty = m.group(2) in ("", "on", "1")
+            else:
+                n = int(m.group(2), 0) if m.group(2) not in ("", "unlimited") else 0
+                self.elements = n if n > 0 else 1 << 16
+            return
         arg = re.sub(r"^(var|variable)\s+", "", arg.strip())
         if not any(op in self.tokens(arg) for op in self.ASSIGN_OPS):
             raise DebugError("usage: set var LVALUE = EXPR")
@@ -2353,8 +2374,14 @@ class Debugger(cmd.Cmd):
         return "", arg.strip()
 
     def do_show(self, arg):
-        """show convenience: the convenience variables ($name) and their values"""
-        if arg.strip() in ("convenience", "conv"):
+        """show convenience: the convenience variables ($name) and their values;
+        show print pretty | elements"""
+        if arg.strip() == "print pretty":
+            print(f"Pretty formatting of structures is {'on' if self.pretty else 'off'}.")
+        elif arg.strip() == "print elements":
+            lim = "unlimited" if self.elements >= 1 << 16 else self.elements
+            print(f"Limit on string chars or array elements to print is {lim}.")
+        elif arg.strip() in ("convenience", "conv"):
             if not self.conv:
                 print("No convenience variables.")
             for name, v in self.conv.items():
@@ -3049,7 +3076,7 @@ class Debugger(cmd.Cmd):
                                     Loc([("mem", base + i * size, size)])), fmt, 1)
             for i in range(n)) + "}"
 
-    def format_value(self, v, fmt, depth=0):
+    def format_value(self, v, fmt, depth=0, inline=False):
         t = v.type
         if isinstance(t, tuple):
             n = int.from_bytes(v.data, "little")
@@ -3116,9 +3143,12 @@ class Debugger(cmd.Cmd):
                     continue
                 try:
                     mv = self.member(v, die_name(m))
-                    parts.append(f"{die_name(m)} = {self.format_value(mv, fmt, depth + 1)}")
+                    parts.append(f"{die_name(m)} = {self.format_value(mv, fmt, depth + 1, inline)}")
                 except DebugError as e:
                     parts.append(f"{die_name(m)} = <{e}>")
+            if self.pretty and not inline:
+                pad = "  " * (depth + 1)
+                return "{\n" + ",\n".join(pad + p for p in parts) + "\n" + "  " * depth + "}"
             return "{" + ", ".join(parts) + "}"
         if tag == "DW_TAG_array_type":
             et = st.get_DIE_from_attribute("DW_AT_type")
@@ -3127,15 +3157,20 @@ class Debugger(cmd.Cmd):
             if len(dims) != 1 or es == 0:
                 return f"<{type_name(st)}>"
             if len(v.data) < dims[0] * es and v.loc is not None and v.loc.is_mem():
-                v = Value(st, self.t.read_bytes(v.loc.addr(), min(dims[0], 64) * es), v.loc)
+                v = Value(st, self.t.read_bytes(v.loc.addr(),
+                                                min(dims[0], self.elements) * es), v.loc)
             ett = strip_type(et)
             if ett is not None and ett.tag == "DW_TAG_base_type" and es == 1 and fmt != "x":
                 raw = v.data.split(b"\0")[0]
                 return '"' + raw.decode("latin-1").encode("unicode_escape").decode() + '"'
             items = []
-            limit = min(dims[0], 64)
+            limit = min(dims[0], self.elements)
+            if len(v.data) < limit * es and v.loc is not None and v.loc.is_mem():
+                v = Value(st, self.t.read_bytes(v.loc.addr(), limit * es), v.loc)
             for i in range(limit):
-                items.append(self.format_value(Value(et, v.data[i * es:(i + 1) * es]), fmt, depth + 1))
+                # Arrays stay on one line, structs in them too.
+                items.append(self.format_value(Value(et, v.data[i * es:(i + 1) * es]), fmt,
+                                               depth + 1, True))
             more = "..." if dims[0] > limit else ""
             return "{" + ", ".join(items) + more + "}"
         return f"<{tag[7:]}>"

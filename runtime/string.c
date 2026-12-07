@@ -7,6 +7,17 @@ void *memcpy(void *dst, const void *src, size_t n)
 {
     unsigned char *d = dst;
     const unsigned char *s = src;
+    /* Both even (byte addresses: word-aligned) and under 64 KiB: copy
+     * words, with a 16-bit count the compiler makes a hardware loop. */
+    if ((((unsigned long)d | (unsigned long)s) & 1) == 0 && n < 0x10000ul) {
+        unsigned short *dw = (unsigned short *)d;
+        const unsigned short *sw = (const unsigned short *)s;
+        if (n & 1)                      /* the odd last byte first */
+            d[n - 1] = s[n - 1];
+        for (unsigned k = (unsigned)n >> 1; k; k--)
+            *dw++ = *sw++;
+        return dst;
+    }
     while (n--)
         *d++ = *s++;
     return dst;
@@ -55,10 +66,15 @@ char *strcpy(char *dst, const char *src)
 
 int strcmp(const char *a, const char *b)
 {
+    /* Both bytes loaded with post-increment, then compared: 6 instructions
+     * per character. */
     const unsigned char *p = (const unsigned char *)a, *q = (const unsigned char *)b;
-    for (; *p && *p == *q; p++, q++)
-        ;
-    return *p - *q;
+    unsigned c, d;
+    do {
+        c = *p++;
+        d = *q++;
+    } while (c == d && c);
+    return (int)(c - d);
 }
 
 size_t strlen(const char *s)

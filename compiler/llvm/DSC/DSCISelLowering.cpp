@@ -15,6 +15,7 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/IR/Function.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -82,6 +83,8 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   // Q31 multiplies written in C (high half of a 64-bit product): MPY32,
   // MPY64, MAC32.
   setTargetDAGCombine(ISD::TRUNCATE);
+  setTargetDAGCombine(ISD::ADD);
+  setOperationAction(ISD::ABS, MVT::i32, Legal);
   // 16-bit saturating add / subtract: selected as SADDSAT16P / SSUBSAT16P.
   setOperationAction(ISD::SADDSAT, MVT::i16, Legal);
   setOperationAction(ISD::SSUBSAT, MVT::i16, Legal);
@@ -138,8 +141,56 @@ static SDValue combineSat16(SDNode *N, SelectionDAG &DAG) {
   return DAG.getNode(DSCISD::SAT16, SDLoc(N), MVT::i16, In);
 }
 
+// &global[x] for 16- and 32-bit elements: (G*2 + (x << k)) is
+// ((G + (x << (k-1))) << 1), with G the global's word address. Loads and
+// stores through it then take X:(Rn+N) (Rn = G, N = x) instead of forming
+// the byte address and shifting it back (table lookups).
+static cl::opt<bool> GlobalIndex("dsc-global-index", cl::init(true), cl::Hidden,
+                                 cl::desc("Address global arrays as X:(Rn+N)"));
+
+static SDValue combineGlobalIndex(SDNode *N, SelectionDAG &DAG) {
+  if (!GlobalIndex || N->getValueType(0) != MVT::i32)
+    return SDValue();
+  for (unsigned i = 0; i < 2; ++i) {
+    SDValue G = N->getOperand(i), S = N->getOperand(1 - i);
+    if (G.getOpcode() != DSCISD::Wrapper || S.getOpcode() != ISD::SHL)
+      continue;
+    auto *GA = dyn_cast<GlobalAddressSDNode>(G.getOperand(0));
+    auto *K = dyn_cast<ConstantSDNode>(S.getOperand(1));
+    if (!GA || !K || GA->getTargetFlags() != DSCII::MO_BYTE || (GA->getOffset() & 1) ||
+        K->getZExtValue() < 1 || K->getZExtValue() > 2)
+      continue;
+    SDLoc DL(N);
+    SDValue W = DAG.getNode(DSCISD::Wrapper, DL, MVT::i32,
+                            DAG.getTargetGlobalAddress(GA->getGlobal(), DL, MVT::i32,
+                                                       GA->getOffset() / 2));
+    SDValue X = S.getOperand(0);
+    // A 16-bit index zero-extended (or any-extended: the high bits are
+    // don't-care), possibly masked to 16 bits, goes straight to N (moveu.w).
+    auto Ext16 = [](SDValue V) {
+      return (V.getOpcode() == ISD::ZERO_EXTEND || V.getOpcode() == ISD::ANY_EXTEND) &&
+             V.getOperand(0).getValueType() == MVT::i16;
+    };
+    if (Ext16(X)) {
+      X = DAG.getNode(DSCISD::ZXTAGU, DL, MVT::i32, X.getOperand(0));
+    } else if (X.getOpcode() == ISD::AND && isa<ConstantSDNode>(X.getOperand(1)) &&
+               X.getConstantOperandVal(1) <= 0xFFFF && Ext16(X.getOperand(0))) {
+      SDValue Y = DAG.getNode(ISD::AND, DL, MVT::i16, X.getOperand(0).getOperand(0),
+                              DAG.getConstant(X.getConstantOperandVal(1), DL, MVT::i16));
+      X = DAG.getNode(DSCISD::ZXTAGU, DL, MVT::i32, Y);
+    }
+    if (K->getZExtValue() == 2)
+      X = DAG.getNode(ISD::SHL, DL, MVT::i32, X, DAG.getShiftAmountConstant(1, MVT::i32, DL));
+    SDValue Sum = DAG.getNode(ISD::ADD, DL, MVT::i32, W, X);
+    return DAG.getNode(ISD::SHL, DL, MVT::i32, Sum, DAG.getShiftAmountConstant(1, MVT::i32, DL));
+  }
+  return SDValue();
+}
+
 SDValue DSCTargetLowering::PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
+  if (N->getOpcode() == ISD::ADD)
+    return combineGlobalIndex(N, DAG);
   if (N->getOpcode() != ISD::TRUNCATE)
     return SDValue();
   if (N->getValueType(0) == MVT::i16)
