@@ -1,6 +1,7 @@
 /* The runtime's string and memory functions called directly: memcpy at
  * every alignment pair (its word-copy path for even pointers, the odd last
- * byte) for lengths 0..40, memmove both ways, memset, memcmp, strcmp
+ * byte) for lengths 0..40, memmove both ways, memset (also its word path,
+ * every offset and length 0..40), memcmp, strcmp
  * (equal, prefixes, a difference at each position, bytes >= 0x80, which
  * compare unsigned), strcpy and strlen. Results are checksums and signs
  * (the size of strcmp's result is not specified). */
@@ -52,6 +53,19 @@ void run_tests(void)
     }
     memset(dst + 1, 0x5A, 17);
     R16(sum(dst, 64));
+    /* memset: offsets 0..3 (its word path for even ones), lengths 0..40,
+     * bytes with the top bit set (the fill byte goes in both halves). */
+    static const int fill[] = {0, 0x5A, 0x80, 0xFF, 0x1234};
+    for (unsigned f = 0; f < N_ELEMS(fill); f++)
+        for (int16_t off = 0; off < 4; off++) {
+            uint16_t h = 0;
+            for (int16_t n = 0; n <= 40; n++) {
+                memcpy(dst, src, 64);
+                void *r = memset(dst + off, fill[f], (size_t)n);
+                h = (uint16_t)(h * 7u + sum(dst, 64) + (r == dst + off));
+            }
+            R16(h);
+        }
     /* memcmp and strcmp. */
     static const char *const w[] = {"", "a", "ab", "abc", "abd", "abcd", "b", "\x80", "\x7f",
                                     "\xff\x01", "\xff", "hello", "help", "hello world"};

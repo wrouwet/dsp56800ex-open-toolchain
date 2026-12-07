@@ -217,6 +217,9 @@ SESSION_O0 = [
     ("delete", []),
     ("next", [r"50\s+counter \+= "]),
     ("print s", [r"s = 1000"]),
+    ("info program", [r"Program stopped at P:\w+ \(main\+\d+\)\.", r"stepped or halted"]),
+    ("kill", [r"program killed"]),
+    ("info program", [r"Program stopped at P:\w+"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;

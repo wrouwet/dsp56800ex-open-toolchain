@@ -39,6 +39,8 @@ Commands (gdb-style; most have the usual short forms):
   list | l [LOC]          source around the current line or LOC
   disassemble [LOC]       instructions around PC, of a function, or START,END / START,+LEN
   halt                    stop the core now
+  kill                    reset the chip, halted at the reset vector
+  info program            where and why the program stopped
   monitor reset|hwreset   reset (halted at the reset vector) / pulse RESET
   quit | q
 
@@ -847,6 +849,7 @@ class Debugger(cmd.Cmd):
         self.pending = collections.deque()  # script lines not yet run (commands reads them)
         self.pretty = False             # set print pretty: struct members one per line
         self.elements = 64              # set print elements: array elements shown
+        self.last_reason = None         # why the core last stopped (info program)
         self.in_bp_commands = False
 
     # Plumbing
@@ -998,6 +1001,7 @@ class Debugger(cmd.Cmd):
     def stopped(self, reason=None):
         self.frames = None
         self.sel = 0
+        self.last_reason = reason
         f = self.cur_frame()
         s, li = self.where(f)
         m = re.match(r"^Breakpoint (\d+)$", reason or "")
@@ -1654,7 +1658,8 @@ class Debugger(cmd.Cmd):
 
     def do_info(self, arg):
         """info breakpoints | locals | args | registers | frame | line | source | symbol |
-        address SYM | functions [REGEX] | variables [REGEX] | types [REGEX] | display"""
+        address SYM | functions [REGEX] | variables [REGEX] | types [REGEX] | display |
+        program"""
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
@@ -1725,6 +1730,19 @@ class Debugger(cmd.Cmd):
                 a = self.code_addr(rest)
                 sym = self.code_symbol(a)
                 print(f"{sym.replace('+', ' + ')} in P memory" if sym else f"No symbol matches {rest}.")
+        elif what == "program":
+            if not self.t.halted():
+                print("The program is running.")
+                return
+            f = self.cur_frame()
+            name = self.code_symbol(f.pc) or "??"
+            print(f"Program stopped at P:{f.pc:06x} ({name}).")
+            r = self.last_reason
+            if r:
+                m = re.match(r"^(Temporary breakpoint|Breakpoint) (\d+)$", r)
+                print(f"It stopped at {m.group(1).lower()} {m.group(2)}." if m else f"It stopped: {r}.")
+            else:
+                print("It stopped after being stepped or halted.")
         elif what == "types":
             self.di.find_type("")               # fills the type table
             for name, die in sorted(getattr(self.di, "_types", {}).items(),
@@ -2388,6 +2406,19 @@ class Debugger(cmd.Cmd):
                 print(f"${name} = {self.format_value(v, '')}")
         else:
             print(self.do_show.__doc__)
+
+    def do_kill(self, arg):
+        """Stop the program: reset the chip and halt at the reset vector
+        (breakpoints stay set; run starts it again)."""
+        if not self.batch and sys.stdin.isatty():
+            if input("Kill the program being debugged? (y or n) ").strip().lower()[:1] != "y":
+                raise DebugError("Not confirmed.")
+        self.t.p.reset(dp.RESET_TO_DEBUG)
+        time.sleep(0.05)
+        self.t.halt()
+        self.frames = None
+        self.last_reason = None
+        print("[program killed: core reset and halted at the reset vector]")
 
     def do_monitor(self, arg):
         """monitor reset (stop at the reset vector) | monitor hwreset (pulse RESET)"""

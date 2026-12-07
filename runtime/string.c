@@ -42,6 +42,18 @@ void *memmove(void *dst, const void *src, size_t n)
 void *memset(void *dst, int c, size_t n)
 {
     unsigned char *d = dst;
+    /* Even and under 64 KiB: fill words (struct clears), the odd last byte
+     * first, as memcpy does. */
+    if (((unsigned long)d & 1) == 0 && n < 0x10000ul) {
+        unsigned short b = (unsigned char)c;
+        unsigned short w = (unsigned short)(b | b << 8);
+        unsigned short *dw = (unsigned short *)d;
+        if (n & 1)
+            d[n - 1] = (unsigned char)b;
+        for (unsigned k = (unsigned)n >> 1; k; k--)
+            *dw++ = w;
+        return dst;
+    }
     while (n--)
         *d++ = (unsigned char)c;
     return dst;
@@ -50,9 +62,11 @@ void *memset(void *dst, int c, size_t n)
 int memcmp(const void *a, const void *b, size_t n)
 {
     const unsigned char *p = a, *q = b;
-    for (; n; n--, p++, q++)
-        if (*p != *q)
-            return *p - *q;
+    while (n--) {
+        unsigned c = *p++, d = *q++;
+        if (c != d)
+            return (int)(c - d);
+    }
     return 0;
 }
 
@@ -80,7 +94,7 @@ int strcmp(const char *a, const char *b)
 size_t strlen(const char *s)
 {
     const char *p = s;
-    while (*p)
-        p++;
-    return (size_t)(p - s);
+    while (*p++)
+        ;
+    return (size_t)(p - s - 1);
 }

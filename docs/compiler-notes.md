@@ -271,9 +271,10 @@ assembled without them. `--delay-slots=size` (what the test and bench
 runners pass for -Os) fills only slots that need no NOP; `off` keeps RTS.
 
 In the runtime, `memcpy` copies words when both pointers are even (the odd
-last byte first), 2 instructions per byte instead of 5, and `strcmp` loads
-both bytes with post-increment before comparing, 6 instructions per
-character (tests/c/t_strfn.c).
+last byte first), 2 instructions per byte instead of 5, and `memset` (which
+LLVM calls for struct and array clears) fills words the same way; `strcmp`
+loads both bytes with post-increment before comparing, 6 instructions per
+character, and `strlen` takes 4 (tests/c/t_strfn.c).
 
 16-bit division in the runtime (`__udivhi3` and friends, runtime/libgcc.c)
 uses the DIV iteration as in the core manual (5.3.4.2): `asl`, clear C,
