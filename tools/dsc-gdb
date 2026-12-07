@@ -106,6 +106,11 @@ PAIRS = {64: ("a1", "a0"), 65: ("b1", "b0"), 66: ("c1", "c0"), 67: ("d1", "d0"),
 REG_ALIASES = {"a": 64, "b": 65, "c": 66, "d": 67, "y": 68, "a10": 64, "b10": 65,
                "c10": 66, "d10": 67}
 
+# Commands whose body runs to a matching "end".
+BLOCK_RE = re.compile(r"^\s*(if|while|define|commands|document)\b")
+# Commands that let the program run: they end a breakpoint's command list.
+RESUME_VERBS = ("continue", "c", "step", "s", "next", "n", "stepi", "si", "nexti", "ni",
+                "finish", "until", "advance", "jump", "run")
 CALL_RE = re.compile(r"^(jsr|bsr)\b", re.I)
 FLOW_RE = re.compile(r"^(jsr|bsr|jmp|jmpd|bra|brad|j[a-z]{1,2}|b[a-z]{2}|brset|brclr|rts|rtsd|"
                      r"rti|frts|rtid|do|dosp|bfsc|swi|debughlt|illegal|stop|wait)\b", re.I)
@@ -113,6 +118,14 @@ FLOW_RE = re.compile(r"^(jsr|bsr|jmp|jmpd|bra|brad|j[a-z]{1,2}|b[a-z]{2}|brset|b
 
 class DebugError(Exception):
     pass
+
+
+class LoopBreak(Exception):
+    """loop_break inside a while."""
+
+
+class LoopContinue(Exception):
+    """loop_continue inside a while."""
 
 
 class BreakpointHit(Exception):
@@ -852,6 +865,7 @@ class Debugger(cmd.Cmd):
         self.last_reason = None         # why the core last stopped (info program)
         self.in_bp_commands = False
         self.user_cmds = {}             # define: name -> command lines
+        self.loop_depth = 0
         self.user_depth = 0               # nesting of user commands and source files
 
     # Plumbing
@@ -881,6 +895,10 @@ class Debugger(cmd.Cmd):
     def onecmd(self, line):
         # gdb's hyphenated command names (cmd.Cmd stops a name at "-").
         line = re.sub(r"^(\s*)forward-search\b", r"\1search", line)
+        # $bpnum (the last breakpoint set) where a command takes a number,
+        # as the lines save breakpoints writes use it.
+        if re.match(r"^\s*(ignore|disable|enable|delete|condition|commands)\b", line):
+            line = re.sub(r"\$bpnum\b", str(self.bp_num), line)
         try:
             return super().onecmd(line)
         except DebugError as e:
@@ -1046,12 +1064,7 @@ class Debugger(cmd.Cmd):
         if cmds and not self.in_bp_commands:
             self.in_bp_commands = True
             try:
-                for c in cmds:
-                    verb = c.split()[0] if c.split() else ""
-                    self.onecmd(c)
-                    if verb in ("continue", "c", "step", "s", "next", "n", "stepi", "si",
-                                "nexti", "ni", "finish", "until", "advance", "jump", "run"):
-                        break
+                self.run_lines(cmds, "breakpoint commands", stop_on_resume=True)
             finally:
                 self.in_bp_commands = False
 
@@ -1543,7 +1556,7 @@ class Debugger(cmd.Cmd):
             addr, desc = self.parse_loc(arg)
         self.bp_num += 1
         self.bps.append(dict(num=self.bp_num, addr=addr, desc=desc, temp=temp, enabled=True,
-                             hits=0, cond=cond, ignore=0))
+                             hits=0, cond=cond, ignore=0, spec=arg or f"*{addr:#x}"))
         self.conv["bpnum"] = Value(("int", 4), self.bp_num.to_bytes(4, "little"))
         kind = "Temporary breakpoint" if temp else "Breakpoint"
         print(f"{kind} {self.bp_num} at P:{addr:06x}: {desc}")
@@ -1631,7 +1644,7 @@ class Debugger(cmd.Cmd):
 
     def read_block(self):
         """Lines up to "end": from the script being run, else typed at ">"."""
-        lines = []
+        lines, depth = [], 0
         while True:
             if self.pending:
                 ln = self.pending.popleft()
@@ -1644,9 +1657,86 @@ class Debugger(cmd.Cmd):
             else:
                 break
             if ln.strip() == "end":
-                break
+                if depth == 0:
+                    break
+                depth -= 1
+            elif BLOCK_RE.match(ln):
+                depth += 1
             lines.append(ln.strip())
         return lines
+
+    def run_lines(self, lines, what, stop_on_resume=False):
+        """Run command lines as a script of their own: an if, while, define
+        or commands among them reads its body from these lines, not from the
+        script around them. True when one of them quits."""
+        if self.user_depth > 16:
+            raise DebugError(f"{what}: too deeply nested")
+        saved, self.pending = self.pending, collections.deque(lines)
+        self.user_depth += 1
+        try:
+            while self.pending:
+                c = self.pending.popleft()
+                if self.onecmd(c):
+                    return True
+                if stop_on_resume and c.split() and c.split()[0] in RESUME_VERBS:
+                    break
+        finally:
+            self.pending = saved
+            self.user_depth -= 1
+
+    def cond_true(self, expr):
+        if not expr.strip():
+            raise DebugError("an expression is needed")
+        return self.as_int(self.eval(expr)) != 0
+
+    def split_else(self, body):
+        """The lines of an if body before and after its own else."""
+        depth = 0
+        for i, ln in enumerate(body):
+            if ln == "end":
+                depth -= 1
+            elif BLOCK_RE.match(ln):
+                depth += 1
+            elif ln == "else" and depth == 0:
+                return body[:i], body[i + 1:]
+        return body, []
+
+    def do_if(self, arg):
+        """if EXPR / commands / [else / commands] / end: in a script, a define
+        or breakpoint commands (or typed, ending each line with Enter)."""
+        body = self.read_block()
+        cond = self.cond_true(arg)
+        yes, no = self.split_else(body)
+        return self.run_lines(yes if cond else no, "if")
+
+    def do_while(self, arg):
+        """while EXPR / commands / end: repeat while EXPR is non-zero;
+        loop_break leaves the loop, loop_continue starts the next round."""
+        body = self.read_block()
+        self.loop_depth += 1
+        try:
+            while self.cond_true(arg):
+                try:
+                    if self.run_lines(body, "while"):
+                        return True
+                except LoopContinue:
+                    continue
+                except LoopBreak:
+                    break
+        finally:
+            self.loop_depth -= 1
+
+    def do_loop_break(self, arg):
+        """Leave the innermost while."""
+        if not self.loop_depth:
+            raise DebugError("loop_break outside a while")
+        raise LoopBreak()
+
+    def do_loop_continue(self, arg):
+        """Go on with the next round of the innermost while."""
+        if not self.loop_depth:
+            raise DebugError("loop_continue outside a while")
+        raise LoopContinue()
 
     def do_define(self, arg):
         """define NAME: a new command made of the following lines up to "end";
@@ -1663,17 +1753,13 @@ class Debugger(cmd.Cmd):
         if self.user_depth > 16:
             raise DebugError(f"{name}: too deeply nested")
         args = arg.split()
-        self.user_depth += 1
-        try:
-            for ln in self.user_cmds[name]:
-                ln = re.sub(r"\$argc\b", str(len(args)), ln)
-                ln = re.sub(r"\$arg(\d)\b",
-                            lambda m: args[int(m.group(1))] if int(m.group(1)) < len(args)
-                            else m.group(0), ln)
-                if self.onecmd(ln):
-                    return True
-        finally:
-            self.user_depth -= 1
+        lines = []
+        for ln in self.user_cmds[name]:
+            ln = re.sub(r"\$argc\b", str(len(args)), ln)
+            lines.append(re.sub(r"\$arg(\d)\b",
+                                lambda m: args[int(m.group(1))] if int(m.group(1)) < len(args)
+                                else m.group(0), ln))
+        return self.run_lines(lines, name)
 
     def do_source(self, arg):
         """source FILE: run the commands in FILE (# starts a comment line)."""
@@ -1685,19 +1771,31 @@ class Debugger(cmd.Cmd):
                 lines = [ln.rstrip("\n") for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
         except OSError as e:
             raise DebugError(f"{path}: {e.strerror}")
-        # The file's lines are the pending script while it runs, so a define
-        # or commands in it reads its body from the file; not echoed, as gdb.
-        if self.user_depth > 16:
-            raise DebugError(f"{path}: too deeply nested")
-        saved, self.pending = self.pending, collections.deque(lines)
-        self.user_depth += 1
-        try:
-            while self.pending:
-                if self.onecmd(self.pending.popleft()):
-                    return True
-        finally:
-            self.pending = saved
-            self.user_depth -= 1
+        # Not echoed, as in gdb.
+        return self.run_lines(lines, path)
+
+    def do_save(self, arg):
+        """save breakpoints FILE: write the breakpoints (with conditions,
+        ignore counts, commands and disabled state) as commands that source
+        FILE sets again."""
+        m = re.match(r"^breakpoints\s+(\S+)$", arg.strip())
+        if not m:
+            raise DebugError("usage: save breakpoints FILE")
+        out = []
+        for b in self.bps:
+            out.append(f"{'tbreak' if b['temp'] else 'break'} {b['spec']}"
+                       + (f" if {b['cond']}" if b.get("cond") else ""))
+            if b.get("ignore"):
+                out.append(f"ignore $bpnum {b['ignore']}")
+            if b.get("commands"):
+                out += ["commands"] + ["  " + c for c in b["commands"]] + ["end"]
+            if not b["enabled"]:
+                out.append("disable $bpnum")
+        for w in self.watches:
+            out.append(f"watch {w['expr']}")
+        with open(os.path.expanduser(m.group(1)), "w") as f:
+            f.write("".join(ln + "\n" for ln in out))
+        print(f"Saved to file '{m.group(1)}'.")
 
     def do_tbreak(self, arg):
         """One-shot breakpoint."""

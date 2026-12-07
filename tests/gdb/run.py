@@ -14,6 +14,7 @@ TOP = os.path.dirname(os.path.dirname(HERE))
 LLVM = os.environ.get("LLVM", os.path.join(os.path.dirname(TOP), "llvm-build", "bin"))
 BUILD = os.path.join(HERE, "build")
 DUMP = os.path.join(BUILD, "table.bin")
+SAVED = os.path.join(BUILD, "bps.gdb")
 SCRIPT = os.path.join(BUILD, "script.gdb")   # written by main() for source
 SCRIPT_TEXT = "# for the source step\ndefine dbl\nprint $arg0 * 2\nend\nprint table[4]\n"
 
@@ -233,6 +234,29 @@ SESSION_O0 = [
     ("addtab 1 3", [r"= 72"]),
     (f"source {SCRIPT}", [r"= 50"]),
     ("dbl table[1]", [r"= 40"]),
+    # Control flow in scripts.
+    ("set $i = 0", []),
+    ("while $i < 5\nif table[$i] > 25\nprint table[$i]\nelse\nprint -table[$i]\nend\n"
+     "set $i = $i + 1\nend", [r"= -10\n", r"= -20\n", r"= 30\n", r"= 50\n", r"= 50\n"]),
+    ("set $i = 0", []),
+    ("while 1\nset $i = $i + 1\nif $i < 3\nloop_continue\nend\nloop_break\nprint 999\nend", []),
+    ("print $i", [r"= 3\n"]),
+    ("loop_break", [r"outside a while"]),
+    ("define big\nif $arg0 > 100\necho big\\n\nelse\necho small\\n\nend\nend", []),
+    ("big 7", [r"\nsmall\n"]),
+    ("big table[1]*9", [r"\nbig\n"]),
+    # save breakpoints writes commands that recreate them.
+    ("break sum if n == 5", [r"Breakpoint \d+ at"]),
+    ("ignore $bpnum 2", [r"Will ignore next 2 crossings"]),
+    ("commands\nsilent\nprint n\nend", []),
+    ("tbreak demo.c:51", [r"Temporary breakpoint"]),
+    ("disable $bpnum", []),
+    (f"save breakpoints {SAVED}", [r"Saved to file"]),
+    ("delete", []),
+    (f"source {SAVED}", []),
+    ("info breakpoints", [r"break\s+y\s+P:\w+\s+sum", r"stop only if n == 5", r"silent",
+                          r"print n", r"ignore next 2", r"tbreak\s+n\s+P:\w+"]),
+    ("delete", []),
     ("info program", [r"Program stopped at P:\w+ \(main\+\d+\)\.", r"stepped or halted"]),
     ("kill", [r"program killed"]),
     ("info program", [r"Program stopped at P:\w+"]),
