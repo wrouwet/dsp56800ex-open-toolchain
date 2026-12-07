@@ -123,10 +123,7 @@ def run(probe_mod, image, syms, timeout, peek=()):
     p = probe_mod.Probe()
     try:
         p.init()
-        p.hw_reset()
-        time.sleep(0.1)
-        if not p.halted():
-            p.cmd([probe_mod.CMD_HALT])
+        p.hw_reset_halt()
         p.agent_start()
         words = p.agent_program(0, probe_mod.load_image(image))
         p.agent_verify(0, words)

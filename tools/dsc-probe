@@ -282,6 +282,23 @@ class Probe:
             self.cmd(struct.pack(">BBHB", CMD_SPECIAL, 0x01, 1, v))
             time.sleep(wait)
 
+    def hw_reset_halt(self, tries=8):
+        """Pulse RESET and halt the core straight away, in the boot ROM,
+        before the program in flash starts (a program that takes the
+        debug port down a few ms after reset can't be stopped later).
+        Returns the PC."""
+        for _ in range(tries):
+            self.cmd(struct.pack(">BBHB", CMD_SPECIAL, 0x01, 1, 0x00))
+            time.sleep(0.02)
+            self.cmd(struct.pack(">BBHB", CMD_SPECIAL, 0x01, 1, 0x08))
+            try:
+                self.init()
+                self.cmd([CMD_HALT])
+                return self.read_reg(REGS.index("pc"))
+            except ProbeError:
+                time.sleep(0.2)
+        raise ProbeError("no answer after RESET")
+
     @staticmethod
     def dr_scan(nbits, value):
         bits = [(1, 0), (0, 0), (0, 0)]                 # to Shift-DR
