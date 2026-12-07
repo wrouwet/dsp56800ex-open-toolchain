@@ -254,11 +254,12 @@ A session:
 | `rwatch EXPR`, `awatch EXPR` | hardware read / read-or-write watchpoint (same conditions) |
 | `watch EXPR if COND`, `condition N COND`, `disable`/`enable N` | conditional watchpoints; `disable` and `enable` take watchpoint numbers too (disabling the breakpoints frees the comparator for a hardware watch) |
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
-| (program end) | when `main` returns, crt0's `done` loop executes DEBUGHLT: dsc-gdb prints `[Inferior 1 (program) exited with code N]` (N from Y0, also in `$_exitcode`) and refuses to continue until `run`/`start`/`jump`. An interrupt without a `__vec_N` handler stops in `unexpected_irq` with the vector number and where it was taken |
+| (program end) | when `main` returns, crt0's `done` loop executes DEBUGHLT: dsc-gdb prints `[Inferior 1 (program) exited with code N]` (N from Y0, also in `$_exitcode`) and refuses to continue until `run`/`start`/`jump`. An interrupt without a `__vec_N` handler stops in `unexpected_irq` with the vector number (from INTC_CTRL.VAB) and where it was taken; `up` shows the interrupted frame |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `jump LOC` | continue at LOC (registers and stack unchanged, so stay in the current function) |
 | `stepi`, `nexti`, `disassemble` | machine instructions |
 | `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100), `table + 1`, function calls such as `sum(table, 5)`, `table[1]@3` (three elements from `table[1]`), comparisons and `&& || !` |
+| `print` operators | C operators with C precedence: arithmetic, comparisons, `&& \|\| !`, bitwise `& \| ^ ~`, shifts, `?:`, casts, `= += \|= ...` (also on `$reg`, e.g. `set var $sr = $sr & ~0x300` unmasks interrupts) |
 | `call FUNC(ARGS)` | run a function of the program and print what it returns |
 | `ptype EXPR`, `whatis EXPR` | the type of an expression; `ptype` lists struct members and enum values |
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses, `x/s p` the string a `char *` points to) |

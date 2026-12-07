@@ -1189,19 +1189,27 @@ class Debugger(cmd.Cmd):
                   f"{'normally' if code == 0 else f'with code {code}'}]")
             return True
         if syms.get("unexpected_irq") == pc - 1:
-            # The vector entry's JSR left its return address on top of the
-            # stack (entry n is at 2n), the interrupt's own frame is under it.
+            # An interrupt pushes PC and SR and runs the vector entry's JSR
+            # without pushing again, so the top frame is the interrupted PC
+            # and INTC_CTRL.VAB has the vector. A return address just past
+            # a vector entry (entry n is at 2n) means the entry was called
+            # or jumped to instead.
             sp = self.t.reg(SP)
-            w = self.t.words("x", sp - 3, 4)
-            ret = w[2] | ((w[3] >> 10) & 0x1F) << 16
-            at = w[0] | ((w[1] >> 10) & 0x1F) << 16
-            vec = (ret - 2) // 2
-            where = self.code_symbol(at) or "??"
-            li = self.di.line_at(at)
-            if li:
-                where += f" at {os.path.basename(li[0])}:{li[1]}"
-            print(f"\nProgram received an unexpected interrupt: vector {vec} "
-                  f"(no __vec_{vec} handler), taken at P:{at:06x} in {where}.")
+            lo, sr = self.t.words("x", sp - 1, 2)
+            ret = lo | ((sr >> 10) & 0x1F) << 16
+            if ret % 2 == 0 and 2 < ret <= 2 * 112:
+                vec = (ret - 2) // 2
+                print(f"\nProgram reached unexpected_irq through vector entry {vec} "
+                      f"(P:{2 * vec:06x}; no __vec_{vec} handler), not from an interrupt.")
+            else:
+                ctrl = self.t.words("x", syms.get("INTC_CTRL", 0xE31B), 1)[0]
+                vec = (ctrl & 0x1FC0) >> 6
+                where = self.code_symbol(ret) or "??"
+                li = self.di.line_at(ret)
+                if li:
+                    where += f" at {os.path.basename(li[0])}:{li[1]}"
+                print(f"\nProgram received an unexpected interrupt: vector {vec} "
+                      f"(no __vec_{vec} handler), taken at P:{ret:06x} in {where}.")
             self.stopped("Unexpected interrupt")
             return True
         self.stopped("Program executed DEBUGHLT")
@@ -3253,7 +3261,7 @@ class Debugger(cmd.Cmd):
 
     def tokens(self, s):
         return re.findall(r"->|<<=|>>=|==|!=|<=|>=|&&|\|\||[-+*/%&|^]=|<<|>>|[<>!=|^~]|0x[0-9a-fA-F]+|"
-                          r"\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@]", s)
+                          r"\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@?:]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
@@ -3308,11 +3316,23 @@ class Debugger(cmd.Cmd):
 
     def parse_assign(self):
         """LVALUE = EXPR and LVALUE op= EXPR, right-associative, as in C."""
-        v = self.parse_or()
+        v = self.parse_cond()
         if self.peek() in self.ASSIGN_OPS:
             op = self.take()
             return self.assign(v, op, self.parse_assign())
         return v
+
+    def parse_cond(self):
+        """C ?: (both branches are evaluated; there are no side effects
+        other than assignments)."""
+        c = self.parse_or()
+        if self.peek() != "?":
+            return c
+        self.take()
+        a = self.parse_assign()
+        self.take(":")
+        b = self.parse_cond()
+        return a if self.number(c) else b
 
     def enumerator(self, name):
         """(value, enum type DIE) of an enumerator, from all compile units."""
@@ -3393,20 +3413,43 @@ class Debugger(cmd.Cmd):
         return v
 
     def parse_and(self):
-        v = self.parse_cmp()
+        v = self.parse_bits(0)
         while self.peek() == "&&":
             self.take()
-            w = self.parse_cmp()
+            w = self.parse_bits(0)
             v = self.truth(self.number(v) and self.number(w))
         return v
 
-    def parse_cmp(self):
+    BIT_OPS = ("|", "^", "&")                   # loosest first, as in C
+
+    def parse_bits(self, level):
+        """Bitwise | ^ & (level 0, 1, 2), then comparisons."""
+        sub = (lambda: self.parse_bits(level + 1)) if level < 2 else self.parse_cmp
+        op = self.BIT_OPS[level]
+        v = sub()
+        while self.peek() == op:
+            self.take()
+            a, b = self.as_int(self.decay(v)), self.as_int(self.decay(sub()))
+            n = a | b if op == "|" else a ^ b if op == "^" else a & b
+            v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
+        return v
+
+    def parse_shift(self):
         v = self.parse_sum()
+        while self.peek() in ("<<", ">>"):
+            op = self.take()
+            a, b = self.as_int(self.decay(v)), self.as_int(self.parse_sum())
+            n = a << b if op == "<<" else a >> b
+            v = Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
+        return v
+
+    def parse_cmp(self):
+        v = self.parse_shift()
         ops = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b, "<": lambda a, b: a < b,
                ">": lambda a, b: a > b, "<=": lambda a, b: a <= b, ">=": lambda a, b: a >= b}
         while self.peek() in ops:
             op = ops[self.take()]
-            w = self.parse_sum()
+            w = self.parse_shift()
             v = self.truth(op(self.number(v), self.number(w)))
         return v
 
@@ -3455,6 +3498,10 @@ class Debugger(cmd.Cmd):
         if t == "!":
             self.take()
             return self.truth(not self.number(self.parse_unary()))
+        if t == "~":
+            self.take()
+            n = ~self.as_int(self.decay(self.parse_unary()))
+            return Value(("int", 4), (n & 0xFFFFFFFF).to_bytes(4, "little"))
         if t == "-":
             self.take()
             v = self.parse_unary()

@@ -20,6 +20,17 @@
 #define COP_BASE (0xE320)
 #define COP_CTRL (COP_BASE+0)
 #define COP_CTRL_CEN (0x0002)  /* COP enable */
+/* --- INTC (interrupt controller) --- */
+#define INTC_BASE (0xE300)
+#define INTC_IPR0 (INTC_BASE+0)  /* priority registers IPR0..IPR12: 2 bits per source */
+#define INTC_IPR10 (INTC_BASE+10)  /* bits 13:12 = PIT0 (vector 95) */
+#define INTC_IPR12 (INTC_BASE+12)
+#define INTC_VBA (INTC_BASE+13)  /* vector table base / 256 words */
+#define INTC_IRQP0 (INTC_BASE+20)  /* pending flags IRQP0..IRQP6 */
+#define INTC_CTRL (INTC_BASE+27)
+#define INTC_CTRL_INT_DIS (0x0020)  /* disable all interrupts */
+#define INTC_CTRL_VAB (0x1FC0)  /* vector number of the last interrupt taken */
+#define INTC_CTRL_VAB_SHIFT (6)
 /* --- OCCS (clocks) --- */
 #define OCCS_BASE (0xE2B0)
 #define OCCS_CTRL (OCCS_BASE+0)

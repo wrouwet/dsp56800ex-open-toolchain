@@ -16,6 +16,18 @@ COP_BASE        = $E320
 COP_CTRL        = COP_BASE+0
 COP_CTRL_CEN    = $0002         ; COP enable
 
+; --- INTC (interrupt controller) ---
+INTC_BASE       = $E300
+INTC_IPR0       = INTC_BASE+0   ; priority registers IPR0..IPR12: 2 bits per source
+INTC_IPR10      = INTC_BASE+10  ; bits 13:12 = PIT0 (vector 95)
+INTC_IPR12      = INTC_BASE+12
+INTC_VBA        = INTC_BASE+13  ; vector table base / 256 words
+INTC_IRQP0      = INTC_BASE+20  ; pending flags IRQP0..IRQP6
+INTC_CTRL       = INTC_BASE+27
+INTC_CTRL_INT_DIS = $0020       ; disable all interrupts
+INTC_CTRL_VAB   = $1FC0         ; vector number of the last interrupt taken
+INTC_CTRL_VAB_SHIFT = 6
+
 ; --- OCCS (clocks) ---
 OCCS_BASE       = $E2B0
 OCCS_CTRL       = OCCS_BASE+0

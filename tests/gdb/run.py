@@ -333,11 +333,35 @@ SESSION_O0 = [
     ("next", [r"The program is not being run\."]),
     ("set var $y0 = 0", []),
     ("jump *done", [r"\[Inferior 1 \(program\) exited normally\]"]),
-    ("jump *4", [r"unexpected interrupt: vector 2 \(no __vec_2 handler\)",
+    ("jump *4", [r"reached unexpected_irq through vector entry 2 \(P:000004; no __vec_2 handler\)",
                  r"Unexpected interrupt, unexpected_irq \(\)"]),
     ("bt", [r"#1\s+P:000006 in __vectors \(\)"]),
     ("tbreak main", []),
     ("run", [r"Temporary breakpoint \d+, main \(\) at demo.c:46"]),
+    # Bitwise operators, shifts and ?: with C precedence.
+    ("print/x table[1] | 0x100", [r"= 0x114"]),
+    ("print table[1] ^ 0xff", [r"= 235"]),
+    ("print 6 & 3 == 3", [r"= 0"]),
+    ("print 1 << 4 + 1", [r"= 32"]),
+    ("print -64 >> 2", [r"= -16"]),
+    ("print table[0] > 5 ? table[1] : -1", [r"= 20"]),
+    ("print 0 ? 1 : 2 ? 3 : 4", [r"= 3"]),
+    ("print/x ~0", [r"= 0xffffffff"]),
+    # A real interrupt without a handler: PIT0 (vector 95) at level 1,
+    # set up through the registers (byte pointers: X word address * 2).
+    ("tbreak sum", []),
+    ("continue", [r"Temporary breakpoint \d+, sum \(\)"]),
+    ("set var *(unsigned short *)(2 * 0xe40e) |= 8", []),
+    ("set var *(unsigned short *)(2 * 0xe30d) = 0", []),
+    ("set var *(unsigned short *)(2 * 0xe30a) = (*(unsigned short *)(2 * 0xe30a) & ~0x3000) | 0x1000", []),
+    ("set var *(unsigned short *)(2 * 0xe101) = 400", []),
+    ("set var *(unsigned short *)(2 * 0xe100) = 3", []),
+    ("set var $sr = $sr & ~0x300", []),
+    ("print/x $sr & 0x300", [r"= 0x0"]),
+    ("continue", [r"unexpected interrupt: vector 95 \(no __vec_95 handler\), "
+                  r"taken at P:\w+ in sum\+\d+ at demo.c:3[3-5]\."]),
+    ("bt", [r"#0\s+P:\w+ in unexpected_irq", r"#1\s+P:\w+ in sum \(\)", r"#2\s+P:\w+ in main \(\)"]),
+    ("info io intc ctrl", [r"INTC_CTRL\s+X:e31b = 0x\w{4}  VAB=95"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;
