@@ -138,6 +138,9 @@ GCC-style `__asm__` with operands is supported (tests/c/t_asm.c):
 | `"r"`, 16-bit value | Y0, Y1 or X0 | `Y0` |
 | `"r"`, 32-bit value | an accumulator | `A` (the full accumulator, as ALU instructions take it); `%L0` prints `A10` for `move.l` |
 | `"a"` | address register R0-R5, N | `R2` |
+| `"b"` | A or B (32-bit), A1 or B1 (16-bit): the accumulators MPY32/MAC32 with a parallel move write | `A` |
+| `"y"`, `"{y}"` | the 32-bit Y (Y1:Y0), their second operand | `Y` |
+| `"q"` | R0-R3, the address registers of parallel moves | `R2` |
 | `"i"`, `"n"` | constant | `#5` |
 | `"{Y0}"` etc. | that register | its name |
 | `"{a}"`..`"{d}"`, `register long x __asm__("a")` | that accumulator (A10..D10) | `A` |
@@ -156,6 +159,13 @@ C pointers hold byte addresses: before using one in `X:(Rn)`, shift it
     __asm__("add %1,%0" : "+r"(a) : "r"(b));                 /* long a, b: add B,A */
     __asm__ volatile("move.w SR,%0" : "=r"(sr));
     __asm__ volatile("lsra %0\n\tmove.l %L1,X:(%0)" : "+a"(p) : "r"(v) : "memory");
+
+A 2P2Z filter step with `mac32 C,%[y],%[x] X:(%[alt])+,C` and
+`"+b"(x), "+q"(p), "=&q"(alt), "=&y"(y)` operands is in tests/c/t_asm2.c;
+before these constraints, such code had to pin every operand with register
+variables. MPY32/MAC32 round the doubled product to the upper 32 bits
+(ties upward, measured on the chip with OMR as after reset):
+`(int32_t)(((int64_t)a * b + 0x40000000) >> 31)` in C, not a plain `>> 31`.
 
 Inline assembly is passed to dsc-as as text, so dsc-as checks it and inserts
 the pipeline NOPs. Memory operands (`"m"`) are not supported.

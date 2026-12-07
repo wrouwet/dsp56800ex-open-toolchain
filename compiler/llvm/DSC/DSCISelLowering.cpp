@@ -504,13 +504,18 @@ SDValue DSCTargetLowering::LowerFormalArguments(
 }
 
 // Inline asm: "r" is Y0/Y1/X0 for 16-bit values and an accumulator for
-// 32-bit ones; "a" is an address register (R0-R5, N).
+// 32-bit ones; "a" is an address register (R0-R5, N). For the forms with a
+// parallel move: "b" is A or B (A1/B1 for 16 bits), "y" the 32-bit Y,
+// "q" R0-R3.
 TargetLowering::ConstraintType
 DSCTargetLowering::getConstraintType(StringRef Constraint) const {
   if (Constraint.size() == 1)
     switch (Constraint[0]) {
     case 'r':
     case 'a':
+    case 'b':
+    case 'y':
+    case 'q':
       return C_RegisterClass;
     default:
       break;
@@ -530,6 +535,16 @@ DSCTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
       return std::make_pair(0U, &DSC::DRXYRegClass);
     case 'a':
       return std::make_pair(0U, &DSC::AGURegClass);
+    case 'b':
+      if (VT == MVT::i32)
+        return std::make_pair(0U, &DSC::ACCABRegClass);
+      return std::make_pair(0U, &DSC::DRAB1RegClass);
+    case 'y':
+      if (VT == MVT::i32)
+        return std::make_pair(0U, &DSC::YRRegClass);
+      break;
+    case 'q':
+      return std::make_pair(0U, &DSC::AGULORegClass);
     default:
       break;
     }
@@ -546,6 +561,8 @@ DSCTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
       return std::make_pair(unsigned(DSC::C10), &DSC::ACCRegClass);
     case 'd':
       return std::make_pair(unsigned(DSC::D10), &DSC::ACCRegClass);
+    case 'y':
+      return std::make_pair(unsigned(DSC::Y), &DSC::YRRegClass);
     default:
       break;
     }

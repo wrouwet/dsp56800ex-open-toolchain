@@ -449,6 +449,10 @@ def TST32 : DSCInst<(outs), (ins ACCf:$lhs), "tst.l\t$lhs",
 
 let hasSideEffects = 0 in
 def MOV32rr : DSCInst<(outs ACCf:$dst), (ins ACCf:$src), "tfr\t$src,$dst", []>;
+// Copies to and from Y (inline asm "y" operands).
+def ACCYf : RegisterOperand<ACCY, "printFullReg">;
+let hasSideEffects = 0 in
+def MOV32yy : DSCInst<(outs ACCYf:$dst), (ins ACCYf:$src), "tfr\t$src,$dst", []>;
 let isReMaterializable = 1, isAsCheapAsAMove = 1 in
 def MOV32ri : DSCInst<(outs ACCf:$dst), (ins imm32:$imm), "move.l\t$imm,$dst",
                       [(set ACCf:$dst, imm:$imm)]>;

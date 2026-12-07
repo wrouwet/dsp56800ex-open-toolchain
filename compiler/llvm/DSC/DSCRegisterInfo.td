@@ -97,6 +97,13 @@ def DRACC1 : RegisterClass<"DSC", [i16], 16, (add A1, B1, C1, D1)>;
 def NR : RegisterClass<"DSC", [i32], 32, (add N)>;
 // Base registers of X:(Rn+N).
 def AGUR : RegisterClass<"DSC", [i32], 32, (add R0, R1, R2, R3, R4, R5)>;
+// Inline asm only (never allocated by instruction selection): "y" is the
+// 32-bit Y (Y1:Y0), the second operand of MPY32/MAC32 with a parallel move;
+// "q" is R0-R3, the address registers of parallel moves; ACCY is what TFR
+// copies between.
+def YR : RegisterClass<"DSC", [i32], 32, (add Y)>;
+def AGULO : RegisterClass<"DSC", [i32], 32, (add R0, R1, R2, R3)>;
+def ACCY : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10, D10, Y)>;
 
 def CCR : RegisterClass<"DSC", [i16], 16, (add SR)> {
   let CopyCost = -1;

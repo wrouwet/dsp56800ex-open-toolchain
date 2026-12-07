@@ -33,6 +33,8 @@ void DSCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     Opc = DSC::MOV16rr;
   else if (DSC::ACCRegClass.contains(DestReg, SrcReg))
     Opc = DSC::MOV32rr;
+  else if (DSC::ACCYRegClass.contains(DestReg, SrcReg))
+    Opc = DSC::MOV32yy;
   else if (DSC::AGUSPRegClass.contains(DestReg) &&
            DSC::AGUSPRegClass.contains(SrcReg))
     Opc = DSC::TFRA;
@@ -398,8 +400,8 @@ bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
 static unsigned spillOpcode(const TargetRegisterClass *RC, bool Store) {
   if (DSC::DR16RegClass.hasSubClassEq(RC))
     return Store ? DSC::ST16fi : DSC::LD16fi;
-  if (DSC::ACCRegClass.hasSubClassEq(RC))
-    return Store ? DSC::ST32fi : DSC::LD32fi;
+  if (DSC::ACCRegClass.hasSubClassEq(RC) || DSC::YRRegClass.hasSubClassEq(RC))
+    return Store ? DSC::ST32fi : DSC::LD32fi;     // move.l Y,X:(SP-k) works too
   if (DSC::AGURegClass.hasSubClassEq(RC))
     return Store ? DSC::STAfi : DSC::LDAfi;
   llvm_unreachable("Cannot spill this register class");

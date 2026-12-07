@@ -69,6 +69,9 @@ public:
                              TargetInfo::ConstraintInfo &Info) const override {
     switch (*Name) {
     case 'a':                           // address register R0-R5, N
+    case 'b':                           // A or B (parallel-move MAC forms)
+    case 'y':                           // the 32-bit Y
+    case 'q':                           // R0-R3 (parallel-move addressing)
       Info.setAllowsRegister();
       return true;
     }
