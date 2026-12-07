@@ -37,6 +37,14 @@
 
 #define UART_RATE_100MHZ  ((108 << 3) | 4)   /* 200 MHz / (16 * 108.5) = 115207 baud */
 
+/* Console UART: QSCI2 (GPIOD5/D6), or with BOARD_QSCI0 also QSCI0 (TXD0
+ * on GPIOC2, RXD0 on GPIOC3), which the motor-control examples use. */
+#ifdef BOARD_QSCI0
+#define CON_BASE          QSCI0_BASE
+#else
+#define CON_BASE          QSCI2_BASE
+#endif
+
 /* Console log for the host: bench/run.py reads it after the run. */
 #define LOG_SIZE 3072
 char bench_log[LOG_SIZE];
@@ -48,9 +56,14 @@ void __dsc_putchar(char c)
         bench_log[bench_log_len++] = c;
     if (c == '\n')
         __dsc_putchar('\r');
+    while (!(DSC_REG16(CON_BASE + QSCI_STAT) & QSCI_STAT_TDRE))
+        ;
+    DSC_REG16(CON_BASE + QSCI_DATA) = c;
+#ifdef BOARD_QSCI0
     while (!(DSC_REG16(QSCI2_BASE + QSCI_STAT) & QSCI_STAT_TDRE))
         ;
-    DSC_REG16(QSCI2_BASE + QSCI_DATA) = c;
+    DSC_REG16(QSCI2_BASE + QSCI_DATA) = c;          /* and QSCI2, the default routing */
+#endif
 }
 
 static void clock_100mhz(void)
@@ -79,11 +92,24 @@ void board_init(void)
 {
     clock_100mhz();
     DSC_REG16(SIM_PCE0) |= PCE0_TA0 | PCE0_TA1 | PCE0_GPIOD;
+#ifdef BOARD_QSCI0
+    DSC_REG16(SIM_PCE0) |= 0x0010;                  /* GPIOC */
+    DSC_REG16(SIM_PCE1) |= 0x1000;                  /* QSCI0 */
+    DSC_REG16(SIM_PCR) |= 0x2000;                   /* QSCI0 from the 2x bus clock */
+    DSC_REG16(SIM_BASE + 0x1B) = (DSC_REG16(SIM_BASE + 0x1B) & ~0x00F0) | 0x0080;  /* GPSCL: C3 = RXD0 */
+    DSC_REG16(GPIOC_BASE + GPIO_PER) |= 0x000C;
     DSC_REG16(SIM_PCE1) |= PCE1_QSCI2;
     DSC_REG16(SIM_PCR) |= SIM_PCR_SCI2_CR;
     DSC_REG16(UART_PORT + GPIO_PER) |= UART_PIN_MASK;
     DSC_REG16(QSCI2_BASE + QSCI_RATE) = UART_RATE_100MHZ;
     DSC_REG16(QSCI2_BASE + QSCI_CTRL1) = QSCI_CTRL1_TE | QSCI_CTRL1_RE;
+#else
+    DSC_REG16(SIM_PCE1) |= PCE1_QSCI2;
+    DSC_REG16(SIM_PCR) |= SIM_PCR_SCI2_CR;
+    DSC_REG16(UART_PORT + GPIO_PER) |= UART_PIN_MASK;
+#endif
+    DSC_REG16(CON_BASE + QSCI_RATE) = UART_RATE_100MHZ;
+    DSC_REG16(CON_BASE + QSCI_CTRL1) = QSCI_CTRL1_TE | QSCI_CTRL1_RE;
 
     /* Set every register that matters: CSCTRL was found at 0x211 after
      * reset (COMP1 reloaded from CMPLD1 on each compare). */
