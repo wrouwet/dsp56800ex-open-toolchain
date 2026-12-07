@@ -277,6 +277,14 @@ SESSION_O0 = [
                               r"Symbol s is a variable at frame base offset -\d+, length 4\.",
                               r"Symbol i is a variable at frame base offset -\d+, length 2\.",
                               r"Symbol q is"]),
+    # Peripheral registers from the header's equates (OCCS and SIM are
+    # always clocked; a gated block may not answer).
+    ("info io", [r"MCM\s+X:c000\s+1 register\n", r"PIT0\s+X:e100\s+3 registers",
+                 r"GPIOG\s+X:e260\s+4 registers", r"OCCS\s+X:e2b0\s+6 registers", r"SIM\s+X:e400\s+\d+ registers"]),
+    ("info io occs ctrl", [r"OCCS_CTRL\s+X:e2b0 = 0x\w{4}  .*PRECS=\d"]),
+    ("info io sim pce0 pce2", [r"SIM_PCE0\s+X:e40c = 0x\w{4}", r"SIM_PCE2\s+X:e40e = 0x\w{4}"]),
+    ("info io nope", [r'No peripheral block "NOPE"']),
+    ("info io sim bogus", [r"no register SIM_BOGUS in SIM"]),
     ("info program", [r"Program stopped at P:\w+ \(main\+\d+\)\.", r"stepped or halted"]),
     ("kill", [r"program killed"]),
     ("info program", [r"Program stopped at P:\w+"]),

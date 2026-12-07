@@ -1867,7 +1867,7 @@ class Debugger(cmd.Cmd):
     def do_info(self, arg):
         """info breakpoints | locals | args | registers | frame | line [LOC] |
         scope LOC | source | symbol | address SYM | functions [REGEX] |
-        variables [REGEX] | types [REGEX] | display | program"""
+        variables [REGEX] | types [REGEX] | display | program | io [BLOCK [REG]]"""
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
@@ -1903,6 +1903,8 @@ class Debugger(cmd.Cmd):
             self.info_line(rest)
         elif what == "scope":
             self.info_scope(rest)
+        elif what == "io":
+            self.info_io(rest)
         elif what == "source":
             for f in self.di.files:
                 print(f)
@@ -2182,6 +2184,84 @@ class Debugger(cmd.Cmd):
         print(f'Line {line} of "{os.path.basename(path)}" starts at address P:{start:06x}'
               f"{sym(start)} and ends at P:{end:06x}{sym(end)}.")
         self.conv["_"] = Value(("int", 4), start.to_bytes(4, "little"), None)
+
+    def io_blocks(self):
+        """Peripheral blocks from the header's equates in the symbol table:
+        {block: (base, [(register, word address)], {register: [(field, mask)]})}.
+        A block is NAME_BASE at $E000 or above; its registers are NAME_REG
+        equates inside it (OCCS_CTRL = OCCS_BASE+0) or offsets shared by a
+        family of blocks (PIT_CTRL = 0 for PIT0_BASE); REG_FIELD equates are
+        the fields' masks. (Peripherals sit at $C000 and up.)"""
+        syms = self.di.symbols
+        blocks = {}
+        for name, base in syms.items():
+            if not name.endswith("_BASE") or not 0xc000 <= base < 0x10000:
+                continue
+            blk = name[:-5]
+            # Numbered (QSCI0) or lettered (GPIOA) instances share a
+            # family's register offsets (QSCI_RATE, GPIO_DR).
+            fam = blk
+            for f in (re.sub(r"\d+$", "", blk), blk[:-1]):
+                if f != blk and any(k.startswith(f + "_") and k[len(f) + 1:].isalnum()
+                                    and syms[k] < 0x40 for k in syms):
+                    fam = f
+                    break
+            regs = {}
+            for k, v in syms.items():
+                if k == name or k.endswith(("_SHIFT", "_BASE")):
+                    continue
+                if k.startswith(blk + "_") and base <= v < base + 0x40:
+                    regs[k] = v
+                elif fam != blk and re.fullmatch(re.escape(fam) + r"_[A-Z0-9]+", k) and v < 0x40:
+                    regs[blk + k[len(fam):]] = base + v
+            fields = {}
+            for r in regs:
+                short = r[len(blk):]                    # "_CTRL"
+                pre = tuple(dict.fromkeys((r + "_", fam + short + "_")))
+                fields[r] = sorted(((k[len(p):], v) for k, v in syms.items()
+                                    for p in pre if k.startswith(p) and not k.endswith("_SHIFT")
+                                    and 0 < v < 0x10000 and k not in regs), key=lambda x: -x[1])
+            blocks[blk] = (base, sorted(regs.items(), key=lambda x: (x[1], x[0])), fields)
+        return blocks
+
+    def info_io(self, arg):
+        """info io: the peripheral blocks the header names; info io BLOCK
+        [REG]: their registers read through the probe, with named fields.
+        Data registers (*_DATA) are skipped in a block listing, since reading
+        one can take a byte from a FIFO; name one to read it."""
+        blocks = self.io_blocks()
+        if not blocks:
+            raise DebugError("no peripheral equates in the symbol table "
+                             "(the program doesn't include mc56f83789.inc)")
+        words = arg.upper().split()
+        if not words:
+            for blk, (base, regs, _) in sorted(blocks.items(), key=lambda x: x[1][0]):
+                print(f"{blk:<8} X:{base:04x}  {len(regs)} register{'s' * (len(regs) != 1)}")
+            return
+        blk = words[0]
+        if blk not in blocks:
+            raise DebugError(f'No peripheral block "{blk}" (info io lists them).')
+        base, regs, fields = blocks[blk]
+        want = set(blk + "_" + w if not w.startswith(blk + "_") else w for w in words[1:])
+        for r, addr in regs:
+            if want and r not in want:
+                continue
+            if not want and r.endswith("_DATA"):
+                print(f"{r:<16} X:{addr:04x}  (not read: name it to read the data register)")
+                continue
+            v = self.t.words("x", addr, 1)[0]
+            parts = []
+            for f, m in fields.get(r, []):
+                if m & (m - 1) == 0:
+                    if v & m:
+                        parts.append(f)
+                else:
+                    shift = (m & -m).bit_length() - 1
+                    parts.append(f"{f}={(v & m) >> shift}")
+            print(f"{r:<16} X:{addr:04x} = 0x{v:04x}" + (f"  {' '.join(parts)}" if parts else ""))
+        missing = want - {r for r, _ in regs}
+        if missing:
+            raise DebugError(f"no register {', '.join(sorted(missing))} in {blk}")
 
     def print_regs(self, names=None):
         regs = names or dp.REGS

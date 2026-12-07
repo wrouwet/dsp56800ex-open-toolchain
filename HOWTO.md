@@ -265,6 +265,7 @@ A session:
 | `define NAME` ... `end`, `source FILE`, `commands [N]` ... `end` | your own commands (`$arg0`, `$argc`); run the commands in a file; commands to run when breakpoint N stops |
 | `if EXPR` ... `else` ... `end`, `while EXPR` ... `end`, `loop_break`, `loop_continue` | control flow in scripts, user commands and breakpoint commands (`set $i = 0` then `while $i < 5` ... `set $i = $i + 1` ... `end`) |
 | `info line [LOC]`, `info scope LOC` | the code addresses of a source line (sets `$_`, so `x/4i $_` follows); the variables visible at LOC and where each lives (stack offset, register, or the ranges of an optimized variable) |
+| `info io`, `info io BLOCK [REG...]` | the peripheral blocks that include/mc56f83789.inc names; a block's registers read from the chip, with the named bits and fields decoded (`info io occs ctrl`). Data registers are read only when named (a read can take a byte from a FIFO), and a block whose clock is gated may not answer |
 | `save breakpoints FILE` | write the breakpoints (conditions, ignore counts, commands, disabled ones) as commands for `source FILE` |
 | `monitor reset`, `monitor hwreset` | reset and stop at the reset vector; pulse the RESET pin |
 
