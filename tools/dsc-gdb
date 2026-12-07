@@ -22,7 +22,7 @@ Commands (gdb-style; most have the usual short forms):
   break | b  LOC          breakpoint (LOC: function, FILE:LINE, LINE, *ADDR)
   tbreak LOC              one-shot breakpoint
   commands [N] ... end    commands to run when breakpoint N stops ("silent" first)
-  watch EXPR              watchpoint (hardware for one of up to two words, else
+  watch EXPR [if COND]    watchpoint (hardware for one of up to two words, else
                           continue single-steps)
   rwatch | awatch EXPR    hardware read / read-or-write watchpoint
   delete | d [N]          delete breakpoint/watchpoint N (or all)
@@ -897,7 +897,8 @@ class Debugger(cmd.Cmd):
         self.di = DebugInfo(image)
         self.t = Target()
         self.bps = []                   # dicts: num, addr, desc, temp, enabled
-        self.watches = []               # dicts: num, expr, addr, size, old, type
+        self.watches = []               # dicts: num, expr, addr, size, old, type,
+                                        # kind, enabled, cond, hits
         self.bp_num = 0
         self.conv = {}                  # convenience variables: name -> Value
         self.displays = []
@@ -1151,10 +1152,10 @@ class Debugger(cmd.Cmd):
         temporary address and the first enabled user breakpoint, or the first
         two user breakpoints."""
         self.need_halted()
-        if self.watches and temp_addr is None:
+        if self.active_watches() and temp_addr is None:
             if self.hw_watch() is not None:
                 return self.hw_watch_run()
-            if any(w["kind"] != "watch" for w in self.watches):
+            if any(w["kind"] != "watch" for w in self.active_watches()):
                 raise DebugError("read/access watchpoints need the hardware: one watchpoint "
                                  "of up to two words and no enabled breakpoints")
             return self.watch_run()
@@ -1202,12 +1203,30 @@ class Debugger(cmd.Cmd):
         self.t.disarm()
         return hit
 
+    def active_watches(self):
+        return [w for w in self.watches if w["enabled"]]
+
+    def watch_hit(self, w, new):
+        """A watched value changed (or was accessed): record it and say
+        whether the watchpoint's condition wants a stop."""
+        w["old"] = new
+        if w["cond"]:
+            self.frames = None
+            try:
+                if not self.number(self.eval(w["cond"])):
+                    return False
+            except DebugError as e:
+                print(f"Error in testing condition for watchpoint {w['num']}: {e}")
+        w["hits"] += 1
+        return True
+
     def hw_watch(self):
         """The watchpoint the breakpoint unit can take (it has one data
         comparator, shared with breakpoints), or None."""
-        if len(self.watches) != 1 or any(b["enabled"] for b in self.bps):
+        ws = self.active_watches()
+        if len(ws) != 1 or any(b["enabled"] for b in self.bps):
             return None
-        w = self.watches[0]
+        w = ws[0]
         return w if w["addr"] // 2 + 1 >= (w["addr"] + w["size"] - 1) // 2 else None
 
     def hw_watch_run(self):
@@ -1224,7 +1243,7 @@ class Debugger(cmd.Cmd):
         try:
             while True:
                 self.t.go()
-                while not self.t.halted():
+                while not self.t.halted() or (deadline and time.monotonic() > deadline):
                     time.sleep(0.01)
                     if deadline and time.monotonic() > deadline:
                         self.t.halt()
@@ -1234,7 +1253,9 @@ class Debugger(cmd.Cmd):
                 self.t.regcache = {}
                 new = self.t.read_bytes(w["addr"], w["size"])
                 if kind != "watch" or new != w["old"]:
-                    break
+                    old = w["old"]
+                    if self.watch_hit(w, new):
+                        break
         except KeyboardInterrupt:
             self.t.halt()
             self.t.disarm()
@@ -1242,7 +1263,6 @@ class Debugger(cmd.Cmd):
             self.stopped()
             return None
         self.t.disarm()
-        old, w["old"] = w["old"], new
         self.frames = None
         fmt = lambda b: self.format_value(Value(w["type"], b), "")
         print(f"\n{name} {w['num']}: {w['expr']}\n")
@@ -1269,10 +1289,12 @@ class Debugger(cmd.Cmd):
                 self.t.stepi()
                 steps += 1
                 pc = self.t.reg(PC)
-                for w in self.watches:
+                for w in self.active_watches():
                     new = self.t.read_bytes(w["addr"], w["size"])
                     if new != w["old"]:
-                        old, w["old"] = w["old"], new
+                        old = w["old"]
+                        if not self.watch_hit(w, new):
+                            continue
                         self.frames = None
                         print(f"\nWatchpoint {w['num']}: {w['expr']}\n")
                         print(f"Old value = {self.format_value(Value(w['type'], old), '')}")
@@ -1677,8 +1699,8 @@ class Debugger(cmd.Cmd):
                   "breakpoints are armed (one during next/finish)")
     do_b = do_break
 
-    def find_bp(self, num):
-        for b in self.bps:
+    def find_bp(self, num, watches=False):
+        for b in self.bps + (self.watches if watches else []):
             if b["num"] == num:
                 return b
         raise DebugError(f"no breakpoint number {num}")
@@ -1689,10 +1711,10 @@ class Debugger(cmd.Cmd):
         m = re.match(r"^(\d+)\s*(.*)$", arg.strip())
         if not m:
             raise DebugError("usage: condition N [COND]")
-        b = self.find_bp(int(m.group(1)))
+        b = self.find_bp(int(m.group(1)), watches=True)
         b["cond"] = m.group(2) or None
         if not b["cond"]:
-            print(f"Breakpoint {b['num']} now unconditional.")
+            print(f"{'Watchpoint' if 'kind' in b else 'Breakpoint'} {b['num']} now unconditional.")
 
     def do_ignore(self, arg):
         """Pass breakpoint N the next COUNT times it is reached: ignore N COUNT"""
@@ -1726,14 +1748,16 @@ class Debugger(cmd.Cmd):
         return stop
 
     def do_watch(self, arg, kind="watch"):
-        """watch EXPR (a variable, s->field, a[i], *p): stop when the value
-        changes. With one watchpoint of up to two words and no enabled
+        """watch EXPR [if COND] (a variable, s->field, a[i], *p): stop when
+        the value changes (and COND is true). With one watchpoint of up to two words and no enabled
         breakpoint, continue runs at full speed on the EOnCE data comparator
         (stopping one instruction after the write); otherwise it single-steps
         (a few hundred instructions a second)."""
         self.need_halted()
+        m = re.match(r"^(.*?)\s+if\s+(.*)$", arg.strip())
+        arg, cond = (m.group(1), m.group(2)) if m else (arg.strip(), None)
         if not arg:
-            raise DebugError(f"usage: {kind} EXPR")
+            raise DebugError(f"usage: {kind} EXPR [if COND]")
         v = self.eval(arg)
         if v.loc is None or not v.loc.is_mem():
             raise DebugError(f"{arg} is not in memory (in a register or optimized out)")
@@ -1741,7 +1765,7 @@ class Debugger(cmd.Cmd):
         self.bp_num += 1
         self.watches.append(dict(num=self.bp_num, expr=arg, addr=v.loc.addr(), size=size,
                                  old=self.t.read_bytes(v.loc.addr(), size), type=v.type,
-                                 kind=kind))
+                                 kind=kind, enabled=True, cond=cond or None, hits=0))
         w = self.watches[-1]
         if kind != "watch":
             print(f"Hardware {'read' if kind == 'rwatch' else 'access (read/write)'} "
@@ -1921,7 +1945,9 @@ class Debugger(cmd.Cmd):
             if not b["enabled"]:
                 out.append("disable $bpnum")
         for w in self.watches:
-            out.append(f"{w['kind']} {w['expr']}")
+            out.append(f"{w['kind']} {w['expr']}" + (f" if {w['cond']}" if w["cond"] else ""))
+            if not w["enabled"]:
+                out.append("disable $bpnum")
         with open(os.path.expanduser(m.group(1)), "w") as f:
             f.write("".join(ln + "\n" for ln in out))
         print(f"Saved to file '{m.group(1)}'.")
@@ -1942,14 +1968,14 @@ class Debugger(cmd.Cmd):
     do_d = do_delete
 
     def do_disable(self, arg):
-        """Disable breakpoints."""
-        for b in self.bps:
+        """Disable breakpoints and watchpoints (all, or the numbers given)."""
+        for b in self.bps + self.watches:
             if not arg or str(b["num"]) in arg.split():
                 b["enabled"] = False
 
     def do_enable(self, arg):
-        """Enable breakpoints."""
-        for b in self.bps:
+        """Enable breakpoints and watchpoints (all, or the numbers given)."""
+        for b in self.bps + self.watches:
             if not arg or str(b["num"]) in arg.split():
                 b["enabled"] = True
 
@@ -1967,7 +1993,11 @@ class Debugger(cmd.Cmd):
             for w in self.watches:
                 kind = {"watch": "hw watch" if self.hw_watch() is w else "watch",
                         "rwatch": "read watch", "awatch": "acc watch"}[w["kind"]]
-                print(f"{w['num']:<4}{kind:<11}{'y':<4}X:{w['addr'] // 2:04x}  {w['expr']}")
+                print(f"{w['num']:<4}{kind:<11}{'y' if w['enabled'] else 'n':<4}"
+                      f"X:{w['addr'] // 2:04x}  {w['expr']}"
+                      + (f"  (hit {w['hits']} time{'s' * (w['hits'] != 1)})" if w['hits'] else ""))
+                if w["cond"]:
+                    print(f"        stop only if {w['cond']}")
             for b in self.bps:
                 print(f"{b['num']:<4}{'tbreak' if b['temp'] else 'break':<8}"
                       f"{'y' if b['enabled'] else 'n':<4}P:{b['addr']:06x}  {b['desc']}"

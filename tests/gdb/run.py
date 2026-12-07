@@ -310,6 +310,19 @@ SESSION_O0 = [
     ("info breakpoints", [r"acc watch\s+y\s+X:\w+\s+tri\.n"]),
     ("tbreak area2", []),
     ("continue", [r"read/access watchpoints need the hardware"]),
+    # Conditions on watchpoints; disable frees the comparator.
+    ("delete", []),
+    ("rwatch table[2] if s == 30", [r"Hardware read watchpoint \d+: table\[2\]"]),
+    ("info breakpoints", [r"read watch y\s+X:\w+\s+table\[2\]\n\s+stop only if s == 30"]),
+    ("continue", [r"Value = 30", r"35\s+s \+= t\[i\];"]),
+    ("print i", [r"i = 2"]),
+    ("watch counter", []),
+    ("continue", [r"read/access watchpoints need the hardware"]),
+    ("disable", []),
+    ("enable $bpnum", []),
+    ("continue", [r"Hardware watchpoint \d+: counter", r"51\s+local\+\+;"]),
+    ("info breakpoints", [r"read watch n\s+X:\w+\s+table\[2\]  \(hit 1 time\)",
+                          r"hw watch\s+y\s+X:\w+\s+counter  \(hit 1 time\)"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;

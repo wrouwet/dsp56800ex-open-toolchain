@@ -252,6 +252,7 @@ A session:
 | `break LOC if COND`, `condition N [COND]`, `ignore N COUNT` | stop only when COND is true (e.g. `n == 2 && !done`); pass the next COUNT crossings. The core stops at each crossing to test it, a few milliseconds each |
 | `watch EXPR` | stop when the value changes: in hardware (full speed) for one watchpoint of up to two words with no breakpoint enabled, otherwise `continue` single-steps (a few hundred instructions a second) |
 | `rwatch EXPR`, `awatch EXPR` | hardware read / read-or-write watchpoint (same conditions) |
+| `watch EXPR if COND`, `condition N COND`, `disable`/`enable N` | conditional watchpoints; `disable` and `enable` take watchpoint numbers too (disabling the breakpoints frees the comparator for a hardware watch) |
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `jump LOC` | continue at LOC (registers and stack unchanged, so stay in the current function) |
