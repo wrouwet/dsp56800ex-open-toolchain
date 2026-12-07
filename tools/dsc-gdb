@@ -194,6 +194,7 @@ class DebugInfo:
         dbg_path = os.path.splitext(image_path)[0] + ".dbg"
         self.lines, self.files, self.symbols, self.dwarf = [], [], {}, None
         self.functions = []
+        self.globals = {}
         self.dec = isa.Decoder()
         if not os.path.exists(dbg_path):
             print(f"no debug information ({dbg_path} not found): build with -g")
@@ -214,9 +215,15 @@ class DebugInfo:
             self._load_dwarf({k: bytes.fromhex(v) for k, v in d["dwarf"].items()})
         known = {f.lo for f in self.functions}
         # Functions without DWARF (runtime, assembly): from the symbol table.
+        # Leave out the register equates from the .inc files (upper case),
+        # crt0's data-region symbols and C variables: X addresses, not code.
         code = sorted((v, k) for k, v in self.symbols.items()
                       if v < self.text_end and not k.startswith("__vec_") and
-                      re.match(r"^[A-Za-z_]\w*$", k))
+                      k not in self.globals and
+                      re.match(r"^[A-Za-z_]\w*$", k) and not re.match(r"^[A-Z0-9_]+$", k)
+                      and not re.match(r"^__((data|bss)_\w+|end)$", k))
+        if code and code[0][0] > 0 and 0 not in known:
+            code.insert(0, (0, "__vectors"))
         for i, (v, k) in enumerate(code):
             if v not in known:
                 hi = code[i + 1][0] if i + 1 < len(code) else self.text_end
@@ -687,6 +694,18 @@ class Target:
         self.p.write_reg(REG_OB0CR, 0)
         self.armed = None
 
+    def reset(self, mode):
+        """Reset the chip. The first reads after a reset can return values
+        from before it: read the PC and status once and drop them."""
+        self.p.reset(mode)
+        time.sleep(0.05)
+        self.regcache = {}
+        if mode == dp.RESET_TO_DEBUG:
+            if not self.halted():
+                self.halt()
+            self.p.read_reg(PC)
+            self.regcache = {}
+
 
 # --------------------------------------------------------------------------
 # DWARF expressions
@@ -914,6 +933,7 @@ class Debugger(cmd.Cmd):
         self.pretty = False             # set print pretty: struct members one per line
         self.elements = 64              # set print elements: array elements shown
         self.last_reason = None         # why the core last stopped (info program)
+        self.exited = False             # main has returned (run/start/jump restart)
         self.in_bp_commands = False
         self.user_cmds = {}             # define: name -> command lines
         self.loop_depth = 0
@@ -971,6 +991,12 @@ class Debugger(cmd.Cmd):
         """Leave the debugger (the core keeps running if it was running)."""
         return True
     do_q = do_quit
+
+    def need_live(self):
+        """Halted, and not finished (main returned to crt0's done loop)."""
+        self.need_halted()
+        if self.exited:
+            raise DebugError("The program is not being run.")
 
     def need_halted(self):
         if not self.t.halted():
@@ -1145,13 +1171,49 @@ class Debugger(cmd.Cmd):
             return True                 # can't tell where it went: accept
         return pc == bp_addr + n
 
+    def debughlt_stop(self, pc):
+        """The core halted right after a DEBUGHLT at pc - 1: report why (the
+        end of main in crt0's done loop, an interrupt without a handler, or
+        one in the program) and return True; False for any other halt."""
+        if pc < 1 or not re.match(r"^debughlt\b", self.di.insn_text(pc - 1)[0], re.I):
+            return False
+        self.frames = None
+        syms = self.di.symbols
+        if syms.get("done") == pc - 1:
+            code = self.t.reg("y0") & 0xFFFF
+            code -= (code & 0x8000) << 1
+            self.conv["_exitcode"] = Value(("int", 2), (code & 0xFFFF).to_bytes(2, "little"))
+            self.last_reason = f"exited with code {code}"
+            self.exited = True
+            print(f"[Inferior 1 (program) exited "
+                  f"{'normally' if code == 0 else f'with code {code}'}]")
+            return True
+        if syms.get("unexpected_irq") == pc - 1:
+            # The vector entry's JSR left its return address on top of the
+            # stack (entry n is at 2n), the interrupt's own frame is under it.
+            sp = self.t.reg(SP)
+            w = self.t.words("x", sp - 3, 4)
+            ret = w[2] | ((w[3] >> 10) & 0x1F) << 16
+            at = w[0] | ((w[1] >> 10) & 0x1F) << 16
+            vec = (ret - 2) // 2
+            where = self.code_symbol(at) or "??"
+            li = self.di.line_at(at)
+            if li:
+                where += f" at {os.path.basename(li[0])}:{li[1]}"
+            print(f"\nProgram received an unexpected interrupt: vector {vec} "
+                  f"(no __vec_{vec} handler), taken at P:{at:06x} in {where}.")
+            self.stopped("Unexpected interrupt")
+            return True
+        self.stopped("Program executed DEBUGHLT")
+        return True
+
     def resume(self, temp_addr=None, sp_limit=None, accept=None):
         """Run until temp_addr or a user breakpoint is really hit, or Ctrl-C.
         Returns the address hit (None after Ctrl-C). accept(pc), if given,
         decides whether a stop at temp_addr counts. Two comparators: the
         temporary address and the first enabled user breakpoint, or the first
         two user breakpoints."""
-        self.need_halted()
+        self.need_live()
         if self.active_watches() and temp_addr is None:
             if self.hw_watch() is not None:
                 return self.hw_watch_run()
@@ -1163,7 +1225,7 @@ class Debugger(cmd.Cmd):
         for b in self.bps:
             if b["enabled"] and b["addr"] not in watch and len(watch) < 2:
                 watch.append(b["addr"])
-        if not watch and self.batch:
+        if not watch and self.batch and not self.timeout:
             raise DebugError("no breakpoint: the program would run until Ctrl-C")
         if self.t.reg(PC) in watch:
             self.t.stepi()              # standing on a breakpoint: step off it
@@ -1183,6 +1245,10 @@ class Debugger(cmd.Cmd):
                     continue
                 self.t.regcache = {}
                 pc = self.t.reg(PC)
+                if pc not in [a + self.di.insn_text(a)[1] for a in watch] and \
+                        self.debughlt_stop(pc):
+                    self.t.disarm()
+                    return None
                 for a in watch:
                     if a == temp_addr:
                         ok = accept(pc) if accept is not None else \
@@ -1251,6 +1317,9 @@ class Debugger(cmd.Cmd):
                         self.stopped(f"Timeout after {self.timeout:g} s")
                         raise DebugError("the watchpoint did not trigger (--timeout)")
                 self.t.regcache = {}
+                if self.debughlt_stop(self.t.reg(PC)):
+                    self.t.disarm()
+                    return None
                 new = self.t.read_bytes(w["addr"], w["size"])
                 if kind != "watch" or new != w["old"]:
                     old = w["old"]
@@ -1405,6 +1474,7 @@ class Debugger(cmd.Cmd):
 
     def do_load(self, arg):
         """Flash the image and stop at the reset vector."""
+        self.exited = False
         self.t.p.close()
         subprocess.run([sys.executable, os.path.join(HERE, "dsc-probe"), "flash", "0",
                         self.image_path, "--halt"], check=False)
@@ -1413,9 +1483,9 @@ class Debugger(cmd.Cmd):
 
     def do_run(self, arg):
         """Reset the chip and run until a breakpoint."""
+        self.exited = False
         self.t.halt()
-        self.t.p.reset(dp.RESET_TO_DEBUG)
-        time.sleep(0.05)
+        self.t.reset(dp.RESET_TO_DEBUG)
         self.t.regcache = {}
         if not self.t.halted():
             self.t.halt()
@@ -1426,10 +1496,10 @@ class Debugger(cmd.Cmd):
 
     def do_start(self, arg):
         """Reset and run to main."""
+        self.exited = False
         addr, desc = self.parse_loc("main")
         self.t.halt()
-        self.t.p.reset(dp.RESET_TO_DEBUG)
-        time.sleep(0.05)
+        self.t.reset(dp.RESET_TO_DEBUG)
         self.t.regcache = {}
         if not self.t.halted():
             self.t.halt()
@@ -1454,6 +1524,7 @@ class Debugger(cmd.Cmd):
             print(f"warning: {desc} is outside {fn.name}")
         self.t.set_reg(PC, addr)
         self.t.regcache = {}
+        self.exited = False
         print(f"Continuing at P:{addr:06x}.")
         self.do_continue("")
 
@@ -1464,7 +1535,7 @@ class Debugger(cmd.Cmd):
 
     def do_stepi(self, arg):
         """One machine instruction."""
-        self.need_halted()
+        self.need_live()
         for _ in range(int(arg or 1)):
             self.t.stepi()
         self.stopped()
@@ -1472,7 +1543,7 @@ class Debugger(cmd.Cmd):
 
     def do_nexti(self, arg):
         """One machine instruction, over calls."""
-        self.need_halted()
+        self.need_live()
         for _ in range(int(arg or 1)):
             self.step_insn(over=True)
         self.stopped()
@@ -1499,6 +1570,7 @@ class Debugger(cmd.Cmd):
 
     def do_step(self, arg):
         """Next source line, entering functions that have debug info."""
+        self.need_live()
         for _ in range(int(arg or 1)):
             if not self.step_line(over=False):
                 break
@@ -1507,6 +1579,7 @@ class Debugger(cmd.Cmd):
 
     def do_next(self, arg):
         """Next source line, over calls."""
+        self.need_live()
         for _ in range(int(arg or 1)):
             if not self.step_line(over=True):
                 break
@@ -1543,7 +1616,7 @@ class Debugger(cmd.Cmd):
 
     def do_finish(self, arg):
         """Run until the selected function returns."""
-        self.need_halted()
+        self.need_live()
         frames = self.unwind()
         disp = self.cur_frame()
         if disp.inline is not None:
@@ -1649,6 +1722,7 @@ class Debugger(cmd.Cmd):
     def do_until(self, arg):
         """Run to a location: until LOC. Without LOC: like next, but don't
         stop on a jump back to an earlier line (finish a loop)."""
+        self.need_live()
         if arg.strip():
             addr, desc = self.parse_loc(arg)
             self.run_to(addr, reason=None)
@@ -1669,6 +1743,7 @@ class Debugger(cmd.Cmd):
 
     def do_advance(self, arg):
         """Run to a location: advance LOC."""
+        self.need_live()
         if not arg.strip():
             raise DebugError("usage: advance LOC")
         self.do_until(arg)
@@ -3027,11 +3102,11 @@ class Debugger(cmd.Cmd):
     def do_kill(self, arg):
         """Stop the program: reset the chip and halt at the reset vector
         (breakpoints stay set; run starts it again)."""
+        self.exited = False
         if not self.batch and sys.stdin.isatty():
             if input("Kill the program being debugged? (y or n) ").strip().lower()[:1] != "y":
                 raise DebugError("Not confirmed.")
-        self.t.p.reset(dp.RESET_TO_DEBUG)
-        time.sleep(0.05)
+        self.t.reset(dp.RESET_TO_DEBUG)
         self.t.halt()
         self.frames = None
         self.last_reason = None
@@ -3040,8 +3115,8 @@ class Debugger(cmd.Cmd):
     def do_monitor(self, arg):
         """monitor reset (stop at the reset vector) | monitor hwreset (pulse RESET)"""
         if arg.strip() == "reset":
-            self.t.p.reset(dp.RESET_TO_DEBUG)
-            time.sleep(0.05)
+            self.t.reset(dp.RESET_TO_DEBUG)
+            self.exited = False
             self.t.halt()
             self.stopped("Reset")
         elif arg.strip() == "hwreset":

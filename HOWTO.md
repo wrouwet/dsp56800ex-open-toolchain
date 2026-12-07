@@ -254,6 +254,7 @@ A session:
 | `rwatch EXPR`, `awatch EXPR` | hardware read / read-or-write watchpoint (same conditions) |
 | `watch EXPR if COND`, `condition N COND`, `disable`/`enable N` | conditional watchpoints; `disable` and `enable` take watchpoint numbers too (disabling the breakpoints frees the comparator for a hardware watch) |
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
+| (program end) | when `main` returns, crt0's `done` loop executes DEBUGHLT: dsc-gdb prints `[Inferior 1 (program) exited with code N]` (N from Y0, also in `$_exitcode`) and refuses to continue until `run`/`start`/`jump`. An interrupt without a `__vec_N` handler stops in `unexpected_irq` with the vector number and where it was taken |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `jump LOC` | continue at LOC (registers and stack unchanged, so stay in the current function) |
 | `stepi`, `nexti`, `disassemble` | machine instructions |

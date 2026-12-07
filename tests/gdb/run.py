@@ -323,6 +323,21 @@ SESSION_O0 = [
     ("continue", [r"Hardware watchpoint \d+: counter", r"51\s+local\+\+;"]),
     ("info breakpoints", [r"read watch n\s+X:\w+\s+table\[2\]  \(hit 1 time\)",
                           r"hw watch\s+y\s+X:\w+\s+counter  \(hit 1 time\)"]),
+    # The end of main (crt0's done loop: DEBUGHLT) and an unhandled vector.
+    ("delete", []),
+    ("set var $y0 = 3", []),
+    ("jump *done", [r"\[Inferior 1 \(program\) exited with code 3\]"]),
+    ("print $_exitcode", [r"= 3"]),
+    ("info program", [r"It stopped: exited with code 3\."]),
+    ("continue", [r"The program is not being run\."]),
+    ("next", [r"The program is not being run\."]),
+    ("set var $y0 = 0", []),
+    ("jump *done", [r"\[Inferior 1 \(program\) exited normally\]"]),
+    ("jump *4", [r"unexpected interrupt: vector 2 \(no __vec_2 handler\)",
+                 r"Unexpected interrupt, unexpected_irq \(\)"]),
+    ("bt", [r"#1\s+P:000006 in __vectors \(\)"]),
+    ("tbreak main", []),
+    ("run", [r"Temporary breakpoint \d+, main \(\) at demo.c:46"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;
