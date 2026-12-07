@@ -362,6 +362,15 @@ SESSION_O0 = [
                   r"taken at P:\w+ in sum\+\d+ at demo.c:3[3-5]\."]),
     ("bt", [r"#0\s+P:\w+ in unexpected_irq", r"#1\s+P:\w+ in sum \(\)", r"#2\s+P:\w+ in main \(\)"]),
     ("info io intc ctrl", [r"INTC_CTRL\s+X:e31b = 0x\w{4}  VAB=95"]),
+    # Value history: every print adds $N; $ and $$ count from the end.
+    ("print 6 * 7", [r"= 42"]),
+    ("print $ + 1", [r"\$ \+ 1 = 43"]),
+    ("print $$", [r"\$\$ = 42"]),
+    ("print tri", []),
+    ("print $.pts[1]", [r"= \{x = 4, y = 0\}"]),
+    ("print $$3", [r"\$\$3 = 43"]),
+    ("show values", [r"\$\d+ = 42\n\$\d+ = 43\n\$\d+ = 42\n\$\d+ = \{name = \"tri\""]),
+    ("print $99999", [r"History has not yet reached \$99999\."]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;

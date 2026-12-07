@@ -260,6 +260,7 @@ A session:
 | `stepi`, `nexti`, `disassemble` | machine instructions |
 | `print [/x] EXPR`, `display EXPR`, `set var X = V` | variables (locals, arguments, globals), `s->pts[2].y`, `*p`, `&v`, `table[i] + 1`, `$a1`, `$pc`, casts such as `*(unsigned short *)0x1c200` (pointers hold byte addresses: that is X:$E100), `table + 1`, function calls such as `sum(table, 5)`, `table[1]@3` (three elements from `table[1]`), comparisons and `&& || !` |
 | `print` operators | C operators with C precedence: arithmetic, comparisons, `&& \|\| !`, bitwise `& \| ^ ~`, shifts, `?:`, casts, `= += \|= ...` (also on `$reg`, e.g. `set var $sr = $sr & ~0x300` unmasks interrupts) |
+| `$1`, `$`, `$$`, `$$N`, `show values` | gdb's value history: each `print` keeps a copy of its value (`print` shows the expression rather than `$N`; `show values` lists the numbers) |
 | `call FUNC(ARGS)` | run a function of the program and print what it returns |
 | `ptype EXPR`, `whatis EXPR` | the type of an expression; `ptype` lists struct members and enum values |
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses, `x/s p` the string a `char *` points to) |

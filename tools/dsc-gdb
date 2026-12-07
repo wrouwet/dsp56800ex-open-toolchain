@@ -934,6 +934,7 @@ class Debugger(cmd.Cmd):
         self.elements = 64              # set print elements: array elements shown
         self.last_reason = None         # why the core last stopped (info program)
         self.exited = False             # main has returned (run/start/jump restart)
+        self.history = []               # values print printed: $1, $2, ... ($, $$, $$N)
         self.in_bp_commands = False
         self.user_cmds = {}             # define: name -> command lines
         self.loop_depth = 0
@@ -2795,7 +2796,14 @@ class Debugger(cmd.Cmd):
         if not expr:
             raise DebugError("expression needed")
         self.need_halted()
-        print(f"{expr} = {self.format_expr(expr, fmt)}")
+        if "@" in expr:
+            print(f"{expr} = {self.format_expr(expr, fmt)}")
+            return
+        v = self.eval(expr)
+        # The value history keeps a copy (not the location: $N doesn't follow
+        # later changes to the variable).
+        self.history.append(Value(v.type, bytes(v.data), None))
+        print(f"{expr} = {self.format_value(v, fmt)}")
     do_p = do_print
 
     def do_output(self, arg):
@@ -3093,12 +3101,20 @@ class Debugger(cmd.Cmd):
 
     def do_show(self, arg):
         """show convenience: the convenience variables ($name) and their values;
+        show values [N]: the value history ($1, $2...: what print printed);
         show print pretty | elements"""
         if arg.strip() == "print pretty":
             print(f"Pretty formatting of structures is {'on' if self.pretty else 'off'}.")
         elif arg.strip() == "print elements":
             lim = "unlimited" if self.elements >= 1 << 16 else self.elements
             print(f"Limit on string chars or array elements to print is {lim}.")
+        elif arg.strip() == "values" or arg.strip().startswith("values "):
+            # gdb: the last ten values, or ten around N
+            n = len(self.history)
+            rest = arg.strip()[6:].strip()
+            lo = max(1, int(rest) - 5) if rest else max(1, n - 9)
+            for i in range(lo, min(n, lo + 9) + 1):
+                print(f"${i} = {self.format_value(self.history[i - 1], '')}")
         elif arg.strip() in ("convenience", "conv"):
             if not self.conv:
                 print("No convenience variables.")
@@ -3261,7 +3277,7 @@ class Debugger(cmd.Cmd):
 
     def tokens(self, s):
         return re.findall(r"->|<<=|>>=|==|!=|<=|>=|&&|\|\||[-+*/%&|^]=|<<|>>|[<>!=|^~]|0x[0-9a-fA-F]+|"
-                          r"\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+|\d+|\$?[A-Za-z_]\w*|[&*.\[\](),+\-/%@?:]", s)
+                          r"\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+|\d+|\$?[A-Za-z_]\w*|\$\$?\d*|[&*.\[\](),+\-/%@?:]", s)
 
     def eval(self, s):
         self.toks = self.tokens(s)
@@ -3546,6 +3562,18 @@ class Debugger(cmd.Cmd):
             return Value(("int", 4), int(t, 0).to_bytes(4, "little"))
         if re.match(r"^(\d+\.\d*(?:[eE][-+]?\d+)?|\d*\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)$", t):
             return self.dbl(float(t))
+        m = re.match(r"^\$(\$?)(\d*)$", t)
+        if m:                   # value history: $ last, $N, $$ one before, $$N N before
+            n, k = len(self.history), int(m.group(2)) if m.group(2) else None
+            if m.group(1):
+                i = n - (1 if k is None else k)
+            else:
+                i = n if k is None else k
+            if not self.history:
+                raise DebugError("History is empty.")
+            if not 1 <= i <= n:
+                raise DebugError(f"History has not yet reached ${i}.")
+            return self.history[i - 1]
         if t.startswith("$"):
             if t[1:] in self.conv:
                 return self.conv[t[1:]]
