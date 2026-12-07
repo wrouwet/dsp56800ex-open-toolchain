@@ -13,6 +13,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
 LLVM = os.environ.get("LLVM", os.path.join(os.path.dirname(TOP), "llvm-build", "bin"))
 BUILD = os.path.join(HERE, "build")
+DUMP = os.path.join(BUILD, "table.bin")
+SCRIPT = os.path.join(BUILD, "script.gdb")   # written by main() for source
+SCRIPT_TEXT = "# for the source step\ndefine dbl\nprint $arg0 * 2\nend\nprint table[4]\n"
 
 # (commands, [regexes that must appear in the output, in order]); a step
 # of several lines is one command reading the lines after it.
@@ -217,6 +220,19 @@ SESSION_O0 = [
     ("delete", []),
     ("next", [r"50\s+counter \+= "]),
     ("print s", [r"s = 1000"]),
+    # Memory search, dump/restore, user commands and command files
+    # (table[3] is 50 since the set var steps).
+    ("find &table, +10, 30, 50", [r"0x\w+ <table\+4>", r"1 pattern found\."]),
+    ("find/b &tri, +8, \"tri\"", [r"0x\w+ <tri>", r"1 pattern found\."]),
+    ("find &table, +10, 99", [r"Pattern not found\."]),
+    (f"dump binary memory {DUMP} &table +10", [r"10 bytes from 0x\w+ written"]),
+    ("print table[2] = 99", [r"= 99"]),
+    (f"restore {DUMP} binary &table", [r"Restoring 10 bytes to 0x\w+"]),
+    ("print table", [r"table = \{10, 20, 30, 50, 50\}"]),
+    ("define addtab\nprint table[$arg0] + table[$arg1] + $argc\nend", [r'definition of "addtab"']),
+    ("addtab 1 3", [r"= 72"]),
+    (f"source {SCRIPT}", [r"= 50"]),
+    ("dbl table[1]", [r"= 40"]),
     ("info program", [r"Program stopped at P:\w+ \(main\+\d+\)\.", r"stepped or halted"]),
     ("kill", [r"program killed"]),
     ("info program", [r"Program stopped at P:\w+"]),
@@ -305,6 +321,9 @@ def session(image, steps):
 def main():
     opts = sys.argv[1:] or ["-O0", "-O2"]
     total = 0
+    os.makedirs(BUILD, exist_ok=True)
+    with open(SCRIPT, "w") as f:
+        f.write(SCRIPT_TEXT)
     for opt in opts:
         image = build(opt)
         steps = SESSION_O0 if opt == "-O0" else SESSION_O2

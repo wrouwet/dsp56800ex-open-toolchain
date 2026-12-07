@@ -261,6 +261,8 @@ A session:
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses, `x/s p` the string a `char *` points to) |
 | `backtrace`, `up`, `down`, `frame N` | call stack |
 | `list [LOC]` | source |
+| `find[/b/h/w] START, END\|+LEN, VALUES`, `dump binary memory FILE START END`, `restore FILE binary ADDR` | search X memory (`find &table, +10, 30, 40`, `find/b &buf, +64, "abc"`; byte addresses), save it to a file, load a file into it |
+| `define NAME` ... `end`, `source FILE`, `commands [N]` ... `end` | your own commands (`$arg0`, `$argc`); run the commands in a file; commands to run when breakpoint N stops |
 | `monitor reset`, `monitor hwreset` | reset and stop at the reset vector; pulse the RESET pin |
 
 Batch use (scripts, CI): `dsc-gdb --batch -ex "break main" -ex run -ex

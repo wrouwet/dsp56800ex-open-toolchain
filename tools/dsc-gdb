@@ -851,6 +851,8 @@ class Debugger(cmd.Cmd):
         self.elements = 64              # set print elements: array elements shown
         self.last_reason = None         # why the core last stopped (info program)
         self.in_bp_commands = False
+        self.user_cmds = {}             # define: name -> command lines
+        self.user_depth = 0               # nesting of user commands and source files
 
     # Plumbing
 
@@ -859,7 +861,22 @@ class Debugger(cmd.Cmd):
             return self.onecmd(self.lastcmd)
 
     def default(self, line):
-        print(f"unknown command: {line.split()[0]} (help: help)")
+        name = line.split()[0]
+        if name in self.user_cmds:
+            return self.run_user_cmd(name, line[len(name):].strip())
+        print(f"unknown command: {name} (help: help)")
+
+    def run_pending(self):
+        """Run queued script lines (echoing each); True when one quits."""
+        while self.pending:
+            c = self.pending.popleft()
+            if getattr(self, "open_line", False):
+                print()
+            self.open_line = False
+            print(f"{self.prompt}{c}")
+            self.open_line = False
+            if self.onecmd(c):
+                return True
 
     def onecmd(self, line):
         # gdb's hyphenated command names (cmd.Cmd stops a name at "-").
@@ -1610,6 +1627,10 @@ class Debugger(cmd.Cmd):
         b = next((b for b in self.bps if b["num"] == num), None)
         if b is None:
             raise DebugError(f"No breakpoint number {num}.")
+        b["commands"] = self.read_block()
+
+    def read_block(self):
+        """Lines up to "end": from the script being run, else typed at ">"."""
         lines = []
         while True:
             if self.pending:
@@ -1625,7 +1646,58 @@ class Debugger(cmd.Cmd):
             if ln.strip() == "end":
                 break
             lines.append(ln.strip())
-        b["commands"] = lines
+        return lines
+
+    def do_define(self, arg):
+        """define NAME: a new command made of the following lines up to "end";
+        $arg0..$arg9 are its arguments and $argc their number."""
+        name = arg.strip()
+        if not re.fullmatch(r"[A-Za-z_][\w-]*", name):
+            raise DebugError("usage: define NAME")
+        if hasattr(self, "do_" + name):
+            raise DebugError(f"{name} is a built-in command")
+        print(f'Type commands for definition of "{name}".\nEnd with a line saying just "end".')
+        self.user_cmds[name] = self.read_block()
+
+    def run_user_cmd(self, name, arg):
+        if self.user_depth > 16:
+            raise DebugError(f"{name}: too deeply nested")
+        args = arg.split()
+        self.user_depth += 1
+        try:
+            for ln in self.user_cmds[name]:
+                ln = re.sub(r"\$argc\b", str(len(args)), ln)
+                ln = re.sub(r"\$arg(\d)\b",
+                            lambda m: args[int(m.group(1))] if int(m.group(1)) < len(args)
+                            else m.group(0), ln)
+                if self.onecmd(ln):
+                    return True
+        finally:
+            self.user_depth -= 1
+
+    def do_source(self, arg):
+        """source FILE: run the commands in FILE (# starts a comment line)."""
+        path = os.path.expanduser(arg.strip())
+        if not path:
+            raise DebugError("usage: source FILE")
+        try:
+            with open(path) as f:
+                lines = [ln.rstrip("\n") for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+        except OSError as e:
+            raise DebugError(f"{path}: {e.strerror}")
+        # The file's lines are the pending script while it runs, so a define
+        # or commands in it reads its body from the file; not echoed, as gdb.
+        if self.user_depth > 16:
+            raise DebugError(f"{path}: too deeply nested")
+        saved, self.pending = self.pending, collections.deque(lines)
+        self.user_depth += 1
+        try:
+            while self.pending:
+                if self.onecmd(self.pending.popleft()):
+                    return True
+        finally:
+            self.pending = saved
+            self.user_depth -= 1
 
     def do_tbreak(self, arg):
         """One-shot breakpoint."""
@@ -2183,6 +2255,84 @@ class Debugger(cmd.Cmd):
             raise DebugError("expression needed")
         self.need_halted()
         self.emit(self.format_expr(expr, fmt))
+
+    def mem_range(self, start, end_or_len):
+        """Byte range in X memory from expressions START and END or +LEN."""
+        lo = self.as_int(self.eval(start))
+        e = end_or_len.strip()
+        hi = lo + self.as_int(self.eval(e[1:])) if e.startswith("+") else self.as_int(self.eval(e))
+        if not 0 <= lo < hi <= 0x20000:
+            raise DebugError(f"bad range {lo:#x}..{hi:#x} (byte addresses in X memory)")
+        if hi - lo > 0x10000:
+            raise DebugError("range larger than 64 KB")
+        return lo, hi
+
+    def do_find(self, arg):
+        """find[/b|/h|/w] START, END|+LEN, VAL... : search X memory (byte
+        addresses, as &var gives) for the values in sequence, each the unit
+        size (default h, 16 bits), stepping a unit at a time; "TEXT" searches
+        the bytes of a string. Sets $_ to the last match."""
+        self.need_halted()
+        m = re.match(r"^/([bhw])\s*(.*)$", arg.strip())
+        unit, rest = (m.group(1), m.group(2)) if m else ("h", arg)
+        args = split_args(rest)
+        if len(args) < 3:
+            raise DebugError("usage: find[/b|/h|/w] START, END|+LEN, VAL...")
+        lo, hi = self.mem_range(args[0], args[1])
+        size = {"b": 1, "h": 2, "w": 4}[unit]
+        pat = b""
+        for a in args[2:]:
+            a = a.strip()
+            if a.startswith('"'):
+                pat += c_unescape(a[1:-1]).encode("latin-1")
+            else:
+                v = self.as_int(self.eval(a)) & ((1 << (8 * size)) - 1)
+                pat += v.to_bytes(size, "little")
+        data = self.t.read_bytes(lo, hi - lo)
+        step = 1 if all(x.strip().startswith('"') for x in args[2:]) else size
+        found = []
+        for off in range(0, len(data) - len(pat) + 1, step):
+            if data[off:off + len(pat)] == pat:
+                found.append(lo + off)
+        for a in found:
+            sym = self.data_symbol(a)
+            print(f"{a:#x}{f' <{sym}>' if sym else ''}")
+        print(f"{len(found)} pattern{'s' * (len(found) != 1)} found."
+              if found else "Pattern not found.")
+        if found:
+            self.conv["_"] = Value(("int", 4), found[-1].to_bytes(4, "little"), None)
+
+    def do_dump(self, arg):
+        """dump binary memory FILE START END|+LEN: save X memory (byte
+        addresses) to FILE."""
+        m = re.match(r"^binary\s+memory\s+(\S+)\s+(.+)$", arg.strip())
+        if not m:
+            raise DebugError("usage: dump binary memory FILE START END|+LEN")
+        self.need_halted()
+        a = m.group(2).split()
+        if len(a) != 2:
+            raise DebugError("START and END must be separated by a space (no spaces inside)")
+        lo, hi = self.mem_range(a[0], a[1])
+        data = self.t.read_bytes(lo, hi - lo)
+        with open(os.path.expanduser(m.group(1)), "wb") as f:
+            f.write(data)
+        print(f"{len(data)} bytes from {lo:#x} written to {m.group(1)}")
+
+    def do_restore(self, arg):
+        """restore FILE binary ADDR: write FILE into X memory at byte address ADDR."""
+        m = re.match(r"^(\S+)\s+binary\s+(.+)$", arg.strip())
+        if not m:
+            raise DebugError("usage: restore FILE binary ADDR")
+        self.need_halted()
+        try:
+            data = open(os.path.expanduser(m.group(1)), "rb").read()
+        except OSError as e:
+            raise DebugError(f"{m.group(1)}: {e.strerror}")
+        lo = self.as_int(self.eval(m.group(2)))
+        if not 0 <= lo and lo + len(data) <= 0x20000:
+            raise DebugError("does not fit in X memory")
+        self.t.write_bytes(lo, data)
+        print(f"Restoring {len(data)} bytes to {lo:#x}")
 
     def do_echo(self, arg):
         """Print TEXT; C escapes such as \\n work, and nothing else is added."""
@@ -3225,6 +3375,13 @@ class Debugger(cmd.Cmd):
         return f'"{s}"' + ("..." if len(raw) == limit else "")
 
     def data_symbol(self, byte_addr):
+        # A C variable whose storage holds the address first: the header's
+        # equates (bit masks, register numbers) are symbols at low addresses.
+        for k, (die, cu) in self.di.globals.items():
+            a = self.di.symbols.get(k)
+            if a is not None and 0 <= byte_addr - 2 * a < (type_size(self.var_type(die)) or 1):
+                off = byte_addr - 2 * a
+                return k + (f"+{off}" if off else "")
         best = None
         for k, a in self.di.symbols.items():
             if 2 * a <= byte_addr and a < 0x10000 and (best is None or a > best[1]) and \
@@ -3256,15 +3413,8 @@ def main():
         cmds += [ln.rstrip("\n") for ln in open(a.script) if ln.strip() and not ln.startswith("#")]
     d.pending.extend(cmds)
     try:
-        while d.pending:
-            c = d.pending.popleft()
-            if getattr(d, "open_line", False):
-                print()
-                d.open_line = False
-            print(f"{d.prompt}{c}")
-            d.open_line = False
-            if d.onecmd(c):
-                return
+        if d.run_pending():
+            return
         if a.batch:
             return
         if d.t.halted():
