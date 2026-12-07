@@ -14,7 +14,7 @@ harness. `examples/hello-c` runs on the board.
 |---|---|
 | `llvm/DSC/` | the LLVM target (`-mtriple=dsc`), symlinked into `llvm-project/llvm/lib/Target/DSC` |
 | `clang/DSC.{h,cpp}` | Clang target info (`--target=dsc`), symlinked into `clang/lib/Basic/Targets/` |
-| `patches/llvm-23.1.6-dsc.patch` | the few changes to LLVM itself: `Triple::dsc`, its DataLayout, runtime libcalls, Clang target registration |
+| `patches/llvm-23.1.6-dsc.patch` | the few changes to LLVM itself: `Triple::dsc`, its DataLayout, runtime libcalls, Clang target registration, and one fix: `LiveRegSet` sized its register-unit range by the number of registers, which is smaller than the number of units here (MachineSink's pressure check asserted) |
 | `setup.sh` | clones LLVM 23.1.6, applies the patch, links the sources and builds `clang` and `llc` |
 | `tests/` | LLVM IR smoke tests |
 

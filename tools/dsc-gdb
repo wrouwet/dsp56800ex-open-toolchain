@@ -120,6 +120,43 @@ class DebugError(Exception):
     pass
 
 
+def dwarf_reg_name(n):
+    return next((k for k, v in REG_ALIASES.items() if v == n and len(k) == 3), None) \
+        or (dp.REGS[n] if n < len(dp.REGS) else f"#{n}")
+
+
+def describe_ops(ops):
+    """A DWARF location expression in gdb's words (info scope)."""
+    if any(o.op_name in ("DW_OP_piece", "DW_OP_bit_piece") for o in ops):
+        return f"a variable in {sum(o.op_name == 'DW_OP_piece' for o in ops)} pieces"
+    if not ops:
+        return "optimized out"
+    o = ops[0]
+    if ops[-1].op_name == "DW_OP_stack_value":
+        # Not stored anywhere: the value itself, computed from the expression.
+        m = re.match(r"^DW_OP_(lit(\d+)|const\d?[us])$", o.op_name)
+        if len(ops) == 2 and m:
+            return f"constant {int(m.group(2)) if m.group(2) else o.args[0]}"
+        m = re.match(r"^DW_OP_breg(\d+|x)$", o.op_name)
+        if len(ops) == 2 and m:
+            n = o.args[0] if m.group(1) == "x" else int(m.group(1))
+            off = o.args[-1]
+            return f"computed as ${dwarf_reg_name(n)} {'-' if off < 0 else '+'} {abs(off)}"
+        return "a computed value"
+    if o.op_name == "DW_OP_addr":
+        return f"static storage at address X:0x{o.args[0] // 2:04x}"
+    if o.op_name == "DW_OP_fbreg":
+        return f"a variable at frame base offset {o.args[0]}"
+    m = re.match(r"^DW_OP_(reg|breg)(\d+|x)$", o.op_name)
+    if m:
+        n = o.args[0] if m.group(2) == "x" else int(m.group(2))
+        if m.group(1) == "reg":
+            return f"a variable in register ${dwarf_reg_name(n)}"
+        off = o.args[-1]
+        return f"a variable at offset {off} from register ${dwarf_reg_name(n)}"
+    return "a complex DWARF expression"
+
+
 class LoopBreak(Exception):
     """loop_break inside a while."""
 
@@ -1827,9 +1864,9 @@ class Debugger(cmd.Cmd):
     # Commands: inspection
 
     def do_info(self, arg):
-        """info breakpoints | locals | args | registers | frame | line | source | symbol |
-        address SYM | functions [REGEX] | variables [REGEX] | types [REGEX] | display |
-        program"""
+        """info breakpoints | locals | args | registers | frame | line [LOC] |
+        scope LOC | source | symbol | address SYM | functions [REGEX] |
+        variables [REGEX] | types [REGEX] | display | program"""
         what = (arg.split() or [""])[0]
         rest = arg[len(what):].strip()
         if "breakpoints".startswith(what) and what:
@@ -1862,9 +1899,9 @@ class Debugger(cmd.Cmd):
             self.need_halted()
             self.info_frame(self.cur_frame())
         elif what == "line":
-            self.need_halted()
-            s, li = self.where(self.cur_frame())
-            print(s)
+            self.info_line(rest)
+        elif what == "scope":
+            self.info_scope(rest)
         elif what == "source":
             for f in self.di.files:
                 print(f)
@@ -2047,9 +2084,7 @@ class Debugger(cmd.Cmd):
                 print(f'Symbol "{name}" is {where} at address X:0x{val // 2:04x} '
                       f"(byte address 0x{val:x}).")
             elif kind == "reg":
-                rn = next((k for k, v in REG_ALIASES.items() if v == val and len(k) == 3), None) \
-                    or (dp.REGS[val] if val < len(dp.REGS) else f"#{val}")
-                print(f'Symbol "{name}" is a variable in register ${rn}.')
+                print(f'Symbol "{name}" is a variable in register ${dwarf_reg_name(val)}.')
             elif kind == "value":
                 print(f'Symbol "{name}" is constant (value {val}).')
             elif kind == "pieces":
@@ -2066,6 +2101,86 @@ class Debugger(cmd.Cmd):
                   "without debugging.")
             return
         raise DebugError(f'No symbol "{name}" in current context.')
+
+    def describe_var(self, die, cu):
+        """Where a variable lives over its whole scope (info scope)."""
+        if "DW_AT_location" not in die.attributes:
+            if "DW_AT_const_value" in die.attributes:
+                v = die.attributes["DW_AT_const_value"].value
+                return f"constant (value {v if isinstance(v, int) else '?'})"
+            return "optimized out"
+        from elftools.dwarf.dwarf_expr import DWARFExprParser
+        parse = DWARFExprParser(cu.structs).parse_expr
+        loc = self.di.loc_parser.parse_from_attribute(die.attributes["DW_AT_location"],
+                                                      cu.header["version"], die)
+        if isinstance(loc, LocationExpr):
+            return describe_ops(parse(loc.loc_expr))
+        base = cu.get_top_DIE().attributes.get("DW_AT_low_pc")
+        base = base.value if base else 0
+        out = ["multi-location:"]
+        for e in loc:
+            if hasattr(e, "begin_offset"):
+                ab = getattr(e, "is_absolute", False)
+                lo, hi = e.begin_offset + (0 if ab else base), e.end_offset + (0 if ab else base)
+                out.append(f"  Range P:{lo:06x}-P:{hi:06x}: {describe_ops(parse(e.loc_expr))}")
+        return "\n".join(out)
+
+    def info_scope(self, arg):
+        """The variables visible at LOC, with where each lives."""
+        if not arg:
+            raise DebugError("usage: info scope LOC (a function, FILE:LINE, LINE or *ADDR)")
+        addr, _ = self.parse_loc(arg)
+        fn = self.di.function_at(addr)
+        if fn is None or fn.die is None:
+            raise DebugError(f"No function contains P:{addr:06x} (or it has no debug info).")
+        lines = []
+
+        def walk(die, cu):
+            for c in die.iter_children():
+                if c.tag in ("DW_TAG_formal_parameter", "DW_TAG_variable") and die_name(c):
+                    size = type_size(self.var_type(c))
+                    where = self.describe_var(c, cu)
+                    # As gdb: after a list of ranges the length has a line of its own.
+                    lines.append(f"Symbol {die_name(c)} is {where}"
+                                 + ("\n" if "\n" in where else "") + f", length {size}.")
+                elif c.tag in ("DW_TAG_lexical_block", "DW_TAG_inlined_subroutine"):
+                    r = self.di.ranges(c, cu)
+                    if r is None or any(lo <= addr < hi for lo, hi in r):
+                        walk(c, cu)
+        walk(fn.die, fn.cu)
+        if not lines:
+            print(f"Scope for {arg}:\nSymbol table for {arg} contains no locals or arguments.")
+            return
+        print(f"Scope for {arg}:")
+        for ln in lines:
+            print(ln)
+
+    def info_line(self, arg):
+        """Where a source line's code starts and ends; sets $_ to the start."""
+        if arg:
+            addr, _ = self.parse_loc(arg)
+        else:
+            self.need_halted()
+            addr = self.cur_frame().pc
+        li = self.di.line_at(addr)
+        if not li:
+            raise DebugError(f"No line number information available for address P:{addr:06x}")
+        path, line = li[0], li[1]
+        # The run of line-table rows that belong to this line, from addr on.
+        rows = self.di.lines
+        i = max(k for k in range(len(rows)) if rows[k][0] <= addr)
+        while i > 0 and rows[i - 1][2] == line and rows[i - 1][1] == rows[i][1] and \
+                self.di.function_at(rows[i - 1][0]) is self.di.function_at(addr):
+            i -= 1
+        start = rows[i][0]
+        j = i
+        while j < len(rows) and rows[j][2] == line and rows[j][1] == rows[i][1]:
+            j += 1
+        end = rows[j][0] if j < len(rows) else self.di.function_at(addr).hi
+        sym = lambda a: f" <{self.code_symbol(a)}>" if self.code_symbol(a) else ""
+        print(f'Line {line} of "{os.path.basename(path)}" starts at address P:{start:06x}'
+              f"{sym(start)} and ends at P:{end:06x}{sym(end)}.")
+        self.conv["_"] = Value(("int", 4), start.to_bytes(4, "little"), None)
 
     def print_regs(self, names=None):
         regs = names or dp.REGS

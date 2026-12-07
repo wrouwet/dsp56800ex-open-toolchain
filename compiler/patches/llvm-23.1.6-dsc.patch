@@ -180,6 +180,19 @@ index 6b8f86139..117f1f126 100644
  }
  
  /// Initialize the set of available library functions based on the specified
+diff --git a/llvm/lib/CodeGen/RegisterPressure.cpp b/llvm/lib/CodeGen/RegisterPressure.cpp
+index dd7468a13..995cbabb5 100644
+--- a/llvm/lib/CodeGen/RegisterPressure.cpp
++++ b/llvm/lib/CodeGen/RegisterPressure.cpp
+@@ -222,7 +222,7 @@ void RegionPressure::openBottom(MachineBasicBlock::const_iterator PrevBottom) {
+ 
+ void LiveRegSet::init(const MachineRegisterInfo &MRI) {
+   const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
+-  unsigned NumRegUnits = TRI.getNumRegs();
++  unsigned NumRegUnits = TRI.getNumRegUnits();
+   unsigned NumVirtRegs = MRI.getNumVirtRegs();
+   Regs.setUniverse(NumRegUnits + NumVirtRegs);
+   this->NumRegUnits = NumRegUnits;
 diff --git a/llvm/lib/TargetParser/TargetDataLayout.cpp b/llvm/lib/TargetParser/TargetDataLayout.cpp
 index 18f0c1390..548e8c6fe 100644
 --- a/llvm/lib/TargetParser/TargetDataLayout.cpp

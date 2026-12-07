@@ -257,6 +257,14 @@ SESSION_O0 = [
     ("info breakpoints", [r"break\s+y\s+P:\w+\s+sum", r"stop only if n == 5", r"silent",
                           r"print n", r"ignore next 2", r"tbreak\s+n\s+P:\w+"]),
     ("delete", []),
+    # Line ranges and the variables of a scope.
+    ("info line demo.c:35", [r'Line 35 of "demo.c" starts at address P:\w+ <sum\+\d+> '
+                             r"and ends at P:\w+ <sum\+\d+>\."]),
+    ("x/1i $_", [r"P:\w+ <sum\+\d+>:"]),
+    ("info scope demo.c:26", [r"Scope for demo.c:26:",
+                              r"Symbol s is a variable at frame base offset -\d+, length 4\.",
+                              r"Symbol i is a variable at frame base offset -\d+, length 2\.",
+                              r"Symbol q is"]),
     ("info program", [r"Program stopped at P:\w+ \(main\+\d+\)\.", r"stepped or halted"]),
     ("kill", [r"program killed"]),
     ("info program", [r"Program stopped at P:\w+"]),
@@ -286,6 +294,9 @@ SESSION_O2 = [
     ("continue", [r"Breakpoint 3, area2 \(\) \(inlined into main\)"]),
     ("finish", [r"Run till exit from area2 \(\) \(inlined into main\)",
                 r"main \(\) at demo.c:\d+"]),
+    # Optimized: locations change along the code (location lists).
+    ("info scope demo.c:26", [r"Symbol local is multi-location:",
+                              r"  Range P:\w+-P:\w+: constant 7", r"\n, length 2\."]),
 ]
 
 
