@@ -665,6 +665,11 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                 sizes[id(ln)] = n
                 changed = True
             if final and len(words) < n:
+                # Prefer a longer form of the same instruction (the long
+                # Bcc, say) to padding: after a not-taken 1-word Bcc, the
+                # chip skips the instruction that follows a pad NOP
+                # (docs/hardware-findings.md).
+                words = dsc_asm.encode(text, pc, ev, dec, prefer=n)
                 words = words + [0xE700] * (n - len(words))     # pad with NOP
             ln.words = [0xE700] * ln.nops + words
             if id(ln) in wraps:         # last instruction of a DO loop

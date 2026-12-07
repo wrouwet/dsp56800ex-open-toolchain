@@ -27,6 +27,20 @@ that slot (immediates, X loads/stores, BFSET, MPY, REP, TFRA, JSR, ADDA)
 showed no effect. Landing on an operand word showed up as an
 illegal-instruction exception (vector 2).
 
+### 1b. A pad NOP after a not-taken 1-word Bcc
+
+Seen in the runtime's `__udivdi3` (at 100 MHz): dsc-as had padded short
+branches to the size reserved in an earlier pass, as `bne .L` + `nop`
+(`a236 e700`), and the next instruction was `move.l X:(SP-14),C`. When the
+`bne` was not taken, a single-step trace went from the `bne` to the
+instruction after the `move.l`, and the function returned wrong quotients
+(171 / 10 gave 0x2ac1). printf's digit loop then ran away; in longer runs
+the probe lost the chip and once dropped off USB. The same code without the
+pad (the 1-word `bne` directly followed by the `move.l`) and with the 2-word
+`bne` both worked. dsc-as now takes the longer form of the instruction
+instead of padding (`dsc_asm.encode(..., prefer=n)`). It pads only where no
+encoding of that size exists.
+
 The core manual doesn't mention this. `dsc-as` inserts one NOP between
 such a pair (`tools/isa/hazards.py`).
 

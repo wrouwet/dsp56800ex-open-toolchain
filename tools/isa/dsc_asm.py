@@ -206,18 +206,21 @@ def _split_source_ops(s):
     return out + [cur] if s else []
 
 
-def encode(text, addr, evaluate, decoder):
-    """Encode one instruction. evaluate(expr) -> int."""
+def encode(text, addr, evaluate, decoder, prefer=None):
+    """Encode one instruction. evaluate(expr) -> int. With prefer, an
+    encoding of exactly that many words is taken when one exists (dsc-as
+    asks for the size it reserved in an earlier pass instead of padding a
+    shorter form with NOPs)."""
     text = text.strip()
     plain = re.sub(r"\+0\)", ")", text)
     if plain != text:
         # X:(Rn+0): prefer the plain X:(Rn) form where one exists.
         try:
-            short = _encode(plain, addr, evaluate, decoder)
+            short = _encode(plain, addr, evaluate, decoder, prefer)
         except AsmError:
             short = None
         try:
-            other = _encode(text, addr, evaluate, decoder)
+            other = _encode(text, addr, evaluate, decoder, prefer)
         except AsmError:
             other = None
         if short and (other is None or len(short) <= len(other)):
@@ -225,10 +228,10 @@ def encode(text, addr, evaluate, decoder):
         if other:
             return other
         raise AsmError(f"can't encode: {text}")
-    return _encode(text, addr, evaluate, decoder)
+    return _encode(text, addr, evaluate, decoder, prefer)
 
 
-def _encode(text, addr, evaluate, decoder):
+def _encode(text, addr, evaluate, decoder, prefer=None):
     parts = text.split(None, 1)
     mnem = parts[0].upper()
     rest = parts[1].strip() if len(parts) > 1 else ""
@@ -241,7 +244,7 @@ def _encode(text, addr, evaluate, decoder):
         if mnem == "MOVE.W" and core.upper().startswith("X:") and pmove and \
                 pmove.upper().startswith("X:"):
             core, pmove = "", rest      # MOVE.W dual parallel read
-    best = None
+    best = exact = None
     for e in decoder.entries:
         cond = _mnemonic_matches(e.mnemonic, mnem)
         if cond is False:
@@ -256,6 +259,10 @@ def _encode(text, addr, evaluate, decoder):
             continue
         if best is None or len(words) < len(best):
             best = words
+        if prefer is not None and len(words) == prefer:
+            exact = words
+    if prefer is not None and exact is not None:
+        return exact
     if best is None:
         raise AsmError(f"can't encode: {text}")
     return best

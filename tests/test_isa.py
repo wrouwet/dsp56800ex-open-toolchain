@@ -107,6 +107,17 @@ class TestAssembler(unittest.TestCase):
         # "bra *" at P:$100 is offset -1 from the word after the opcode.
         self.assertEqual(dsc_asm.encode("bra $100", 0x100, literal, self.dec), [0xA97F])
 
+    def test_prefer_longer_branch_to_padding(self):
+        """With prefer=2 a short Bcc comes out as the 2-word form: a NOP pad
+        after a not-taken 1-word Bcc loses the next instruction on the chip."""
+        short = dsc_asm.encode("bne $110", 0x100, literal, self.dec)
+        self.assertEqual(len(short), 1)
+        long = dsc_asm.encode("bne $110", 0x100, literal, self.dec, prefer=2)
+        self.assertEqual(len(long), 2)
+        insn = self.dec.decode(0x100, long + [0, 0])
+        self.assertEqual(insn.text.split()[0].lower(), "bne")
+        self.assertIn("110", insn.text)
+
     def test_brclr_offset_base(self):
         # Measured on the chip: BRCLR's offset counts from the end of the
         # instruction. A polling loop on itself is offset -3 for the 3-word
