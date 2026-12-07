@@ -55,6 +55,7 @@ words at word addresses (x/h), or bytes at byte addresses (x/b).
 import argparse
 import cmd
 import collections
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -2204,20 +2205,70 @@ class Debugger(cmd.Cmd):
                   f"omr {self.flags('omr', self.t.reg('omr'))}")
 
     def do_backtrace(self, arg):
-        """Call stack."""
+        """Call stack: backtrace [full] [N | -N] -- the innermost N frames or
+        the outermost N; full adds each frame's locals."""
         self.need_halted()
+        words = arg.split()
+        full = "full" in words
+        words = [w for w in words if w != "full"]
         self.frames = self.expand(self.unwind())
-        for f in self.frames:
+        frames = self.frames
+        if words:
+            n = int(words[0], 0)
+            frames = frames[:n] if n >= 0 else frames[n:]
+        for f in frames:
             s, _ = self.where(f)
             mark = "*" if f.level == self.sel else " "
             print(f"{mark}#{f.level:<2} P:{f.pc:06x} in {s}")
+            if full:
+                with self.selected(f.level):
+                    vs = self.scope_vars(f)
+                    if not vs:
+                        print("        No locals.")
+                    for name, die, cu in vs:
+                        print(f"        {name} = {self.format_var(die, cu, f, '')}")
+        if len(frames) < len(self.frames) and words and int(words[0], 0) > 0:
+            print("(More stack frames follow...)")
+
+    @contextlib.contextmanager
+    def selected(self, level):
+        """Run with frame LEVEL selected (registers of callers are unwound
+        through the selected frame), then select the old one again."""
+        old = self.sel
+        self.sel = level
+        try:
+            yield
+        finally:
+            self.sel = old
     do_bt = do_backtrace
     do_where = do_backtrace
 
     def do_frame(self, arg):
-        """Select frame N."""
+        """frame [N]: select frame N (or show the selected one); frame
+        function NAME: the innermost frame of NAME; frame apply all|N CMD:
+        run CMD in every frame (or the innermost N)."""
         self.need_halted()
         self.cur_frame()
+        m = re.match(r"^apply\s+(all|-?\d+)\s+(.+)$", arg.strip())
+        if m:
+            frames = self.frames
+            if m.group(1) != "all":
+                n = int(m.group(1))
+                frames = frames[:n] if n >= 0 else frames[n:]
+            for f in frames:
+                s, _ = self.where(f)
+                print(f"#{f.level}  {s}")
+                with self.selected(f.level):
+                    self.onecmd(m.group(2))
+            return
+        m = re.match(r"^function\s+(\S+)$", arg.strip())
+        if m:
+            f = next((f for f in self.frames if f.fn is not None and f.fn.name == m.group(1)), None)
+            if f is None:
+                raise DebugError(f'No frame for function "{m.group(1)}".')
+            arg = str(f.level)
+        elif arg and not arg.strip().isdigit():
+            raise DebugError("usage: frame [N] | frame function NAME | frame apply all|N CMD")
         if arg:
             self.sel = max(0, min(int(arg), len(self.frames) - 1))
         f = self.frames[self.sel]

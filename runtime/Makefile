@@ -1,4 +1,5 @@
-# DSC runtime: startup, libgcc-style helpers, string functions, printf, and
+# DSC runtime: startup, libgcc-style helpers, string functions, printf,
+# setjmp/longjmp (setjmp.asm, hand-written), and
 # compiler-rt's soft-float and 64-bit helpers, compiled with our clang into
 # build/*.s for dsc-as (there is no linker yet; programs assemble all of
 # them together).
@@ -31,7 +32,7 @@ build:
 	mkdir -p $@
 
 list:
-	@echo $(ASM)
+	@echo $(ASM) setjmp.asm
 
 clean:
 	rm -rf build

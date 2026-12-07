@@ -259,7 +259,7 @@ A session:
 | `call FUNC(ARGS)` | run a function of the program and print what it returns |
 | `ptype EXPR`, `whatis EXPR` | the type of an expression; `ptype` lists struct members and enum values |
 | `info locals`, `info args`, `info registers [NAMES]`, `x/8xh ADDR` | variables, core registers, memory (`/b` bytes at byte addresses, `/h` words at word addresses, `x/s p` the string a `char *` points to) |
-| `backtrace`, `up`, `down`, `frame N` | call stack |
+| `backtrace [full] [N\|-N]`, `up`, `down`, `frame N`, `frame function NAME`, `frame apply all\|N CMD` | call stack (`full` adds each frame's locals; N innermost or -N outermost frames); select a frame by number or function; run a command in each frame |
 | `list [LOC]` | source |
 | `find[/b/h/w] START, END\|+LEN, VALUES`, `dump binary memory FILE START END`, `restore FILE binary ADDR` | search X memory (`find &table, +10, 30, 40`, `find/b &buf, +64, "abc"`; byte addresses), save it to a file, load a file into it |
 | `define NAME` ... `end`, `source FILE`, `commands [N]` ... `end` | your own commands (`$arg0`, `$argc`); run the commands in a file; commands to run when breakpoint N stops |

@@ -287,6 +287,14 @@ of the low word, each with a dividend below d * 2^8 so that the quotient
 fits; other 32-bit divisions keep the shift-and-subtract loop
 (tests/c/t_div32.c).
 
+`setjmp`/`longjmp` are hand-written (runtime/setjmp.asm, include/setjmp.h):
+`jmp_buf` holds the registers a function must preserve (C10, D10, R4, R5),
+SP, and the two-word return frame that `jsr` pushed (PC and SR), which is
+saved because later calls overwrite that stack area; `longjmp` puts the
+frame back and returns through it. Clang marks `setjmp` returns-twice, so
+the function calling it keeps nothing in registers across the call; the
+register restore is for its callers (tests/c/t_setjmp.c checks this case).
+
 ## Loops: address registers, MAC and hardware loops
 
 Pointers are byte addresses, X memory is word addressed, and instruction
