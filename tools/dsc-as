@@ -187,7 +187,10 @@ def read_source(path, seen=()):
 
 def _read_source(path, seen=()):
     lines = []
-    for n, raw in enumerate(open(path), 1):
+    # Compiler output can carry raw non-UTF-8 bytes in comments (clang -g
+    # prints .byte values as characters, e.g. a float's bytes in
+    # DW_OP_implicit_value): read them as Latin-1, which never fails.
+    for n, raw in enumerate(open(path, encoding="latin-1"), 1):
         text = _local_labels(_strip_comment(raw), path)
         m = re.match(r'^\s*\.include\s+"([^"]+)"', text)
         if m:
