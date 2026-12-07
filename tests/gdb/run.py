@@ -88,11 +88,13 @@ SESSION_O0 = [
     ("print (table[1] + 1) * 2 / 3", [r"= 14"]),
     ("print -7 / 2", [r"= -3"]),
     ("print table[4] % 7", [r"= 1"]),
-    # Software watchpoint: counter changes once per loop iteration.
+    # Hardware watchpoint (EOnCE data comparator) on a long: counter
+    # changes once per loop iteration.
     ("delete", []),
-    ("watch counter", [r"Watchpoint \d+: counter"]),
-    ("continue", [r"Old value = -?\d+", r"New value = -?\d+", r"51\s+local\+\+;"]),
-    ("info breakpoints", [r"watch\s+y\s+X:\w+\s+counter"]),
+    ("watch counter", [r"Hardware watchpoint \d+: counter"]),
+    ("info breakpoints", [r"hw watch\s+y\s+X:\w+\s+counter"]),
+    ("continue", [r"Hardware watchpoint \d+: counter", r"Old value = -?\d+",
+                  r"New value = -?\d+", r"51\s+local\+\+;"]),
     # Artificial arrays, strings, jump.
     ("print tri.pts[1]@2", [r"= \{\{x = 4, y = 0\}, \{x = 0, y = 3\}\}"]),
     ("print/x table[1]@3", [r"= \{0x14, 0x1e, 0x28\}"]),
@@ -288,6 +290,26 @@ SESSION_O0 = [
     ("info program", [r"Program stopped at P:\w+ \(main\+\d+\)\.", r"stepped or halted"]),
     ("kill", [r"program killed"]),
     ("info program", [r"Program stopped at P:\w+"]),
+    # More watchpoints, after the numbered breakpoints above. Back to main
+    # first: single-stepping through the boot ROM after kill takes forever.
+    ("delete", []),
+    ("tbreak demo.c:50", []),
+    ("continue", [r"Temporary breakpoint \d+, main \(\) at demo.c:50"]),
+    ("watch counter", [r"Hardware watchpoint \d+: counter"]),
+    # Two watchpoints: one comparator, so continue single-steps.
+    ("watch table[0]", [r"Hardware watchpoint \d+: table\[0\]"]),
+    ("continue", [r"\nWatchpoint \d+: counter", r"Old value = -?\d+", r"51\s+local\+\+;"]),
+    ("info breakpoints", [r"\d+\s+watch\s+y\s+X:\w+\s+counter"]),
+    ("delete", []),
+    ("rwatch table[4]", [r"Hardware read watchpoint \d+: table\[4\]"]),
+    ("continue", [r"Hardware read watchpoint \d+: table\[4\]", r"Value = \d+",
+                  r"35\s+s \+= t\[i\];"]),
+    ("delete", []),
+    ("awatch tri.n", [r"Hardware access \(read/write\) watchpoint \d+: tri\.n"]),
+    ("continue", [r"Value = 3 '\\003'", r"\n2[3-5]\s"]),
+    ("info breakpoints", [r"acc watch\s+y\s+X:\w+\s+tri\.n"]),
+    ("tbreak area2", []),
+    ("continue", [r"read/access watchpoints need the hardware"]),
 ]
 SESSION_O2 = [
     # Everything is inlined into main at -O2 (area2 keeps its inline scope;

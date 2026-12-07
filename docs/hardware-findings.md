@@ -92,10 +92,28 @@ the trigger too, and the core stops somewhere else (at the branch target).
 `tools/dsc-gdb` tells the two apart by where the core stopped and resumes
 after a prefetch.
 
-Data (XAB1) triggers for watchpoints were not found: no combination of
-0xC00000 with one bit, or with two of bits 0-11, halted on reads or writes
-of a peripheral register (X:$E100) or a RAM variable (word or byte address),
-with OB0CNTR 0 or 1.
+Data triggers use bit 23 with bit 20 (reads) and/or bit 21 (writes), and
+bit 22 clear; OB0AR1 holds the X word address:
+
+| OB0CR | Effect |
+|---|---|
+| 0x900000 | halt on a read of X:OB0AR1 |
+| 0xA00000 | halt on a write of X:OB0AR1 |
+| 0xB00000 | halt on a read or a write |
+
+Found with hello-c's loops: X:$E100 (PIT0_CTRL, polled and cleared), X:$E251
+(GPIOF_DR, read-modify-write) and X:$E0A3 (QSCI2_STAT, only read) each
+stopped exactly as expected, and an address nothing uses never stopped. The
+core stops one instruction after the accessing one (a read at P:$29E stopped
+at $2A2, past the next instruction). 32-bit moves match on their first
+word. An earlier search had tried only 0xC00000 plus low bits (the fetch
+setting of bits 22-23), which never fires on data.
+
+OB0AR2 did not work as a second data comparator: adding bits 8, 9 or 10
+(the fetch "AR1 or AR2" setting is bit 9) or bit 15 made the unit halt, but
+not depending on the address in OB0AR2, so these modes are not used.
+`tools/dsc-gdb` therefore has one hardware watchpoint, used when no
+breakpoint needs the unit.
 
 The breakpoint registers survive a reset: `dsc-probe` clears OB0CR before
 resetting the chip, or a breakpoint left by a debugger stops the next

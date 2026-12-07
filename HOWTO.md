@@ -250,7 +250,8 @@ A session:
 |---|---|
 | `break LOC`, `tbreak LOC`, `delete [N]`, `info breakpoints` | breakpoints; LOC is `function`, `file.c:LINE`, `LINE` or `*ADDRESS` |
 | `break LOC if COND`, `condition N [COND]`, `ignore N COUNT` | stop only when COND is true (e.g. `n == 2 && !done`); pass the next COUNT crossings. The core stops at each crossing to test it, a few milliseconds each |
-| `watch EXPR` | software watchpoint: `continue` then single-steps (a few hundred instructions a second) and stops when the value changes |
+| `watch EXPR` | stop when the value changes: in hardware (full speed) for one watchpoint of up to two words with no breakpoint enabled, otherwise `continue` single-steps (a few hundred instructions a second) |
+| `rwatch EXPR`, `awatch EXPR` | hardware read / read-or-write watchpoint (same conditions) |
 | `run`, `start`, `continue`, `halt` | reset and run; run to `main`; resume; stop |
 | `step`, `next`, `finish`, `until LOC` | source line into / over calls; run until the function returns (prints the return value); run to LOC |
 | `jump LOC` | continue at LOC (registers and stack unchanged, so stay in the current function) |
@@ -298,9 +299,12 @@ How breakpoints work, and their limits:
   the stopped program runs. Breakpoints are off during the call. Arguments
   must fit in registers (up to four 16-bit, two pointers, two 32-bit), not
   structs, and the function must have debug information and not be inlined.
-- The breakpoint unit couldn't be made to trigger on data accesses
-  (docs/hardware-findings.md), so watchpoints are done in software and are
-  slow: use them over short stretches of code.
+- The breakpoint unit has one data comparator (docs/hardware-findings.md),
+  shared with breakpoints, so a watchpoint runs in hardware only while it is
+  the only one and no breakpoint is enabled (`disable` them first);
+  otherwise `watch` single-steps and is slow. The core stops one
+  instruction after the access, so the line shown can be the next one. A
+  long is watched on its first word, which 32-bit moves address.
 
 ### 7b. Low-level: dsc-probe
 

@@ -485,7 +485,10 @@ def main(argv):
                 p.cmd([CMD_HALT])
                 # After a reset the boot ROM (P:$78000-$7BFFF) runs for a
                 # few seconds before starting the application.
-                if AGENT_ADDR <= p.read_reg(REGS.index("pc")) < AGENT_ADDR + 0x8000:
+                # The first PC read after a reset can be stale: read again.
+                pc = REGS.index("pc")
+                if AGENT_ADDR <= p.read_reg(pc) < AGENT_ADDR + 0x8000 and \
+                        AGENT_ADDR <= p.read_reg(pc) < AGENT_ADDR + 0x8000:
                     raise ProbeError("reset after flashing didn't happen")
             print("verified")
             if "--halt" in args:

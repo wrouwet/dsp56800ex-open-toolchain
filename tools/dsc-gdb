@@ -22,7 +22,9 @@ Commands (gdb-style; most have the usual short forms):
   break | b  LOC          breakpoint (LOC: function, FILE:LINE, LINE, *ADDR)
   tbreak LOC              one-shot breakpoint
   commands [N] ... end    commands to run when breakpoint N stops ("silent" first)
-  watch EXPR              software watchpoint (continue single-steps)
+  watch EXPR              watchpoint (hardware for one of up to two words, else
+                          continue single-steps)
+  rwatch | awatch EXPR    hardware read / read-or-write watchpoint
   delete | d [N]          delete breakpoint/watchpoint N (or all)
   info breakpoints | locals | args | registers | frame | line | source
   backtrace | bt          call stack
@@ -98,6 +100,9 @@ REG_OB0CR, REG_OB0AR1, REG_OB0AR2 = 52, 53, 54
 # OB0CR values found by experiment on the MC56F83789 (tools/experiments):
 OB0CR_FETCH_HALT = 0xC00000         # fetch from OB0AR1 -> enter debug mode
 OB0CR_FETCH2_HALT = 0xC00200        # fetch from OB0AR1 or OB0AR2 -> debug mode
+# Data accesses to the X word address in OB0AR1 (bit 20 reads, bit 21
+# writes); the core stops one instruction after the accessing one.
+OB0CR_DATA = {"rwatch": 0x900000, "watch": 0xA00000, "awatch": 0xB00000}
 PC = dp.REGS.index("pc")
 SP = dp.REGS.index("sp")
 # DWARF register numbers (compiler/llvm/DSC/DSCRegisterInfo.td): 0..37 are
@@ -671,6 +676,13 @@ class Target:
             self.p.write_reg(REG_OB0CR, OB0CR_FETCH2_HALT if len(addrs) > 1 else OB0CR_FETCH_HALT)
         self.armed = addrs
 
+    def arm_data(self, word, kind):
+        """Arm the breakpoint unit for data accesses to X:word."""
+        self.p.write_reg(REG_OB0CR, 0)
+        self.p.write_reg(REG_OB0AR1, word)
+        self.p.write_reg(REG_OB0CR, OB0CR_DATA[kind])
+        self.armed = None
+
     def disarm(self):
         self.p.write_reg(REG_OB0CR, 0)
         self.armed = None
@@ -1140,6 +1152,11 @@ class Debugger(cmd.Cmd):
         two user breakpoints."""
         self.need_halted()
         if self.watches and temp_addr is None:
+            if self.hw_watch() is not None:
+                return self.hw_watch_run()
+            if any(w["kind"] != "watch" for w in self.watches):
+                raise DebugError("read/access watchpoints need the hardware: one watchpoint "
+                                 "of up to two words and no enabled breakpoints")
             return self.watch_run()
         watch = [temp_addr] if temp_addr is not None else []
         for b in self.bps:
@@ -1185,14 +1202,70 @@ class Debugger(cmd.Cmd):
         self.t.disarm()
         return hit
 
+    def hw_watch(self):
+        """The watchpoint the breakpoint unit can take (it has one data
+        comparator, shared with breakpoints), or None."""
+        if len(self.watches) != 1 or any(b["enabled"] for b in self.bps):
+            return None
+        w = self.watches[0]
+        return w if w["addr"] // 2 + 1 >= (w["addr"] + w["size"] - 1) // 2 else None
+
+    def hw_watch_run(self):
+        """Run with the watched word(s) armed in the breakpoint unit. A
+        long has two words but there is one comparator: arm the first and
+        accept the stop (32-bit moves address the first word). A write
+        that leaves the value unchanged doesn't stop a watch."""
+        w = self.hw_watch()
+        kind = w["kind"]
+        name = {"watch": "Hardware watchpoint", "rwatch": "Hardware read watchpoint",
+                "awatch": "Hardware access (read/write) watchpoint"}[kind]
+        deadline = time.monotonic() + self.timeout if self.timeout else None
+        self.t.arm_data(w["addr"] // 2, kind)
+        try:
+            while True:
+                self.t.go()
+                while not self.t.halted():
+                    time.sleep(0.01)
+                    if deadline and time.monotonic() > deadline:
+                        self.t.halt()
+                        self.t.disarm()
+                        self.stopped(f"Timeout after {self.timeout:g} s")
+                        raise DebugError("the watchpoint did not trigger (--timeout)")
+                self.t.regcache = {}
+                new = self.t.read_bytes(w["addr"], w["size"])
+                if kind != "watch" or new != w["old"]:
+                    break
+        except KeyboardInterrupt:
+            self.t.halt()
+            self.t.disarm()
+            print("\ninterrupted")
+            self.stopped()
+            return None
+        self.t.disarm()
+        old, w["old"] = w["old"], new
+        self.frames = None
+        fmt = lambda b: self.format_value(Value(w["type"], b), "")
+        print(f"\n{name} {w['num']}: {w['expr']}\n")
+        if old != new:
+            print(f"Old value = {fmt(old)}")
+            print(f"New value = {fmt(new)}")
+        else:
+            print(f"Value = {fmt(new)}")
+        self.stopped()
+        return None
+
     def watch_run(self, limit=1000000):
         """Software watchpoints: single-step, compare the watched memory after
         every instruction, stop at a change or an enabled breakpoint."""
         bps = {b["addr"]: b for b in self.bps if b["enabled"]}
         steps = 0
         t0 = time.monotonic()
+        deadline = t0 + self.timeout if self.timeout else None
         try:
             while steps < limit:
+                if deadline and steps % 64 == 0 and time.monotonic() > deadline:
+                    self.stopped(f"Timeout after {self.timeout:g} s")
+                    raise DebugError("the watched value did not change (--timeout)")
                 self.t.stepi()
                 steps += 1
                 pc = self.t.reg(PC)
@@ -1652,21 +1725,39 @@ class Debugger(cmd.Cmd):
         self.frames = None
         return stop
 
-    def do_watch(self, arg):
-        """Software watchpoint: watch EXPR (a variable, s->field, a[i], *p).
-        continue then single-steps (a few hundred instructions a second) and
-        stops when the value changes."""
+    def do_watch(self, arg, kind="watch"):
+        """watch EXPR (a variable, s->field, a[i], *p): stop when the value
+        changes. With one watchpoint of up to two words and no enabled
+        breakpoint, continue runs at full speed on the EOnCE data comparator
+        (stopping one instruction after the write); otherwise it single-steps
+        (a few hundred instructions a second)."""
         self.need_halted()
         if not arg:
-            raise DebugError("usage: watch EXPR")
+            raise DebugError(f"usage: {kind} EXPR")
         v = self.eval(arg)
         if v.loc is None or not v.loc.is_mem():
             raise DebugError(f"{arg} is not in memory (in a register or optimized out)")
         size = len(v.data) or 2
         self.bp_num += 1
         self.watches.append(dict(num=self.bp_num, expr=arg, addr=v.loc.addr(), size=size,
-                                 old=self.t.read_bytes(v.loc.addr(), size), type=v.type))
-        print(f"Watchpoint {self.bp_num}: {arg} (software: continue single-steps)")
+                                 old=self.t.read_bytes(v.loc.addr(), size), type=v.type,
+                                 kind=kind))
+        w = self.watches[-1]
+        if kind != "watch":
+            print(f"Hardware {'read' if kind == 'rwatch' else 'access (read/write)'} "
+                  f"watchpoint {self.bp_num}: {arg}")
+        elif w["addr"] // 2 + 1 >= (w["addr"] + size - 1) // 2:
+            print(f"Hardware watchpoint {self.bp_num}: {arg}")
+        else:
+            print(f"Watchpoint {self.bp_num}: {arg} (software: continue single-steps)")
+
+    def do_rwatch(self, arg):
+        """rwatch EXPR: stop when the program reads EXPR (hardware only)."""
+        self.do_watch(arg, "rwatch")
+
+    def do_awatch(self, arg):
+        """awatch EXPR: stop when the program reads or writes EXPR."""
+        self.do_watch(arg, "awatch")
 
     def do_commands(self, arg):
         """commands [N]: the commands to run when breakpoint N (default: the
@@ -1830,7 +1921,7 @@ class Debugger(cmd.Cmd):
             if not b["enabled"]:
                 out.append("disable $bpnum")
         for w in self.watches:
-            out.append(f"watch {w['expr']}")
+            out.append(f"{w['kind']} {w['expr']}")
         with open(os.path.expanduser(m.group(1)), "w") as f:
             f.write("".join(ln + "\n" for ln in out))
         print(f"Saved to file '{m.group(1)}'.")
@@ -1874,7 +1965,9 @@ class Debugger(cmd.Cmd):
             if not self.bps and not self.watches:
                 print("No breakpoints or watchpoints.")
             for w in self.watches:
-                print(f"{w['num']:<4}{'watch':<8}{'y':<4}X:{w['addr'] // 2:04x}  {w['expr']}")
+                kind = {"watch": "hw watch" if self.hw_watch() is w else "watch",
+                        "rwatch": "read watch", "awatch": "acc watch"}[w["kind"]]
+                print(f"{w['num']:<4}{kind:<11}{'y':<4}X:{w['addr'] // 2:04x}  {w['expr']}")
             for b in self.bps:
                 print(f"{b['num']:<4}{'tbreak' if b['temp'] else 'break':<8}"
                       f"{'y' if b['enabled'] else 'n':<4}P:{b['addr']:06x}  {b['desc']}"

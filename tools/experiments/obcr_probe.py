@@ -13,6 +13,7 @@ p = dp.Probe(); p.init()
 
 def in_app():
     p.cmd([dp.CMD_HALT])
+    p.read_reg(PC)                  # the first read after connecting can be stale
     return p.read_reg(PC) < 0x1000
 
 for v in cands:
