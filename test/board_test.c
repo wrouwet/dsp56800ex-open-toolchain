@@ -553,6 +553,17 @@ int main(void)
     row("dab_phase", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_mtpa((frac16)(in3[i].a & 0x3fff), in3[i].b), ASM(mc_mtpa)((frac16)(in3[i].a & 0x3fff), in3[i].b));
+            cmp16(mc_mtpa(in3[i].c, err[i]), ASM(mc_mtpa)(in3[i].c, err[i]));     /* clamps, saturates */
+        }
+        cmp16(mc_mtpa((frac16)-32768, (frac16)-32768), ASM(mc_mtpa)((frac16)-32768, (frac16)-32768));
+        TIME(sink = mc_mtpa(8192, in3[i_].b), cc);
+        TIME(sink = ASM(mc_mtpa)(8192, in3[i_].b), ca);
+    }
+    row("mtpa", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_df22_t fc, fa;
         for (int16_t i = 0; i < N; i++) {
             frac16 r = (frac16)(in3[i].a & 0x7fff);

@@ -682,6 +682,31 @@ int main(void)
         if (w > 1.5 || wp > 3)
             fail = 1;
     }
+    /* MTPA: against the closed form in double, and against a brute-force
+     * search for the current angle with the most torque per ampere */
+    {
+        double w = 0, wb = 0;
+        for (int n = 0; n < 200000; n++) {
+            frac16 k = (frac16)(rand() % 32768), iq = (frac16)(rand() % 65536 - 32768);
+            double kk = q(k), qq = q(iq);
+            if (kk * kk + qq * qq >= 0.999)
+                continue;
+            w = fmax(w, fabs(q(mc_mtpa(k, iq)) - (kk - sqrt(kk * kk + qq * qq))) * 32768);
+        }
+        /* psi 0.5, Ld 0.3, Lq 0.8 (k = 0.5): T ~ psi iq + (Ld - Lq) id iq */
+        for (int n = 1; n <= 6; n++) {
+            double imag = 0.1 * n, best = -1, bid = 0;
+            for (double a = 0; a < M_PI / 2; a += 1e-5) {
+                double id = -imag * sin(a), iq2 = imag * cos(a), t = 0.5 * iq2 + (0.3 - 0.8) * id * iq2;
+                if (t > best) { best = t; bid = id; }
+            }
+            double iq2 = sqrt(imag * imag - bid * bid);
+            wb = fmax(wb, fabs(q(mc_mtpa(FRAC16(0.5), FRAC16(iq2))) - bid) * 32768);
+        }
+        printf("%-14s worst error %.2f LSB against the formula; %.2f LSB against a torque search\n", "mtpa", w, wb);
+        if (w > 1.5 || wb > 3)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

@@ -32,6 +32,7 @@ Built and tested with the open toolchain
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
@@ -77,6 +78,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
 | fw | 883 | 392 |
+| mtpa | 380 | 294 |
 | bemfdq | 2253 | 849 |
 | smo | 2055 | 778 |
 | ripple | 783 | 186 |
@@ -111,6 +113,7 @@ host):
 | iir1, ema | within the expected truncation of the fixed-point recursion |
 | mavg | exact (floor of the window mean) |
 | speed | settles within 1 LSB of step x 2^gsh, through the wrap-around, both directions |
+| mtpa | 1.00 LSB against the closed form; 0.89 LSB against a brute-force torque-per-ampere search |
 | fw | id stays 0 with voltage margin; at the limit settles on the id that puts the voltage at ulim (-0.1673 vs -0.1673) |
 | atan2 | 0.82 LSB |
 | df22, df23 | 1 LSB against the same recursion in double |

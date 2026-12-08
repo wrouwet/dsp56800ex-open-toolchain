@@ -1238,3 +1238,21 @@ mc_dab_phase_asm:
 dab_done:
         suba    #2,SP
         rts
+
+; frac16 mc_mtpa_asm(frac16 k, frac16 iq)
+; k in Y0, iq in Y1.
+mc_mtpa_asm:
+        adda    #2,SP
+        move.w  Y0,X:(SP)               ; k
+        mpy     Y0,Y0,A                 ; 2 k^2
+        mac     Y1,Y1,A                 ; + 2 iq^2
+        move.l  #2147483647,B
+        cmp     B,A
+        tgt     B,A
+        jsr     mc_sqrt_asm             ; Y0 = r
+        move.w  X:(SP),A                ; k
+        move.w  Y0,B
+        sub     B,A
+        move.w  A,Y0                    ; k - r, saturated
+        suba    #2,SP
+        rts

@@ -49,3 +49,11 @@ frac16 mc_fw(mc_fw_t *f, const mc_dq_t *u)
     int32_t e = (int32_t)f->ulim - mag;
     return mc_pi(&f->pi, e > 32767 ? 32767 : e < -32768 ? -32768 : (frac16)e);
 }
+
+frac16 mc_mtpa(frac16 k, frac16 iq)
+{
+    int64_t x = 2 * ((int64_t)mc_mul(k, k) + mc_mul(iq, iq));
+    frac16 r = mc_sqrt(x > 0x7fffffff ? 0x7fffffff : (frac32)x);
+    int32_t id = (int32_t)k - r;
+    return id < -32768 ? -32768 : id > 32767 ? 32767 : (frac16)id;
+}

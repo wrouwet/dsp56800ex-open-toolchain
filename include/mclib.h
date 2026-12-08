@@ -198,6 +198,15 @@ typedef struct {
 frac16 mc_fw(mc_fw_t *f, const mc_dq_t *u);
 frac16 mc_fw_asm(mc_fw_t *f, const mc_dq_t *u);
 
+/* MTPA for an interior PMSM (maximum torque per ampere; TI / ST / NXP
+ * MTPA): with dL = Lq - Ld > 0 the optimum satisfies
+ * dL id^2 - psi id - dL iq^2 = 0, i.e. id = k - sqrt(k^2 + iq^2) with
+ * k = psi / (2 dL) in the current scale (computed once). Here
+ *   id = sat(k - mc_sqrt(min(2 (k^2 + iq^2), 2^31 - 1))),
+ * valid while k^2 + iq^2 < 1. */
+frac16 mc_mtpa(frac16 k, frac16 iq);
+frac16 mc_mtpa_asm(frac16 k, frac16 iq);
+
 /* ---- BEMF observer in the estimated dq frame (AMCLIB_PMSMBemfObsrvDQ,
  * TI/ST sensorless FOC) ---- */
 /* A current model of the motor runs beside it; PI controllers on the
