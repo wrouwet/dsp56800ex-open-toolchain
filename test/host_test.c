@@ -879,6 +879,44 @@ int main(void)
         if (w > 2 || !ok)
             fail = 1;
     }
+    /* Hall: a rotor at constant speed (forward, then reverse, then
+     * stopped) with the usual 120-degree sensor sequence; between edges the
+     * angle must follow, and w must drop to 0 after maxcnt */
+    {
+        static const int seq[6] = {1, 3, 2, 6, 4, 5};
+        mc_hall_t h = {{0}, 0, 0, 0, 0, 0, 2000};
+        for (int sct = 0; sct < 6; sct++)
+            h.tab[seq[sct]] = (frac16)(uint16_t)(sct * 10923 + 5461);
+        double ang = 0.05, worst = 0;
+        h.prev = 1;
+        h.base = 0;
+        int edges = 0, prevcode = 1, stall_ok = 0;
+        for (int k = 0; k < 30000; k++) {
+            double step = k < 12000 ? 0.0013 : k < 24000 ? -0.0021 : 0;
+            ang += step;
+            if (ang >= 2) ang -= 2;
+            if (ang < 0) ang += 2;
+            int code = seq[(int)(ang * 3) % 6];                 /* 6 sectors over 2 */
+            if (code != prevcode)
+                edges++;
+            prevcode = code;
+            frac16 th = mc_hall(&h, (frac16)code);
+            if (edges > 3 && ((k > 2000 && k < 12000) || (k > 14000 && k < 24000))) {
+                double e = q(th) - (ang > 1 ? ang - 2 : ang);
+                e -= 2 * floor((e + 1) / 2);
+                worst = fmax(worst, fabs(e) * 180);
+            }
+            if (k == 29999)
+                stall_ok = h.w == 0;
+        }
+        printf("%-14s angle within %.2f deg at constant speed (both ways); stall %s\n", "hall", worst,
+               stall_ok ? "ok" : "NOT DETECTED");
+        /* the edge is seen up to one sample late (0.38 deg at the reverse
+         * speed) and w = 10923 / cnt is truncated (68 for 68.7: 0.6 deg
+         * over a sector) */
+        if (worst > 1.5 || !stall_ok)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

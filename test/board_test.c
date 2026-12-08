@@ -544,6 +544,23 @@ int main(void)
     row("ato", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_hall_t hc = {{5461, 5461, 27307, 16384, -10923, -32768, -21845, 0}, 0, 0, 0, 1, 0, 300}, ha = hc;
+        for (int16_t i = 0; i < N * 4; i++) {
+            int16_t code = (int16_t)((err[i & (N - 1)] >> 4) & 7);
+            if ((i & 7) != 0)
+                code = hc.prev;                                 /* mostly no edge */
+            if (i == 500)
+                hc.cnt = ha.cnt = 32766;                        /* cap */
+            cmp16(mc_hall(&hc, code), ASM(mc_hall)(&ha, code));
+            if (hc.w != ha.w || hc.cnt != ha.cnt || hc.base != ha.base)
+                bad++;
+        }
+        TIME(sink = mc_hall(&hc, hc.prev), cc);
+        TIME(sink = ASM(mc_hall)(&ha, ha.prev), ca);
+    }
+    row("hall (no edge)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_speed_t sc = {0, 0, 4, 2}, sa = sc, gc = {0, 0, 0, 4}, ga = gc, hc = {0, 0, 15, 0}, ha = hc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_speed(&sc, err[i]), ASM(mc_speed)(&sa, err[i]));

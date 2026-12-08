@@ -1504,3 +1504,85 @@ mc_integ_asm:
         move.l  A10,X:(R2)              ; wraps
         move.w  A1,Y0
         rts
+
+; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
+; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
+; X0 = cnt throughout.
+mc_hall_asm:
+        lsra    R2
+        move.w  X:(R2+10),X0            ; cnt
+        cmp.w   #32767,X0
+        beq     hall_cnt
+        add.w   #1,X0
+hall_cnt:
+        move.w  X:(R2+11),Y1            ; prev
+        move.w  Y0,A
+        move.w  Y1,B
+        cmp     A,B
+        beq     hall_same
+        move.w  Y0,X:(R2+11)            ; prev = code
+        move.w  Y0,A0
+        clr.w   A1
+        move.l  A10,R1
+        tfra    R2,R0
+        adda    R1,R0                   ; &tab[code]
+        move.w  Y1,B0
+        clr.w   B1
+        move.l  B10,R1
+        tfra    R2,R3
+        adda    R1,R3                   ; &tab[prev]
+        move.w  X:(R0),A
+        move.w  X:(R3),B
+        sub     B,A
+        move.w  A1,Y1                   ; d, wrapped
+        move.w  Y1,A
+        asr     A
+        add     B,A
+        move.w  A1,X:(R2+12)            ; base = tab[prev] + d / 2, wrapped
+        cmp.w   #2,X0
+        blt     hall_q1
+        move.l  #10923,B
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     X0,B
+        move.w  B0,Y0                   ; q = 10923 / cnt
+        bra     hall_sign
+hall_q1:
+        move.w  #10923,Y0
+hall_sign:
+        tst.w   Y1
+        bge     hall_w
+        move.w  Y0,A
+        neg     A
+        move.w  A1,Y0                   ; -q
+hall_w:
+        move.w  Y0,X:(R2+9)             ; w
+        clr.w   X0                      ; cnt = 0
+        bra     hall_out
+hall_same:
+        move.w  X:(R2+13),A             ; maxcnt
+        move.w  X0,B
+        cmp     A,B
+        ble     hall_out
+        clr.w   Y0
+        move.w  Y0,X:(R2+9)             ; stalled: w = 0
+hall_out:
+        move.w  X0,X:(R2+10)            ; cnt
+        move.w  X:(R2+9),Y0             ; w
+        mpy     X0,Y0,A
+        asr     A                       ; w cnt (integer, in A10)
+        move.l  #10923,B
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,Y0                   ; ext
+        move.w  X:(R2+12),A             ; base
+        move.w  Y0,B
+        add     B,A
+        move.w  A1,Y0                   ; theta, wrapped
+        move.w  Y0,X:(R2+8)
+        rts

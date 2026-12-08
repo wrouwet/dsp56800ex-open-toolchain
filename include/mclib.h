@@ -454,4 +454,27 @@ typedef struct {
 } mc_ato_t;
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
 frac16 mc_ato_asm(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
+
+/* ---- Hall sensors: angle and speed with interpolation (ST MC SDK,
+ * TI / Microchip BLDC and PMSM with Hall sensors) ---- */
+/* tab[code] is the angle of the middle of the sector for each Hall code
+ * 0..7 (Q15 angle, 10923 = 60 degrees; unused codes: anything). Per call,
+ * with code the current Hall state:
+ *   cnt = min(cnt + 1, 32767)
+ *   code changed: d = tab[code] - tab[prev] (wrapped), base = tab[prev] +
+ *     floor(d / 2) (the sector edge), w = 10923 / cnt (truncated), negated
+ *     for d < 0; cnt = 0; prev = code
+ *   else, cnt > maxcnt: w = 0 (stalled)
+ *   theta = base + clamp(w cnt, -10923, 10923)   (wrapped)
+ * w is the speed in angle per sample. Returns theta. Word offsets: 0 tab,
+ * 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt. */
+typedef struct {
+    frac16 tab[8];
+    frac16 theta, w;
+    int16_t cnt, prev;
+    frac16 base;
+    int16_t maxcnt;
+} mc_hall_t;
+frac16 mc_hall(mc_hall_t *h, int16_t code);
+frac16 mc_hall_asm(mc_hall_t *h, int16_t code);
 #endif
