@@ -748,6 +748,26 @@ int main(void)
     row("enc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_speedpr_t sc = {32767UL * 400, 0, 0, 0}, sa = sc;
+        mc_speedpr_t uc = {0x7fffffffUL, 0, 0, 0}, ua = uc;
+        uint16_t t = 0;
+        for (int16_t i = 0; i < N * 4; i++) {
+            int16_t j = i & (N - 1);
+            t += (uint16_t)(i & 512 ? 4000 : (in3[j].a & 0x3ff));       /* slow stretches stall */
+            int16_t e = (err[j] & 3) == 0;
+            cmp16(mc_speedpr(&sc, t, e), ASM(mc_speedpr)(&sa, t, e));
+            cmp16(mc_speedpr(&uc, (uint16_t)in3[j].b, e), ASM(mc_speedpr)(&ua, (uint16_t)in3[j].b, e));
+            if (sc.prev != sa.prev || sc.stall != sa.stall || uc.prev != ua.prev || uc.stall != ua.stall)
+                bad++;
+            h16(sc.stall);
+        }
+        sc.stall = sa.stall = 0;
+        TIME(sink = mc_speedpr(&sc, (uint16_t)(sc.prev + 1000 + (err[i_] & 255)), i_ & 1), cc);
+        TIME(sink = ASM(mc_speedpr)(&sa, (uint16_t)(sa.prev + 1000 + (err[i_] & 255)), i_ & 1), ca);
+    }
+    row("speedpr", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_curmod_t cc_ = {0, 164, 13362, 8, 0, 0, 0}, ca_ = cc_;
         mc_curmod_t dc = {0, 32767, 32767, 0, 0, 0, 0}, da = dc;
         for (int16_t i = 0; i < N * 2; i++) {

@@ -709,6 +709,25 @@ typedef struct {
 frac16 mc_enc(mc_enc_t *e, uint16_t cnt);
 frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt);
 
+/* Speed from the capture period (TI SPEED_PR; Hall, low-resolution
+ * encoders, tachometers). cap: free-running 16-bit timer at each call,
+ * edge: nonzero when cap is a captured edge. el = cap - prev (wrapped),
+ * q(p) = 32767 for p < 2 or k >= p 2^15, else trunc(k / p):
+ *   edge:    prev = cap; after a stall w = 0 and the stall ends, else
+ *            w = q(min(el, 32767))
+ *   no edge: (not stalled) el > 32767: stall, w = 0; else w = min(w, q(el))
+ *            (the speed falls as soon as an edge is late)
+ * k = speed (Q15) at a period of one tick, k < 2^31. Returns w. Word
+ * offsets: 0 k (long), 2 prev, 3 stall, 4 w. */
+typedef struct {
+    uint32_t k;
+    uint16_t prev;
+    int16_t stall;
+    frac16 w;
+} mc_speedpr_t;
+frac16 mc_speedpr(mc_speedpr_t *s, uint16_t cap, int16_t edge);
+frac16 mc_speedpr_asm(mc_speedpr_t *s, uint16_t cap, int16_t edge);
+
 /* Motor overload protection (I^2 t thermal image, as in drives' IEC
  * overload classes; ST MC SDK / TI / Infineon motor protection):
  *   i2 = sat(i i >> 15)                  current squared, Q15 (i per unit)

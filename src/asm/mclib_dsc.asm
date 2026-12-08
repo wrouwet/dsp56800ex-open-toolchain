@@ -2243,6 +2243,65 @@ cm_we:  move.w  Y0,X:(R2+7)
         suba    #2,SP
         rts
 
+; frac16 mc_speedpr_asm(mc_speedpr_t *s, uint16_t cap, int16_t edge)
+; mc_speedpr_t, word offsets: 0 k (long), 2 prev, 3 stall, 4 w.
+mc_speedpr_asm:
+        lsra    R2
+        move.w  X:(R2+2),X0             ; prev
+        tst.w   Y1
+        beq     sp_noedge
+        move.w  Y0,X:(R2+2)             ; prev = cap
+        sub     X0,Y0                   ; el
+        move.w  X:(R2+3),X0
+        tst.w   X0
+        bne     sp_unstall
+        tst.w   Y0
+        bge     sp_e1
+        move.w  #32767,Y0               ; el > 32767
+sp_e1:  bsr     sp_q
+        move.w  Y0,X:(R2+4)
+        rts
+sp_unstall:
+        move.w  #0,X:(R2+3)
+        bra     sp_zero
+sp_noedge:
+        sub     X0,Y0                   ; el
+        move.w  X:(R2+3),X0
+        tst.w   X0
+        bne     sp_ret                  ; stalled
+        tst.w   Y0
+        bge     sp_n1
+        move.w  #1,X:(R2+3)             ; el > 32767: stall
+sp_zero:
+        move.w  #0,X:(R2+4)
+        move.w  #0,Y0
+        rts
+sp_n1:  bsr     sp_q
+        move.w  X:(R2+4),X0
+        cmp.w   X0,Y0
+        bge     sp_ret
+        move.w  Y0,X:(R2+4)             ; w = min(w, q(el))
+sp_ret: move.w  X:(R2+4),Y0
+        rts
+; Y0 = q(Y0) (0 .. 32767) for k at X:(R2); uses A, B, Y1
+sp_q:   cmp.w   #2,Y0
+        blt     sq_sat
+        move.l  X:(R2),A                ; k
+        move.w  Y0,B
+        asr     B                       ; p << 15
+        cmp     B,A
+        bge     sq_sat
+        tfr     A,B
+        asl     B
+        bfclr   #1,SR
+        move.w  Y0,Y1
+        rep     #16
+        div     Y1,B
+        move.w  B0,Y0
+        rts
+sq_sat: move.w  #32767,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

@@ -514,6 +514,63 @@ int main(void)
             fail = 1;
     }
 
+    /* Speed from the period: a pulse train decelerating to a stop, then
+     * restarting (calls every 37 ticks, edges captured between calls).
+     * At each edge w = trunc(k / period); between edges w never exceeds
+     * k / (time since the edge); the stall is flagged once an edge is
+     * 32768 ticks late (each of the slowest periods) and the first edge
+     * after it gives 0. */
+    {
+        mc_speedpr_t s = {32767UL * 400, 0, 0, 0};     /* w = 1.0 at 400 ticks */
+        uint32_t t = 0, last = 0, next = 400;
+        double per = 400;
+        int bad = 0, stalls = 0, restart = 0, phase = 0, expect = 0, late = 0;
+        for (long k = 0; k < 120000; k++) {
+            t += 37;
+            int edge = 0;
+            uint16_t cap = (uint16_t)t;
+            if (t >= next) {
+                edge = 1;
+                cap = (uint16_t)next;
+                last = next;
+                if (phase == 0 && per > 40000) {
+                    phase = 1;                      /* stopped: restart */
+                    per = 2000;
+                }
+                per = phase == 0 ? per * 1.02 : per > 500 ? per * 0.97 : per;
+                next += (uint32_t)per;
+            }
+            int16_t st0 = s.stall;
+            frac16 w = mc_speedpr(&s, cap, (int16_t)edge);
+            uint32_t el = t - last;
+            if (!s.stall && !edge && el > 1 && w > (frac16)fmin(32767, 32767.0 * 400 / el))
+                bad++;
+            if (s.stall && !st0)
+                stalls++;
+            if (edge && st0 && w == 0)
+                restart++;
+            if (edge)
+                late = 0;
+            else if (el > 32767 && !late) {
+                late = 1;                           /* an edge 32768 ticks late */
+                expect++;
+            }
+        }
+        /* exactness at edges: a constant train */
+        mc_speedpr_t c = {32767UL * 400, 0, 0, 0};
+        int exact = 1;
+        for (uint16_t p = 300; p < 30000; p += 997) {
+            mc_speedpr(&c, (uint16_t)(c.prev + p), 1);
+            if (c.w != (frac16)(p < 400 ? 32767 : 32767UL * 400 / p))
+                exact = 0;
+        }
+        printf("%-14s exact at edges; between edges never above k / elapsed (%d violations); "
+               "%d stalls (%d periods over 32767 ticks), %d restarts from 0\n", "speedpr", bad, stalls,
+               expect, restart);
+        if (bad || stalls != expect || restart != expect || expect == 0 || !exact)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */

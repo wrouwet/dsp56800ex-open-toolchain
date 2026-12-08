@@ -63,6 +63,7 @@ Built and tested with the open toolchain
 | `mc_spll1` | single-phase grid PLL: SOGI quadrature generator tuned to the PLL's frequency, then SRF PLL |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
 | `mc_enc` | quadrature encoder: position modulo any counts per revolution, electrical angle, speed (M method) |
+| `mc_speedpr` | speed from the capture period (Hall, tachometer): k / period at edges, falls as soon as an edge is late, stall detection |
 | `mc_i2t` | motor overload protection: I^2 t thermal image (first-order heating), trip with hysteresis |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
@@ -134,6 +135,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ato | 835 | 406 |
 | hall (between edges) | 90 | 78 |
 | enc | 79 | 77 |
+| speedpr | 434 | 125 |
 | i2t | 74 | 45 |
 | notch (design) | 324 | 218 |
 
@@ -188,6 +190,7 @@ host):
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |
 | enc | theta within 1.01 LSB of pp 2^16 (count mod cpr) / cpr (truncation and the rounding of kth), w within 0.95 LSB of d pp 2^16 / cpr; 5 line counts (1000 .. 32767 counts), both directions, through the counter wrap |
+| speedpr | exact (trunc(k / period)) at every edge; between edges never above k / elapsed time; a train slowing to a stop: each of the 11 periods over 32767 ticks flags a stall and the next edge restarts from 0 |
 | i2t | within 0.57 LSB of a double first-order model (3 time constants, random currents and steps); trip at 1.5x nominal after 879 samples (analytic 880), clears after 120 (120) |
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
