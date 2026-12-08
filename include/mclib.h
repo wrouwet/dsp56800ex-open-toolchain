@@ -448,6 +448,29 @@ void mc_ripple_asm(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out);
 frac16 mc_pfc_iref(frac16 vpi, frac16 vin, frac16 vrms);
 frac16 mc_pfc_iref_asm(frac16 vpi, frac16 vin, frac16 vrms);
 
+/* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
+ * polarity of vac with a dead band around the zero crossing and hysteresis,
+ *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth
+ *   pol +1 -> 0 when vac < vth >> 1, pol -1 -> 0 when vac > -(vth >> 1)
+ * (both in one call when vac jumps across), soft start of the fast leg
+ * after each change (lim = 0 on a change, then lim = sat(lim + step)
+ * every call, d clamped to 0 .. lim), and the swap of the fast leg's roles:
+ *   pol +1: the low-side fast switch boosts with duty d, the slow leg's
+ *           low-side switch is on; returns the high-side duty 32767 - d
+ *   pol -1: the high-side fast switch boosts; returns d
+ *   pol  0: all switches off (the caller disables the PWM); returns 0
+ * d is the boost duty from the current loop (0 .. 32767), vth 0 .. 32767.
+ * pol in the struct drives the slow leg. Word offsets: 0 vth, 1 step,
+ * 2 pol, 3 lim. */
+typedef struct {
+    frac16 vth;
+    frac16 step;
+    int16_t pol;
+    frac16 lim;
+} mc_ttpfc_t;
+frac16 mc_ttpfc(mc_ttpfc_t *t, frac16 vac, frac16 d);
+frac16 mc_ttpfc_asm(mc_ttpfc_t *t, frac16 vac, frac16 d);
+
 /* ---- dual active bridge, single phase shift (TI / Infineon DAB) ---- */
 /* The transferred power is P = Pmax 4 phi (1 - phi) with phi the phase
  * shift in units of pi (0 .. 1/2). Returns the phase for a power command

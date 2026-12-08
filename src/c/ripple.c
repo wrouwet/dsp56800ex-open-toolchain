@@ -37,3 +37,31 @@ frac16 mc_dab_phase(frac16 p)
     frac16 ph = (frac16)((32768 - s) >> 1);
     return p < 0 ? (frac16)-ph : ph;
 }
+
+frac16 mc_ttpfc(mc_ttpfc_t *t, frac16 vac, frac16 d)
+{
+    int16_t p = t->pol;
+    int32_t h = t->vth >> 1;
+    if (p > 0 && vac < h)
+        p = 0;
+    else if (p < 0 && vac > -h)
+        p = 0;
+    if (p == 0) {
+        if (vac > t->vth)
+            p = 1;
+        else if (vac < -t->vth)
+            p = -1;
+    }
+    if (p != t->pol) {
+        t->pol = p;
+        t->lim = 0;
+    }
+    if (p == 0)
+        return 0;
+    int32_t lim = (int32_t)t->lim + t->step;
+    t->lim = lim > 32767 ? 32767 : lim < -32768 ? -32768 : (frac16)lim;
+    int32_t u = d > t->lim ? t->lim : d;
+    if (u < 0)
+        u = 0;
+    return (frac16)(p > 0 ? 32767 - u : u);
+}

@@ -775,6 +775,24 @@ int main(void)
     row("pfc_iref", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
+        mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
+        for (int16_t i = 0; i < N * 4; i++) {
+            frac16 v = (i & 64) ? (frac16)(err[i & (N - 1)] >> 4) : in3[i & (N - 1)].a;
+            frac16 d = in3[i & (N - 1)].b;
+            cmp16(mc_ttpfc(&tc, v, d), ASM(mc_ttpfc)(&ta, v, d));
+            cmp16(mc_ttpfc(&uc, err[i & (N - 1)], d), ASM(mc_ttpfc)(&ua, err[i & (N - 1)], d));
+            if (tc.pol != ta.pol || tc.lim != ta.lim || uc.pol != ua.pol || uc.lim != ua.lim)
+                bad++;
+            if ((i & 255) == 0)
+                uc.vth = ua.vth = in3[i & (N - 1)].c & 0x7fff;
+        }
+        TIME(sink = mc_ttpfc(&tc, 20000, err[i_]), cc);
+        TIME(sink = ASM(mc_ttpfc)(&ta, 20000, err[i_]), ca);
+    }
+    row("ttpfc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_droop_t dc = {0, 0, 16384, 29491, 3277, 6554, 4, 0, 0}, da = dc;
         mc_droop_t gc = {0, 0, -32768, 32767, 32767, -32768, 0, 0, 0}, ga = gc;
         for (int16_t i = 0; i < N; i++) {

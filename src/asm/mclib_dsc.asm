@@ -1407,6 +1407,68 @@ smo_clamp:
         move.w  B,X:(R0+14)             ; e, saturated
         rts
 
+; frac16 mc_ttpfc_asm(mc_ttpfc_t *t, frac16 vac, frac16 d)
+; mc_ttpfc_t, word offsets: 0 vth, 1 step, 2 pol, 3 lim.
+mc_ttpfc_asm:
+        lsra    R2
+        move.w  X:(R2+2),X0             ; p = pol
+        move.w  Y0,A                    ; vac << 16
+        move.w  X:(R2),B
+        asr     B
+        clr.w   B0                      ; (vth >> 1) << 16
+        tst.w   X0
+        beq     tt_zero
+        blt     tt_neg
+        cmp     B,A                     ; +1: vac < vth >> 1 ?
+        bge     tt_keep
+        bra     tt_off
+tt_neg: neg     B                       ; -1: vac > -(vth >> 1) ?
+        cmp     B,A
+        ble     tt_keep
+tt_off: move.w  #0,X0
+tt_zero:
+        move.w  X:(R2),B                ; vth << 16
+        cmp     B,A
+        ble     tt_z2
+        move.w  #1,X0
+        bra     tt_keep
+tt_z2:  neg     B
+        cmp     B,A
+        bge     tt_keep
+        move.w  #-1,X0
+tt_keep:
+        move.w  X:(R2+2),Y0
+        cmp.w   X0,Y0
+        beq     tt_same
+        move.w  X0,X:(R2+2)
+        move.w  #0,X:(R2+3)
+tt_same:
+        tst.w   X0
+        beq     tt_ret0
+        move.w  X:(R2+3),A              ; lim << 16
+        move.w  X:(R2+1),Y0
+        add     Y0,A                    ; lim + step
+        move.w  A,Y0                    ; saturated
+        move.w  Y0,X:(R2+3)
+        move.w  Y1,A                    ; d
+        move.w  Y0,B
+        cmp     B,A
+        tgt     B,A                     ; min(d, lim)
+        tst     A
+        bge     tt_pos
+        clr     A
+tt_pos: tst.w   X0
+        blt     tt_ret
+        move.w  #32767,B
+        sub     A,B
+        move.w  B1,Y0
+        rts
+tt_ret: move.w  A1,Y0
+        rts
+tt_ret0:
+        move.w  #0,Y0
+        rts
+
 ; frac16 mc_pfc_iref_asm(frac16 vpi, frac16 vin, frac16 vrms)
 ; vpi in Y0, vin in Y1, vrms in A. vin goes through ripple_one in a stack
 ; slot (in place).

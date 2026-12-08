@@ -1025,6 +1025,41 @@ int main(void)
         if (bad || worst * 32768 > 40)      /* den = floor(0.36 * 2^15): 0.01 % */
             fail = 1;
     }
+    /* Totem-pole PFC: 10 line cycles with noise of +-vth/4: two polarity
+     * changes per half cycle (into the dead band and out), no chatter; dead
+     * band where |vac| < vth; soft start reaches the command in
+     * ceil(d / step) calls; complementary duty in the positive half. */
+    {
+        uint32_t g = 4242;
+        mc_ttpfc_t t = {1000, 512, 0, 0};
+        int changes = 0, bad = 0, prev = 0;
+        long since = 0, ramp_bad = 0;
+        for (long k = 0; k < 4000; k++) {
+            g = g * 1664525u + 1013904223u;
+            int noise = (int)(g >> 16) % 501 - 250;
+            frac16 vac = (frac16)(30000 * sin(2 * M_PI * k / 400) + noise);
+            frac16 out = mc_ttpfc(&t, vac, 20000);
+            if (t.pol != prev) {
+                changes++;
+                since = 0;
+            }
+            prev = t.pol;
+            since++;
+            if (t.pol == 0 && out != 0)
+                bad++;
+            if ((t.pol > 0 && vac < 0) || (t.pol < 0 && vac > 0) || (t.pol == 0 && abs(vac) > 1000))
+                bad++;
+            if (t.pol) {
+                long u = since * 512 < 20000 ? since * 512 : 20000;
+                if (out != (t.pol > 0 ? 32767 - u : u))
+                    ramp_bad++;
+            }
+        }
+        printf("%-14s %d polarity changes in 10 line cycles (40 expected), %d wrong, %ld soft-start "
+               "errors\n", "ttpfc", changes, bad, ramp_bad);
+        if (changes != 40 || bad || ramp_bad)
+            fail = 1;
+    }
     /* DAB phase: against the inverse in double; P(phi) must return p */
     {
         double w = 0, wp = 0;
