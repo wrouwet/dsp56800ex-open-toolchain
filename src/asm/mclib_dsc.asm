@@ -1505,6 +1505,57 @@ mc_integ_asm:
         move.w  A1,Y0
         rts
 
+; frac16 mc_pr_asm(mc_pr_t *p, frac16 e)
+; Word offsets: 0 v1 (long), 2 v2 (long), 4 kp, 5 krt, 6 wt, 7 lim.
+; m(x) = floor(wt x / 2^15) = 2 wt xh + floor(2 wt xl / 2^16): MPYSU with
+; the low word unsigned, shifted down, then MAC with the high word.
+mc_pr_asm:
+        lsra    R2
+        move.w  X:(R2+6),X0             ; wt
+        move.w  X:(R2+2),Y1             ; v2 low
+        mpysu   X0,Y1,A
+        asr16   A,A
+        move.w  X:(R2+3),Y1             ; v2 high
+        mac     X0,Y1,A                 ; m(v2)
+        move.w  X:(R2+5),Y1             ; krt
+        mpy     Y1,Y0,B                 ; 2 krt e
+        sub     A,B
+        move.l  X:(R2),A
+        add     A,B                     ; v1 + 2 krt e - m(v2)
+        move.w  X:(R2+7),A              ; L
+        cmp     A,B
+        tgt     A,B
+        neg     A
+        cmp     A,B
+        tlt     A,B
+        move.l  B10,X:(R2)              ; v1
+        move.w  B0,Y1
+        mpysu   X0,Y1,A
+        asr16   A,A
+        move.w  B1,Y1
+        mac     X0,Y1,A                 ; m(v1)
+        move.l  X:(R2+2),B
+        add     A,B
+        move.w  X:(R2+7),A
+        cmp     A,B
+        tgt     A,B
+        neg     A
+        cmp     A,B
+        tlt     A,B
+        move.l  B10,X:(R2+2)            ; v2
+        move.w  X:(R2+4),Y1             ; kp
+        mpy     Y1,Y0,A                 ; 2 kp e
+        move.l  X:(R2),B
+        add     B,A
+        move.w  X:(R2+7),B
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.

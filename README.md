@@ -23,6 +23,7 @@ Built and tested with the open toolchain
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
+| `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_ema` | exponential moving average, Q31 accumulator |
@@ -75,6 +76,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | deadtime | 824 | 215 |
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
+| pr | 655 | 82 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
 | ema (sh 4) | 111 | 61 |
@@ -129,6 +131,7 @@ host):
 | deadtime | exact against the clamp definition over the whole current range |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
+| pr | resonance at 200.10 samples per period for 200.08 expected (50 Hz at 10 kHz), amplitude x 1.0001 after 20 periods; closed loop with a first-order plant: steady error 0.0006 at 50 Hz and 0.0004 after a change to 60 Hz (P alone: 0.34); output and states stay within lim |
 | iir1, ema | within the expected truncation of the fixed-point recursion |
 | mavg | exact (floor of the window mean) |
 | speed | settles within 1 LSB of step x 2^gsh, through the wrap-around, both directions |

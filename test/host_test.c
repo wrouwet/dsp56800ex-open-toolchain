@@ -176,6 +176,74 @@ int main(void)
             fail = 1;
     }
 
+    /* PR: the resonant part rings at acos(1 - wt^2 / 2) per sample
+     * without growing or decaying much; in closed loop with a first-order
+     * plant it tracks a sinusoid with no steady-state error, also after
+     * the frequency (wt) changes from 50 to 60 Hz. */
+    {
+        mc_pr_t r = {0, 0, 0, 32767, 1029, 32767};      /* 50 Hz at 10 kHz */
+        double wt = 1029 / 32768.0, th = acos(1 - wt * wt / 2);
+        mc_pr(&r, 1000);
+        int first = -1, last = -1, ncross = 0;
+        double a0 = 0, a1 = 0;
+        int32_t prev = r.v1;
+        for (int k = 1; k < 4100; k++) {
+            mc_pr(&r, 0);
+            if ((prev < 0) != (r.v1 < 0)) {
+                if (first < 0)
+                    first = k;
+                last = k;
+                ncross++;
+            }
+            prev = r.v1;
+            if (k < 200)
+                a0 = fmax(a0, fabs((double)r.v1));
+            if (k >= 3900)
+                a1 = fmax(a1, fabs((double)r.v1));
+        }
+        double per = 2.0 * (last - first) / (ncross - 1), want = 2 * M_PI / th;
+        printf("%-14s period %.2f samples (acos model %.2f, 2 pi / wt %.2f), amplitude after 20 periods x %.4f\n",
+               "pr resonance", per, want, 2 * M_PI / wt, a1 / a0);
+        if (fabs(per - want) > 0.3 || fabs(a1 / a0 - 1) > 0.01)
+            fail = 1;
+
+        double worst[2], plain[2];
+        for (int withr = 0; withr < 2; withr++) {
+            mc_pr_t c = {0, 0, FRAC16(0.5), withr ? FRAC16(0.02) : 0, 1029, 32767};
+            double y = 0, ph = 0;
+            for (int part = 0; part < 2; part++) {
+                double f = part ? 60 : 50;
+                c.wt = (frac16)lrint(2 * M_PI * f / 10000 * 32768);
+                double we = 0;
+                for (int k = 0; k < 30000; k++) {
+                    ph += 2 * M_PI * f / 10000;
+                    double ref = 0.5 * sin(ph);
+                    frac16 u = mc_pr(&c, FRAC16(ref - y));
+                    if (k >= 30000 - 400)
+                        we = fmax(we, fabs(ref - y));
+                    y += 0.2 * (q(u) - y);
+                }
+                (withr ? worst : plain)[part] = we;
+            }
+        }
+        printf("%-14s steady error %.5f at 50 Hz, %.5f at 60 Hz (P only: %.4f, %.4f)\n", "pr loop",
+               worst[0], worst[1], plain[0], plain[1]);
+        if (worst[0] > 0.001 || worst[1] > 0.001)
+            fail = 1;
+        /* the states and the output stay within lim */
+        mc_pr_t s = {0, 0, 32767, 32767, 3000, 10000};
+        int ok = 1;
+        for (int k = 0; k < 5000; k++) {
+            frac16 u = mc_pr(&s, k & 64 ? 32767 : -32768);
+            if (u > 10000 || u < -10000 || s.v1 > 10000L << 16 || s.v1 < -(10000L << 16) ||
+                s.v2 > 10000L << 16 || s.v2 < -(10000L << 16))
+                ok = 0;
+        }
+        printf("%-14s output and states within lim: %s\n", "pr limit", ok ? "yes" : "NO");
+        if (!ok)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */

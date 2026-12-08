@@ -469,6 +469,24 @@ int main(void)
     row("integ", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_pr_t pc = {0, 0, 8000, 300, 2000, 30000}, pa = pc;
+        mc_pr_t qc = {0, 0, -32768, 32767, -32768, 32767}, qa = qc;
+        mc_pr_t rc = {0, 0, 16384, 4000, 0, 20000}, ra = rc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_pr(&pc, err[i] / 8), ASM(mc_pr)(&pa, err[i] / 8));
+            cmp16(mc_pr(&qc, err[i]), ASM(mc_pr)(&qa, err[i]));
+            rc.wt = ra.wt = in3[i].b;                   /* any frequency */
+            cmp16(mc_pr(&rc, err[i]), ASM(mc_pr)(&ra, err[i]));
+            if (pc.v1 != pa.v1 || pc.v2 != pa.v2 || qc.v1 != qa.v1 || qc.v2 != qa.v2 ||
+                rc.v1 != ra.v1 || rc.v2 != ra.v2)
+                bad++;
+        }
+        TIME(sink = mc_pr(&pc, err[i_] / 8), cc);
+        TIME(sink = ASM(mc_pr)(&pa, err[i_] / 8), ca);
+    }
+    row("pr", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_bemfdq_t oc = {{16384, 1638, 0, 32767, -32768, 0, 0}, {16384, 1638, 0, 32767, -32768, 0, 0},
                           32113, 6554, 3277, 16384, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, oa = oc;
         mc_bemfdq_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, {32767, 32767, 3, 20000, -20000, 0, 0},

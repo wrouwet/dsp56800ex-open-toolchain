@@ -18,6 +18,20 @@ frac16 mc_pi(mc_pi_t *p, frac16 err)
     return (frac16)(u >> 16);
 }
 
+static int64_t pr_m(frac16 wt, int32_t x)
+{
+    return ((int64_t)wt * x) >> 15;             /* floor */
+}
+
+frac16 mc_pr(mc_pr_t *p, frac16 e)
+{
+    int64_t L = (int64_t)p->lim * 65536;
+    p->v1 = (frac32)clamp64((int64_t)p->v1 + 2 * (int64_t)p->krt * e - pr_m(p->wt, p->v2), -L, L);
+    p->v2 = (frac32)clamp64((int64_t)p->v2 + pr_m(p->wt, p->v1), -L, L);
+    int64_t u = clamp64(2 * (int64_t)p->kp * e + p->v1, -L, L);
+    return (frac16)(u >> 16);
+}
+
 frac16 mc_iir1(mc_iir1_t *f, frac16 x)
 {
     int64_t s = (int64_t)f->b0 * x + (int64_t)f->b1 * f->x1 + (int64_t)f->a1 * f->y1;  /* Q29 */

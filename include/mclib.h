@@ -121,6 +121,26 @@ typedef struct {
 frac16 mc_pi(mc_pi_t *p, frac16 err);
 frac16 mc_pi_asm(mc_pi_t *p, frac16 err);
 
+/* Proportional-resonant controller (grid inverters: TI DigitalPower /
+ * solar SDK, Infineon, NXP; zero steady-state error on a sinusoid of
+ * frequency w). R(s) = kr s / (s^2 + w^2) as two integrators,
+ * discretised by symplectic Euler (resonance at acos(1 - wt^2 / 2) per
+ * sample, i.e. wt to 0.004 % at 50 Hz / 10 kHz); wt = w Ts may change
+ * every call (frequency adaptive, e.g. from a PLL). With
+ * m(x) = floor(wt x / 2^15) on a Q31 x and L = lim 2^16:
+ *   v1 = clamp(v1 + 2 krt e - m(v2), -L, L)
+ *   v2 = clamp(v2 + m(v1), -L, L)            (with the new v1)
+ *   u  = clamp(2 kp e + v1, -L, L) >> 16
+ * krt = kr Ts, wt, kp Q15; v1, v2 Q31; lim 0..32767. Harmonics: one
+ * controller per harmonic with wt scaled, outputs summed. Word offsets:
+ * 0 v1 (long), 2 v2 (long), 4 kp, 5 krt, 6 wt, 7 lim. */
+typedef struct {
+    frac32 v1, v2;
+    frac16 kp, krt, wt, lim;
+} mc_pr_t;
+frac16 mc_pr(mc_pr_t *p, frac16 e);
+frac16 mc_pr_asm(mc_pr_t *p, frac16 e);
+
 /* ---- filters (GDFLIB_FilterIIR1 / TI DCL_DF11) ---- */
 /* First-order IIR: y = b0 x + b1 x1 + a1 y1, coefficients Q15 / 2
  * (b0, b1, a1 as Q14: |coefficient| < 2), state Q15. */
