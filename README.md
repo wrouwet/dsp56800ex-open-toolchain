@@ -20,6 +20,7 @@ Built and tested with the open toolchain
 | `mc_sincos` | sin and cos of a Q15 angle (1.0 = pi), polynomial, error <= 3.5 LSB |
 | `mc_svm` | space-vector modulation, min-max (third-harmonic) injection |
 | `mc_cur3sh` | three-shunt current reconstruction (rebuilds the phase with the highest duty) |
+| `mc_1sh_pwm`, `mc_1sh_cur` | single-shunt sensing: measurement windows from the duties, pulse shifting to a minimum window, ADC trigger times, validity flag; currents from the two samples |
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
@@ -76,6 +77,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sincos | 184 | 147 |
 | svm | 415 | 108 |
 | cur3sh | 132 | 69 |
+| 1sh_pwm | 482 | 305 |
+| 1sh_cur | 79 | 60 |
 | deadtime | 824 | 215 |
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
@@ -134,6 +137,7 @@ host):
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
+| 1sh_pwm, 1sh_cur | simulated DC-link current over the period (300k random duties and currents, with ties): every pulse keeps its width; where ok is set (94 %) both windows are >= tmin, the samples at t1 and t2 are i[imax] and -i[imin], and the three currents come back exactly |
 | deadtime | exact against the clamp definition over the whole current range |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
@@ -160,7 +164,7 @@ host):
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
-| notch | coefficients within 3.04 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
+| notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |
 | spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |
 

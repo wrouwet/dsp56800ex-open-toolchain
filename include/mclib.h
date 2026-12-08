@@ -93,6 +93,39 @@ void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 void mc_cur3sh(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out);
 void mc_cur3sh_asm(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out);
 
+/* ---- single-shunt current sensing (ST MC SDK, NXP, TI single shunt) ---- */
+/* Centre-aligned PWM with signed edges as in the eFlexPWM (counter from
+ * -32768 to 32767, centre at 0): phase k is high from rise[k] = -d[k] to
+ * fall[k] = d[k] (duty 0..32767). In the first half the DC-link shunt
+ * carries +i[hi] while only the phase with the highest duty is on, then
+ * -i[lo] until the lowest one switches on. hi = first index of the
+ * largest duty, lo = last index of the smallest, mid the other one. A
+ * window shorter than tmin is widened by shifting a pulse (its width
+ * stays): sh = tmin - (d[hi] - d[mid]) > 0: rise[hi] = sat(-d[hi] - sh),
+ * fall[hi] = rise[hi] + 2 d[hi]; sl = tmin - (d[mid] - d[lo]) > 0:
+ * fall[lo] = sat(d[lo] + sl), rise[lo] = fall[lo] - 2 d[lo]. ADC
+ * triggers toff before each window ends: t1 = sat(-d[mid] - toff),
+ * t2 = sat(rise[lo] - toff). ok = 1 if both windows, as the edges
+ * stand, are at least tmin long:
+ *   min(rise[mid], fall[hi]) - rise[hi] >= tmin and
+ *   min(rise[lo], fall[mid], fall[hi]) - rise[mid] >= tmin,
+ * else 0 (pulses too short or at the period end: keep the previous
+ * currents). tmin, toff >= 0. Word offsets: 0 rise[3], 3 fall[3], 6 t1,
+ * 7 t2, 8 imax (hi), 9 imin (lo), 10 ok. */
+typedef struct {
+    frac16 rise[3], fall[3];
+    frac16 t1, t2;
+    int16_t imax, imin, ok;
+} mc_1sh_t;
+void mc_1sh_pwm(const mc_3ph_t *duty, frac16 tmin, frac16 toff, mc_1sh_t *o);
+void mc_1sh_pwm_asm(const mc_3ph_t *duty, frac16 tmin, frac16 toff, mc_1sh_t *o);
+
+/* The phase currents from the samples at t1 (s1 = i[imax]) and t2
+ * (s2 = -i[imin]) of the period o was set up for: i[imax] = s1,
+ * i[imin] = sat(-s2), the third = sat(s2 - s1). */
+void mc_1sh_cur(const mc_1sh_t *o, frac16 s1, frac16 s2, mc_3ph_t *i);
+void mc_1sh_cur_asm(const mc_1sh_t *o, frac16 s1, frac16 s2, mc_3ph_t *i);
+
 /* ---- dead-time compensation (ST / NXP / Microchip) ---- */
 /* Each phase's duty gains the dead-time voltage loss in the direction of
  * its current, with a linear zone around zero current against chatter:

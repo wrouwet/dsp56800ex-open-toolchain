@@ -296,6 +296,54 @@ int main(void)
             fail = 1;
     }
 
+    /* single shunt: simulate the DC-link current over the first half of
+     * the period with the edges returned. Every pulse keeps its width; the
+     * windows are at least tmin where ok is set (pulses too short or an
+     * edge at the period end clear it); the samples at t1 and t2 give i[imax] and -i[imin], and
+     * mc_1sh_cur rebuilds all three currents exactly. */
+    {
+        int widthbad = 0, winbad = 0, curbad = 0, clipped = 0, shifted = 0;
+        for (int k = 0; k < 300000; k++) {
+            mc_3ph_t d = {rnd16() & 0x7fff, rnd16() & 0x7fff, rnd16() & 0x7fff};
+            if (k & 1)
+                d.b = d.a + (rnd16() & 255) - 128 < 0 ? 0 : d.a;   /* near ties */
+            frac16 tmin = 1000 + (rnd16() & 1023), toff = tmin / 2;
+            mc_3ph_t i = {rnd16() / 4, rnd16() / 4, 0};
+            i.c = (frac16)(-i.a - i.b);
+            mc_1sh_t o;
+            mc_1sh_pwm(&d, tmin, toff, &o);
+            const frac16 *dv = &d.a, *iv = &i.a;
+            for (int p = 0; p < 3; p++)
+                if (o.fall[p] - o.rise[p] != 2 * dv[p])
+                    widthbad++;
+            int hi = o.imax, lo = o.imin, mid = 3 - hi - lo;
+            if (!o.ok) {
+                clipped++;
+                continue;
+            }
+            if (o.rise[hi] != -dv[hi] || o.rise[lo] != -dv[lo])
+                shifted++;
+            if (o.rise[mid] - o.rise[hi] < tmin || o.rise[lo] - o.rise[mid] < tmin)
+                winbad++;
+            int s[2], t[2] = {o.t1, o.t2};
+            for (int n = 0; n < 2; n++) {
+                s[n] = 0;
+                for (int p = 0; p < 3; p++)
+                    if (o.rise[p] <= t[n] && t[n] < o.fall[p])
+                        s[n] += iv[p];
+            }
+            mc_3ph_t r;
+            mc_1sh_cur(&o, (frac16)s[0], (frac16)s[1], &r);
+            if (s[0] != iv[hi] || s[1] != -iv[lo] || r.a != i.a || r.b != i.b || r.c != i.c)
+                curbad++;
+        }
+        printf("%-14s widths kept (%d bad), windows >= tmin (%d bad), currents rebuilt exactly "
+               "(%d bad); %d of 300000 shifted, %d not measurable (ok = 0)\n", "1sh", widthbad, winbad,
+               curbad, shifted, clipped);
+        if (widthbad || winbad || curbad || shifted < 10000 || clipped > 30000)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */

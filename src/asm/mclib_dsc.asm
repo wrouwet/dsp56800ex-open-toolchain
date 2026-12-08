@@ -1660,6 +1660,168 @@ mc_amerge_asm:
         add     A,Y0                    ; a + A1, wraps
         rts
 
+; void mc_1sh_pwm_asm(const mc_3ph_t *duty, frac16 tmin, frac16 toff,
+;                     mc_1sh_t *o)
+; Word offsets of o: 0 rise[3], 3 fall[3], 6 t1, 7 t2, 8 imax, 9 imin.
+; fall[k] holds d[k] until a shift, so d is read from there; R0, R1, R2
+; point at rise[hi], rise[lo], rise[mid].
+mc_1sh_pwm_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),A
+        move.w  A,X:(R3+3)
+        neg     A
+        move.w  A,X:(R3)
+        move.w  X:(R2+1),A
+        move.w  A,X:(R3+4)
+        neg     A
+        move.w  A,X:(R3+1)
+        move.w  X:(R2+2),A
+        move.w  A,X:(R3+5)
+        neg     A
+        move.w  A,X:(R3+2)
+        move.w  #0,X0                   ; hi: first of the largest
+        move.w  X:(R3+3),A
+        move.w  X:(R3+4),B
+        cmp     A,B
+        ble     sh1_h1
+        move.w  #1,X0
+        tfr     B,A
+sh1_h1:
+        move.w  X:(R3+5),B
+        cmp     A,B
+        ble     sh1_h2
+        move.w  #2,X0
+sh1_h2:
+        move.w  X0,X:(R3+8)
+        move.w  X0,A0
+        clr.w   A1
+        move.l  A10,R0
+        adda    R3,R0                   ; &rise[hi]
+        move.w  #2,X0                   ; lo: last of the smallest
+        move.w  X:(R3+5),A
+        move.w  X:(R3+4),B
+        cmp     A,B
+        bge     sh1_l1
+        move.w  #1,X0
+        tfr     B,A
+sh1_l1:
+        move.w  X:(R3+3),B
+        cmp     A,B
+        bge     sh1_l2
+        move.w  #0,X0
+sh1_l2:
+        move.w  X0,X:(R3+9)
+        move.w  X0,A0
+        clr.w   A1
+        move.l  A10,R1
+        adda    R3,R1                   ; &rise[lo]
+        move.w  #3,A
+        move.w  X:(R3+8),B
+        sub     B,A
+        sub     X0,A                    ; 3 - hi - lo
+        move.w  A1,X0
+        move.w  X0,A0
+        clr.w   A1
+        move.l  A10,R2
+        adda    R3,R2                   ; &rise[mid]
+        move.w  X:(R0+3),A              ; d[hi]
+        move.w  X:(R2+3),B              ; d[mid]
+        sub     B,A
+        move.w  Y0,B
+        sub     A,B                     ; sh = tmin - (d[hi] - d[mid])
+        ble     sh1_w1
+        move.w  X:(R0),A                ; -d[hi]
+        sub     B,A
+        move.w  A,X0                    ; rise[hi], saturated
+        move.w  X0,X:(R0)
+        move.w  X:(R0+3),A
+        asl     A
+        move.w  X0,B
+        add     B,A
+        move.w  A1,X:(R0+3)             ; fall[hi] = rise + 2 d
+sh1_w1:
+        move.w  X:(R2+3),A              ; d[mid]
+        move.w  X:(R1+3),B              ; d[lo]
+        sub     B,A
+        move.w  Y0,B
+        sub     A,B                     ; sl = tmin - (d[mid] - d[lo])
+        ble     sh1_w2
+        move.w  X:(R1+3),A              ; d[lo]
+        add     B,A
+        move.w  A,X0                    ; fall[lo], saturated
+        move.w  X:(R1+3),A
+        asl     A
+        move.w  X0,B
+        sub     A,B
+        move.w  X0,X:(R1+3)
+        move.w  B1,X:(R1)               ; rise[lo] = fall - 2 d
+sh1_w2:
+        move.w  X:(R2),A                ; -d[mid]
+        move.w  Y1,B
+        sub     B,A
+        move.w  A,X:(R3+6)              ; t1, saturated
+        move.w  X:(R1),A
+        sub     B,A
+        move.w  A,X:(R3+7)              ; t2, saturated
+        move.w  X:(R2),A                ; rise[mid]
+        move.w  X:(R0+3),B              ; fall[hi]
+        cmp     A,B
+        tlt     B,A
+        move.w  X:(R0),B                ; rise[hi]
+        sub     B,A
+        move.w  Y0,B
+        cmp     B,A
+        blt     sh1_bad                 ; window 1 < tmin
+        move.w  X:(R1),A                ; rise[lo]
+        move.w  X:(R2+3),B              ; fall[mid]
+        cmp     A,B
+        tlt     B,A
+        move.w  X:(R0+3),B              ; fall[hi]
+        cmp     A,B
+        tlt     B,A
+        move.w  X:(R2),B                ; rise[mid]
+        sub     B,A
+        move.w  Y0,B
+        cmp     B,A
+        blt     sh1_bad                 ; window 2 < tmin
+        move.w  #1,X:(R3+10)
+        rts
+sh1_bad:
+        move.w  #0,X:(R3+10)
+        rts
+
+; void mc_1sh_cur_asm(const mc_1sh_t *o, frac16 s1, frac16 s2, mc_3ph_t *i)
+mc_1sh_cur_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+8),X0             ; imax
+        move.w  X0,A0
+        clr.w   A1
+        move.l  A10,R0
+        adda    R3,R0
+        move.w  Y0,X:(R0)               ; i[imax] = s1
+        move.w  #3,B
+        sub     X0,B
+        move.w  X:(R2+9),X0             ; imin
+        sub     X0,B                    ; mid
+        move.w  X0,A0
+        clr.w   A1
+        move.l  A10,R0
+        adda    R3,R0
+        move.w  Y1,A
+        neg     A
+        move.w  A,X:(R0)                ; i[imin] = sat(-s2)
+        move.w  B1,A0
+        clr.w   A1
+        move.l  A10,R0
+        adda    R3,R0
+        move.w  Y1,A
+        move.w  Y0,B
+        sub     B,A
+        move.w  A,X:(R0)                ; i[mid] = sat(s2 - s1)
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.

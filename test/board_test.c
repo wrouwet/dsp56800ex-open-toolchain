@@ -772,6 +772,45 @@ int main(void)
     row("cur3sh", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_1sh_t oc, oa;
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t d = {in3[i].a & 0x7fff, in3[i].b & 0x7fff, in3[i].c & 0x7fff};
+            if (i & 1)
+                d.c = d.a;                              /* ties */
+            if (i & 2)
+                d.b = i & 4 ? 32767 : 0;                /* period ends */
+            frac16 tmin = i & 8 ? 32767 : err[i] & 4095, toff = i & 16 ? 32767 : tmin / 2;
+            mc_1sh_pwm(&d, tmin, toff, &oc);
+            ASM(mc_1sh_pwm)(&d, tmin, toff, &oa);
+            for (int16_t k = 0; k < 3; k++) {
+                cmp16(oc.rise[k], oa.rise[k]);
+                cmp16(oc.fall[k], oa.fall[k]);
+            }
+            cmp16(oc.t1, oa.t1);
+            cmp16(oc.t2, oa.t2);
+            cmp16(oc.imax, oa.imax);
+            cmp16(oc.imin, oa.imin);
+            cmp16(oc.ok, oa.ok);
+            frac16 s1 = i & 32 ? (frac16)-32768 : err[i], s2 = i & 64 ? (frac16)-32768 : in3[i].c;
+            mc_3ph_t rc, ra;
+            mc_1sh_cur(&oc, s1, s2, &rc);
+            ASM(mc_1sh_cur)(&oc, s1, s2, &ra);
+            cmp16(rc.a, ra.a);
+            cmp16(rc.b, ra.b);
+            cmp16(rc.c, ra.c);
+        }
+        frac16 tm = 1500;
+        TIME(mc_1sh_pwm(&in3[i_], tm, 700, &oc), cc);   /* timing only (in3 has negative duties) */
+        TIME(ASM(mc_1sh_pwm)(&in3[i_], tm, 700, &oa), ca);
+        row("1sh_pwm", cc, ca, loop, bad - b0);
+        b0 = bad;
+        mc_3ph_t rc;
+        TIME(mc_1sh_cur(&oc, err[i_], in3[i_].a, &rc), cc);
+        TIME(ASM(mc_1sh_cur)(&oc, err[i_], in3[i_].a, &rc), ca);
+    }
+    row("1sh_cur", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_dtc_t c1 = {655, 16384, 3}, c2 = {32767, 32767, 4}, c3 = {0, -32768, 0};
         for (int16_t i = 0; i < N; i++) {
             const mc_dtc_t *c = i & 1 ? &c1 : i & 2 ? &c2 : &c3;
