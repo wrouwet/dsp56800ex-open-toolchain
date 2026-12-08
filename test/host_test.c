@@ -1250,6 +1250,47 @@ int main(void)
         if (bad || w > 6)
             fail = 1;
     }
+    /* LUT2D: against exact bilinear interpolation of the table in double
+     * (random full-range tables, several sizes; the floor in each of the
+     * three steps), and a 33 x 17 map of a smooth function against it */
+    {
+        static frac16 t[33 * 17];
+        static const int16_t sz[4][2] = {{0, 0}, {5, 4}, {2, 6}, {4, 1}};
+        uint32_t g = 99;
+#define R16() (g = g * 1664525u + 1013904223u, (int16_t)(g >> 16))
+        double wb = 0, wf = 0;
+        for (int s = 0; s < 4; s++) {
+            int nx = sz[s][0], ny = sz[s][1], w = (1 << nx) + 1;
+            for (int j = 0; j < w * ((1 << ny) + 1); j++)
+                t[j] = R16();
+            mc_lut2d_t l = {t, (int16_t)nx, (int16_t)ny};
+            for (int k = 0; k < 200000; k++) {
+                frac16 x = R16(), y = R16();
+                unsigned ux = (unsigned)(x + 32768), uy = (unsigned)(y + 32768);
+                double gx = ux / 65536.0 * (1 << nx), gy = uy / 65536.0 * (1 << ny);
+                int ix = (int)gx, iy = (int)gy;
+                double fx = gx - ix, fy = gy - iy;
+                const frac16 *p = t + iy * w + ix;
+                double r0 = p[0] + (p[1] - p[0]) * fx, r1 = p[w] + (p[w + 1] - p[w]) * fx;
+                wb = fmax(wb, fabs(mc_lut2d(&l, x, y) - (r0 + (r1 - r0) * fy)));
+            }
+        }
+        for (int j = 0; j <= 16; j++)
+            for (int i = 0; i <= 32; i++)
+                t[j * 33 + i] = FRAC16(0.8 * sin(M_PI * (i / 16.0 - 1) / 2) * cos(M_PI * (j / 8.0 - 1) / 2));
+        mc_lut2d_t l = {t, 5, 4};
+        for (int k = 0; k < 200000; k++) {
+            frac16 x = R16(), y = R16();
+            wf = fmax(wf, fabs(q(mc_lut2d(&l, x, y)) - 0.8 * sin(M_PI * q(x) / 2) * cos(M_PI * q(y) / 2)) * 32768);
+        }
+#undef R16
+        /* the map's own interpolation error, h^2 / 8 |f''| per axis: 31 + 126 LSB */
+        printf("%-14s within %.3f LSB of bilinear interpolation in double (random full-range tables, "
+               "4 sizes); 33 x 17 map of sin x cos y within %.1f LSB (grid error bound 158)\n", "lut2d",
+               wb, wf);
+        if (wb >= 2 || wf > 160)
+            fail = 1;
+    }
     /* integrator: a constant input ramps by k x per sample; a sine gives
      * -cos / w; a speed integrates into a wrapping angle */
     {

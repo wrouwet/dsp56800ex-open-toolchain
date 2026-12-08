@@ -62,6 +62,21 @@ frac16 mc_div_asm(frac16 x, frac16 y);
 frac16 mc_lut1d(const frac16 *tab, frac16 x, int16_t n);
 frac16 mc_lut1d_asm(const frac16 *tab, frac16 x, int16_t n);
 
+/* 2-D lookup table with bilinear interpolation (GFLIB_Lut2D; flux,
+ * inductance and efficiency maps): (2^ny + 1) rows of 2^nx + 1 entries,
+ * row by row, x and y each spanning -1 .. 1 (nx, ny 0..15, table under
+ * 32K words). i, f for x and y as in mc_lut1d, with
+ * L(t0, t1, f) = t0 + floor((t1 - t0) f / 2^16) and w = 2^nx + 1:
+ *   p = tab + iy w + ix
+ *   r0 = L(p[0], p[1], fx), r1 = L(p[w], p[w + 1], fx), y = L(r0, r1, fy)
+ * Word offsets: 0 tab (long), 2 nx, 3 ny. */
+typedef struct {
+    const frac16 *tab;
+    int16_t nx, ny;
+} mc_lut2d_t;
+frac16 mc_lut2d(const mc_lut2d_t *l, frac16 x, frac16 y);
+frac16 mc_lut2d_asm(const mc_lut2d_t *l, frac16 x, frac16 y);
+
 /* Trapezoidal integrator (GFLIB_IntegratorTR): acc += k x + k x1 (Q31,
  * i.e. k (x + x1) / 2 per sample), wrapping, so it also integrates a speed
  * into an angle; returns the upper word of acc. Word offsets: 0 acc

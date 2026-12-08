@@ -570,6 +570,21 @@ int main(void)
     row("lut1d (65)", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 t[33 * 17];
+        for (int16_t j = 0; j < 33 * 17; j++)
+            t[j] = j & 3 ? err[j & (N - 1)] : (j & 4 ? 32767 : (frac16)-32768);
+        mc_lut2d_t l[4] = {{t, 0, 0}, {t, 5, 4}, {t, 2, 6}, {t, 4, 1}};
+        for (int16_t i = 0; i < N; i++)
+            for (int16_t n = 0; n < 4; n++)
+                cmp16(mc_lut2d(&l[n], err[i], in3[i].a), ASM(mc_lut2d)(&l[n], err[i], in3[i].a));
+        cmp16(mc_lut2d(&l[1], 32767, 32767), ASM(mc_lut2d)(&l[1], 32767, 32767));
+        cmp16(mc_lut2d(&l[1], (frac16)-32768, (frac16)-32768), ASM(mc_lut2d)(&l[1], (frac16)-32768, (frac16)-32768));
+        TIME(sink = mc_lut2d(&l[1], err[i_], in3[i_].a), cc);
+        TIME(sink = ASM(mc_lut2d)(&l[1], err[i_], in3[i_].a), ca);
+    }
+    row("lut2d", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_integ_t gc = {0, 0, 3277}, ga = gc, hc = {0, 0, -32768}, ha = hc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_integ(&gc, err[i]), ASM(mc_integ)(&ga, err[i]));

@@ -1766,6 +1766,91 @@ lut_i:
         move.w  A1,Y0
         rts
 
+; frac16 mc_lut2d_asm(const mc_lut2d_t *l, frac16 x, frac16 y)
+; mc_lut2d_t, word offsets: 0 tab (long, byte address), 2 nx, 3 ny.
+; Scratch: X:(SP) fy (signed), X:(SP-1) iy w, then r0.
+mc_lut2d_asm:
+        lsra    R2
+        adda    #4,SP
+        move.w  X:(R2+3),X0             ; ny
+        bfchg   #$8000,Y1               ; uy
+        move.w  #16,A
+        sub     X0,A                    ; 16 - ny
+        move.w  Y1,B
+        lsrr.w  A,B                     ; iy
+        tst.w   X0
+        bne     l2_y
+        clr     B                       ; ny = 0: iy = 0
+l2_y:   asll.w  X0,Y1                   ; fy
+        bfchg   #$8000,Y1
+        move.w  Y1,X:(SP)
+        move.w  X:(R2+2),X0             ; nx
+        move.w  B1,Y1
+        asll.w  X0,Y1                   ; iy 2^nx
+        add     Y1,B                    ; iy w
+        move.w  B1,X:(SP-1)
+        bfchg   #$8000,Y0               ; ux
+        move.w  #16,A
+        sub     X0,A
+        move.w  Y0,B
+        lsrr.w  A,B                     ; ix
+        tst.w   X0
+        bne     l2_x
+        clr     B
+l2_x:   asll.w  X0,Y0                   ; fx
+        bfchg   #$8000,Y0               ; signed for the multiplies
+        move.w  X:(SP-1),Y1
+        add     Y1,B                    ; iy w + ix
+        move.w  #1,Y1
+        asll.w  X0,Y1                   ; 2^nx
+        move.w  B1,X0
+        move.l  X:(R2),A
+        move.l  A10,R0
+        lsra    R0                      ; tab, words
+        move.w  Y1,A0
+        clr.w   A1
+        move.l  A10,R1                  ; 2^nx
+        move.w  X0,A0
+        clr.w   A1
+        move.l  A10,R3
+        adda    R3,R0                   ; p
+        move.w  X:(R0),Y1
+        move.w  X:(R0+1),X0
+        mpy     X0,Y0,A                 ; A1 = Y1 + floor((X0 - Y1) f / 2^16),
+        mac     -Y1,Y0,A                ; Y0 = f - 2^15 (as in mc_lut1d_asm)
+        move.w  X0,B
+        add     B,A
+        move.w  Y1,B
+        sub     B,A
+        asr     A
+        add     B,A
+        move.w  A1,X:(SP-1)             ; r0
+        adda    R1,R0                   ; p + w - 1
+        move.w  X:(R0+1),Y1
+        move.w  X:(R0+2),X0
+        mpy     X0,Y0,A                 ; the same
+        mac     -Y1,Y0,A
+        move.w  X0,B
+        add     B,A
+        move.w  Y1,B
+        sub     B,A
+        asr     A
+        add     B,A
+        move.w  A1,X0
+        move.w  X:(SP-1),Y1
+        move.w  X:(SP),Y0
+        mpy     X0,Y0,A                 ; the same
+        mac     -Y1,Y0,A
+        move.w  X0,B
+        add     B,A
+        move.w  Y1,B
+        sub     B,A
+        asr     A
+        add     B,A
+        move.w  A1,Y0
+        suba    #4,SP
+        rts
+
 ; frac16 mc_integ_asm(mc_integ_t *g, frac16 x)
 ; Word offsets: 0 acc, 2 x1, 3 k.
 mc_integ_asm:

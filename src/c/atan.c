@@ -43,6 +43,22 @@ frac16 mc_lut1d(const frac16 *tab, frac16 x, int16_t n)
     return (frac16)(tab[i] + (int32_t)(((int64_t)d * f) >> 16));
 }
 
+static frac16 lerp(frac16 t0, frac16 t1, uint16_t f)
+{
+    return (frac16)(t0 + (int32_t)(((int64_t)((int32_t)t1 - t0) * f) >> 16));
+}
+
+frac16 mc_lut2d(const mc_lut2d_t *l, frac16 x, frac16 y)
+{
+    uint16_t ux = (uint16_t)x ^ 0x8000u, uy = (uint16_t)y ^ 0x8000u;
+    uint16_t ix = (uint16_t)((uint32_t)ux >> (16 - l->nx)), fx = (uint16_t)(ux << l->nx);
+    uint16_t iy = (uint16_t)((uint32_t)uy >> (16 - l->ny)), fy = (uint16_t)(uy << l->ny);
+    uint16_t w = (uint16_t)((1u << l->nx) + 1);
+    const frac16 *p = l->tab + (uint16_t)(iy * w + ix);
+    frac16 r0 = lerp(p[0], p[1], fx), r1 = lerp(p[w], p[w + 1], fx);
+    return lerp(r0, r1, fy);
+}
+
 frac16 mc_integ(mc_integ_t *g, frac16 x)
 {
     int64_t a = (int64_t)g->acc + mc_mul(g->k, x) + mc_mul(g->k, g->x1);
