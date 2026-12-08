@@ -34,3 +34,13 @@ frac16 mc_mavg(mc_mavg_t *f, frac16 x)
     f->sum += (int32_t)x - old;
     return (frac16)(f->sum >> f->sh);
 }
+
+frac16 mc_speed(mc_speed_t *s, frac16 theta)
+{
+    frac16 d = (frac16)(uint16_t)((uint16_t)theta - (uint16_t)s->prev);   /* wraps */
+    s->prev = theta;
+    int64_t e = (int64_t)d * 65536 - s->acc;
+    s->acc += (frac32)(e >> s->sh);
+    int64_t v = ((int64_t)s->acc << s->gsh) >> 16;
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}

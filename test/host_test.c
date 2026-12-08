@@ -565,6 +565,45 @@ int main(void)
         if (g[0] > 0.01 || g[1] < 0.9 || g[1] > 1.1)
             fail = 1;
     }
+    /* speed from angle: constant steps through the wrap-around, forward
+     * and backward; the output must settle on step * 2^gsh */
+    {
+        double worst = 0;
+        const int steps[] = {1234, -517, 3, -32768 / 16};
+        for (int n = 0; n < 4; n++) {
+            mc_speed_t sp = {0, 0, 5, 3};
+            uint16_t th = 12345;
+            frac16 v = 0;
+            for (int k = 0; k < 1500; k++) {
+                th = (uint16_t)(th + steps[n]);
+                v = mc_speed(&sp, (frac16)th);
+            }
+            double ex = fmin(steps[n] * 8.0, 32767);
+            worst = fmax(worst, fabs(v - ex));
+        }
+        report("speed", worst, 1.0);
+    }
+    /* field weakening: |u| of a motor model grows with speed and shrinks
+     * with negative id; the loop must find the id that puts |u| at ulim,
+     * and leave id at 0 when there is margin */
+    {
+        double idset[2];
+        for (int t = 0; t < 2; t++) {
+            double ks = t ? 1.6 : 1.0;
+            mc_fw_t f = {{FRAC16(0.2), FRAC16(0.02), 0, 0, FRAC16(-0.5), 0, 0}, FRAC16(0.85)};
+            double id = 0;
+            for (int k = 0; k < 5000; k++) {
+                mc_dq_t u = {FRAC16(0.2), FRAC16(ks * (0.6 + 0.5 * id))};
+                id = q(mc_fw(&f, &u));
+            }
+            idset[t] = id;
+        }
+        double ex = (sqrt(0.85 * 0.85 - 0.04) / 1.6 - 0.6) / 0.5;
+        printf("%-14s id %.4f with margin (0 expected), %.4f at the limit (%.4f expected)\n", "fw",
+               idset[0], idset[1], ex);
+        if (idset[0] != 0 || fabs(idset[1] - ex) > 0.002)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

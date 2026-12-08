@@ -41,3 +41,11 @@ void mc_decouple(const mc_decoup_t *k, mc_dq_t *u)
     u->d = sat_q30((int64_t)u->d * 32768 - mc_mul(wlq, k->i.q));
     u->q = sat_q30((int64_t)u->q * 32768 + mc_mul(wld, k->i.d) + mc_mul(k->w, k->psi));
 }
+
+frac16 mc_fw(mc_fw_t *f, const mc_dq_t *u)
+{
+    int64_t m = 2 * ((int64_t)mc_mul(u->d, u->d) + mc_mul(u->q, u->q));
+    frac16 mag = mc_sqrt(m > 0x7fffffff ? 0x7fffffff : (frac32)m);
+    int32_t e = (int32_t)f->ulim - mag;
+    return mc_pi(&f->pi, e > 32767 ? 32767 : e < -32768 ? -32768 : (frac16)e);
+}

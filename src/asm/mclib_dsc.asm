@@ -1074,3 +1074,63 @@ mc_notch_asm:
         move.l  X:(SP),R4
         suba    #4,SP
         rts
+
+; frac16 mc_speed_asm(mc_speed_t *s, frac16 theta)
+; mc_speed_t, word offsets: 0 acc (long), 2 prev, 3 sh, 4 gsh.
+mc_speed_asm:
+        lsra    R2
+        move.w  X:(R2+2),X0             ; prev
+        move.w  Y0,X:(R2+2)
+        move.w  Y0,B
+        move.w  X0,A
+        sub     A,B
+        move.w  B1,B                    ; d = theta - prev, wrapped, << 16
+        move.l  X:(R2),A                ; acc
+        sub     A,B                     ; d - acc (36 bits)
+        move.w  X:(R2+3),X0             ; sh
+        tst.w   X0
+        beq     spd_add
+spd_shift:
+        asr     B
+        dec.w   X0
+        bne     spd_shift
+spd_add:
+        add     B,A
+        move.l  A10,X:(R2)              ; acc
+        move.w  X:(R2+4),X0             ; gsh
+        tst.w   X0
+        beq     spd_out
+spd_gain:
+        asl     A                       ; up to 2^35: stays in 36 bits
+        dec.w   X0
+        bne     spd_gain
+spd_out:
+        move.w  A,Y0                    ; saturated
+        rts
+
+; frac16 mc_fw_asm(mc_fw_t *f, const mc_dq_t *u)
+; R4 keeps f (bytes) across the calls.
+mc_fw_asm:
+        adda    #2,SP
+        move.l  R4,X:(SP)
+        tfra    R2,R4
+        lsra    R3
+        move.w  X:(R3),Y0               ; ud
+        mpy     Y0,Y0,A
+        move.w  X:(R3+1),Y1             ; uq
+        mac     Y1,Y1,A                 ; 2 (ud^2 + uq^2)
+        move.l  #2147483647,B
+        cmp     B,A
+        tgt     B,A                     ; min(.., 2^31 - 1)
+        jsr     mc_sqrt_asm             ; Y0 = |u|
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+8),A              ; ulim
+        move.w  Y0,B
+        sub     B,A
+        move.w  A,Y0                    ; ulim - |u|, saturated
+        tfra    R4,R2                   ; &f->pi
+        jsr     mc_pi_asm
+        move.l  X:(SP),R4
+        suba    #2,SP
+        rts

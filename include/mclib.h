@@ -121,6 +121,19 @@ typedef struct {
 frac16 mc_mavg(mc_mavg_t *f, frac16 x);
 frac16 mc_mavg_asm(mc_mavg_t *f, frac16 x);
 
+/* Speed from an angle (TI SPEED_FR, encoder / observer angle): the wrapped
+ * angle difference per call, averaged as in mc_ema (Q31 accumulator,
+ * 2^sh samples), returned scaled by 2^gsh (gsh 0..4) and saturated: with
+ * w_max the angle step at full speed, choose gsh so that w_max 2^gsh is
+ * near 1.0. Word offsets: 0 acc (long), 2 prev, 3 sh, 4 gsh. */
+typedef struct {
+    frac32 acc;
+    frac16 prev;
+    int16_t sh, gsh;
+} mc_speed_t;
+frac16 mc_speed(mc_speed_t *s, frac16 theta);
+frac16 mc_speed_asm(mc_speed_t *s, frac16 theta);
+
 /* ---- compensators (TI DCL_DF22 / DF23, CNTL_2P2Z / 3P3Z, NXP PCLIB) ---- */
 /* Direct form I: y = b0 x + b1 x1 + b2 x2 [+ b3 x3] + a1 y1 + a2 y2 [+ a3 y3],
  * coefficients Q14 (|c| < 2; a1..a3 stored with the sign that is added, i.e.
@@ -170,6 +183,20 @@ typedef struct {
 } mc_decoup_t;
 void mc_decouple(const mc_decoup_t *k, mc_dq_t *u);
 void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u);
+
+/* Field weakening (AMCLIB_FW, TI / ST flux weakening): a PI controller on
+ * the voltage margin gives the d-axis current reference,
+ *   |u| = mc_sqrt(min(2 (ud^2 + uq^2), 2^31 - 1))  (Q15),
+ *   id_ref = PI(sat(ulim - |u|)),
+ * with the PI's limits set to [id_min, 0]: id_ref stays 0 while |u| is
+ * below ulim and goes negative as the voltage reaches it. Word offsets:
+ * 0 pi (mc_pi_t), 8 ulim. */
+typedef struct {
+    mc_pi_t pi;
+    frac16 ulim;
+} mc_fw_t;
+frac16 mc_fw(mc_fw_t *f, const mc_dq_t *u);
+frac16 mc_fw_asm(mc_fw_t *f, const mc_dq_t *u);
 
 /* ---- BEMF observer in the estimated dq frame (AMCLIB_PMSMBemfObsrvDQ,
  * TI/ST sensorless FOC) ---- */

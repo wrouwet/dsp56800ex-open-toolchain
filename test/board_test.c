@@ -478,6 +478,38 @@ int main(void)
     row("ato", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_speed_t sc = {0, 0, 4, 2}, sa = sc, gc = {0, 0, 0, 4}, ga = gc, hc = {0, 0, 15, 0}, ha = hc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_speed(&sc, err[i]), ASM(mc_speed)(&sa, err[i]));
+            frac16 t = i & 1 ? (frac16)-32768 : 32767;
+            cmp16(mc_speed(&gc, t), ASM(mc_speed)(&ga, t));
+            cmp16(mc_speed(&hc, in2[i].alpha), ASM(mc_speed)(&ha, in2[i].alpha));
+            if (sc.acc != sa.acc || gc.acc != ga.acc || hc.acc != ha.acc)
+                bad++;
+        }
+        TIME(sink = mc_speed(&sc, err[i_]), cc);
+        TIME(sink = ASM(mc_speed)(&sa, err[i_]), ca);
+    }
+    row("speed (sh 4)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_fw_t fc = {{6554, 655, 0, 0, -16384, 0, 0}, 27853}, fa = fc;
+        mc_fw_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, -32768}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            mc_dq_t u = {in2[i].alpha, in2[i].beta};
+            if (i & 16)
+                u.d = u.q = (frac16)-32768;
+            cmp16(mc_fw(&fc, &u), ASM(mc_fw)(&fa, &u));
+            cmp16(mc_fw(&gc, &u), ASM(mc_fw)(&ga, &u));
+            if (fc.pi.integ != fa.pi.integ || gc.pi.integ != ga.pi.integ)
+                bad++;
+        }
+        TIME(sink = mc_fw(&fc, (const mc_dq_t *)&in2[i_]), cc);
+        TIME(sink = ASM(mc_fw)(&fa, (const mc_dq_t *)&in2[i_]), ca);
+    }
+    row("fw", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_df22_t fc, fa;
         for (int16_t i = 0; i < N; i++) {
             frac16 r = (frac16)(in3[i].a & 0x7fff);

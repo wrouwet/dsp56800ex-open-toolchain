@@ -25,12 +25,14 @@ Built and tested with the open toolchain
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_ema` | exponential moving average, Q31 accumulator |
 | `mc_mavg` | moving average over a 2^n-sample ring buffer |
+| `mc_speed` | speed from an angle: wrapped difference, averaged and scaled |
 | `mc_atan2` | four-quadrant arctangent, CORDIC (16 rotations) |
 | `mc_df22`, `mc_df23` | 2-pole/2-zero and 3-pole/3-zero compensators (direct form I) with output clamp |
 | `mc_pid` | PID with filtered derivative and clamped integrator |
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
@@ -63,6 +65,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ramp | 49 | 39 |
 | ema (sh 4) | 111 | 61 |
 | mavg (16 samples) | 60 | 57 |
+| speed (sh 4) | 383 | 87 |
 | atan2 | 792 | 501 |
 | df22 | 415 | 65 |
 | df23 | 487 | 79 |
@@ -70,6 +73,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sqrt | 149 | 145 |
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
+| fw | 883 | 392 |
 | bemfdq | 2253 | 849 |
 | ripple | 783 | 186 |
 | pmeas (sh 5) | 308 | 201 |
@@ -99,6 +103,8 @@ host):
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | iir1, ema | within the expected truncation of the fixed-point recursion |
 | mavg | exact (floor of the window mean) |
+| speed | settles within 1 LSB of step x 2^gsh, through the wrap-around, both directions |
+| fw | id stays 0 with voltage margin; at the limit settles on the id that puts the voltage at ulim (-0.1673 vs -0.1673) |
 | atan2 | 0.82 LSB |
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
