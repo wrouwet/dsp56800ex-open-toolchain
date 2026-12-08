@@ -608,4 +608,24 @@ typedef struct {
 } mc_enc_t;
 frac16 mc_enc(mc_enc_t *e, uint16_t cnt);
 frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt);
+
+/* Motor overload protection (I^2 t thermal image, as in drives' IEC
+ * overload classes; ST MC SDK / TI / Infineon motor protection):
+ *   i2 = sat(i i >> 15)                  current squared, Q15 (i per unit)
+ *   t += 2 k (i2 - (t >> 16))            first-order heating, Q31,
+ *                                        time constant about 32768 / k samples
+ *   trip = 1 when t >> 16 >= lim, 0 again when t >> 16 < hys (hys <= lim)
+ * Returns trip. t >> 16 settles at i^2 (steady-state temperature rise), so
+ * lim = (overload current)^2 trips at that current; k 1 .. 32767, t stays in
+ * 0 .. 2^31 - 1 without saturation. Word offsets: 0 t (long), 2 k, 3 lim,
+ * 4 hys, 5 trip. */
+typedef struct {
+    frac32 t;
+    frac16 k;
+    frac16 lim;
+    frac16 hys;
+    int16_t trip;
+} mc_i2t_t;
+int16_t mc_i2t(mc_i2t_t *p, frac16 i);
+int16_t mc_i2t_asm(mc_i2t_t *p, frac16 i);
 #endif

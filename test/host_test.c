@@ -406,6 +406,44 @@ int main(void)
             fail = 1;
     }
 
+    /* I2t: heating against a double first-order model (random currents and
+     * steps, three time constants); trip time at 1.5x nominal against
+     * tau ln(I^2 / (I^2 - lim)); hysteresis. */
+    {
+        static const int16_t ks[3] = {33, 328, 3277};
+        uint32_t g = 12345;
+        double worst = 0;
+        for (int n = 0; n < 3; n++) {
+            mc_i2t_t p = {0, ks[n], 32767, 0, 0};
+            double y = 0, a = ks[n] / 32768.0;
+            for (long j = 0; j < 400000; j++) {
+                g = g * 1664525u + 1013904223u;
+                int16_t i = (j / 20000) & 1 ? (int16_t)(g >> 16) : (int16_t)((j / 40000) * 3000);
+                if (j % 100000 == 99999)
+                    i = -32768;
+                mc_i2t(&p, i);
+                double i2 = (double)i * i / 32768.0;
+                y += a * (i2 - y);
+                worst = fmax(worst, fabs(p.t / 65536.0 - y));
+            }
+        }
+        /* nominal current 0.5 (i2 8192), trip at 1.15^2 x nominal, 1.5x applied */
+        mc_i2t_t p = {0, 33, (frac16)(8192 * 1.3225), (frac16)(8192 * 1.2), 0};
+        long n = 0, back = -1;
+        while (!mc_i2t(&p, 24576) && n < 2000000)
+            n++;
+        double tau = -1 / log(1 - 33 / 32768.0), want = tau * log(1.5 * 1.5 / (1.5 * 1.5 - 1.3225));
+        for (long j = 0; j < 2000000 && back < 0; j++)
+            if (!mc_i2t(&p, 8192))
+                back = j;
+        double wantb = tau * log((1.3225 * 4 - 1) / (1.2 * 4 - 1));   /* 0.5x nominal current, from lim to hys */
+        printf("%-14s within %.2f LSB of a double first-order model (3 time constants); trip at 1.5x "
+               "after %ld samples (want %.0f), clears after %ld (want %.0f)\n", "i2t", worst, n, want,
+               back, wantb);
+        if (worst > 2 || fabs(n - want) > 0.01 * want || fabs(back - wantb) > 0.01 * wantb)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */

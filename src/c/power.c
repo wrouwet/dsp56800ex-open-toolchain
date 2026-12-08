@@ -51,3 +51,16 @@ frac16 mc_cccv(mc_cccv_t *c, frac16 ev, frac16 ei)
     c->piv.integ = (frac32)ui * 65536;
     return ui;
 }
+
+int16_t mc_i2t(mc_i2t_t *p, frac16 i)
+{
+    frac16 i2 = mc_q30_to_q15(mc_mul(i, i));
+    frac16 th = (frac16)(p->t >> 16);
+    p->t += 2 * (int32_t)p->k * (frac16)(i2 - th);     /* stays in 0 .. 2^31 - 1 */
+    th = (frac16)(p->t >> 16);
+    if (th >= p->lim)
+        p->trip = 1;
+    else if (th < p->hys)
+        p->trip = 0;
+    return p->trip;
+}

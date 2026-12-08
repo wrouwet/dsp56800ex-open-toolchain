@@ -1919,6 +1919,33 @@ enc_ok:
         move.w  B1,Y0                   ; theta
         rts
 
+; int16_t mc_i2t_asm(mc_i2t_t *p, frac16 i)
+; mc_i2t_t, word offsets: 0 t (long), 2 k, 3 lim, 4 hys, 5 trip.
+mc_i2t_asm:
+        lsra    R2
+        mpy     Y0,Y0,A                 ; 2 i i (-1 * -1 gives +1.0)
+        move.w  A,Y0                    ; i2 = sat(i i >> 15)
+        move.l  X:(R2),B                ; t
+        move.w  B1,X0
+        sub     X0,Y0                   ; i2 - (t >> 16)
+        move.w  X:(R2+2),Y1             ; k
+        mac     Y0,Y1,B                 ; t + 2 k d (no overflow, see mclib.h)
+        move.l  B10,X:(R2)
+        move.w  X:(R2+3),A              ; lim << 16
+        cmp     A,B
+        blt     i2t_low
+        move.w  #1,X:(R2+5)
+        move.w  #1,Y0
+        rts
+i2t_low:
+        move.w  X:(R2+4),A              ; hys << 16
+        cmp     A,B
+        bge     i2t_keep
+        move.w  #0,X:(R2+5)
+i2t_keep:
+        move.w  X:(R2+5),Y0
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.

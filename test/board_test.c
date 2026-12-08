@@ -662,6 +662,23 @@ int main(void)
     row("enc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
+        mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
+        for (int16_t i = 0; i < N * 2; i++) {
+            frac16 x = (i & 128) ? err[i & (N - 1)] : in3[i & (N - 1)].a / 4;
+            cmp16(mc_i2t(&pc, x), ASM(mc_i2t)(&pa, x));
+            frac16 y = (i & 32) ? (frac16)-32768 : in3[i & (N - 1)].b;
+            cmp16(mc_i2t(&qc, y), ASM(mc_i2t)(&qa, y));
+            if (pc.t != pa.t || qc.t != qa.t)
+                bad++;
+            h16((frac16)(pc.t >> 16));
+        }
+        TIME(sink = mc_i2t(&pc, err[i_]), cc);
+        TIME(sink = ASM(mc_i2t)(&pa, err[i_]), ca);
+    }
+    row("i2t", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_speed_t sc = {0, 0, 4, 2}, sa = sc, gc = {0, 0, 0, 4}, ga = gc, hc = {0, 0, 15, 0}, ha = hc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_speed(&sc, err[i]), ASM(mc_speed)(&sa, err[i]));
