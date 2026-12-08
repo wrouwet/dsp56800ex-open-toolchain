@@ -588,4 +588,24 @@ typedef struct {
 } mc_hall_t;
 frac16 mc_hall(mc_hall_t *h, int16_t code);
 frac16 mc_hall_asm(mc_hall_t *h, int16_t code);
+
+/* ---- quadrature encoder (ST MC SDK ENC_SPD, NXP ENC, TI QEP) ---- */
+/* cnt is the free-running 16-bit position counter (4 counts per line).
+ * cpr = counts per mechanical revolution (2 .. 32767, any value), pp the
+ * pole pairs, kth = round(pp 2^32 / cpr) (< 2^31). Per call:
+ *   d = cnt - prev (wrapped), prev = cnt
+ *   pos += d, brought back to 0 .. cpr - 1 (|d| < cpr)
+ *   w = (d kth) >> 16, wrapped (electrical angle per sample; exact while
+ *       |d| < cpr / (2 pp), i.e. under half an electrical turn)
+ *   returns theta = (pos kth) >> 16 mod 2^16 (electrical angle, Q15)
+ * Word offsets: 0 kth (long), 2 cpr, 3 prev, 4 pos, 5 w. */
+typedef struct {
+    uint32_t kth;
+    int16_t cpr;
+    uint16_t prev;
+    int16_t pos;
+    frac16 w;
+} mc_enc_t;
+frac16 mc_enc(mc_enc_t *e, uint16_t cnt);
+frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt);
 #endif

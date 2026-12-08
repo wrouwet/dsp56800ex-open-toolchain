@@ -1869,6 +1869,56 @@ div_store:
 div_ret:
         rts
 
+; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
+; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
+; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
+; halved gives x kl, its upper word is the floor; MPY halved gives x kh,
+; its lower word is x kh mod 2^16.
+mc_enc_asm:
+        lsra    R2
+        move.w  X:(R2+3),X0             ; prev
+        move.w  Y0,X:(R2+3)
+        move.w  Y0,A
+        sub     X0,A
+        move.w  A1,Y0                   ; d, wrapped
+        move.w  X:(R2+4),B
+        move.w  Y0,A
+        add     A,B                     ; pos + d
+        tst     B
+        bge     enc_nn
+        move.w  X:(R2+2),A
+        add     A,B                     ; + cpr
+        bra     enc_ok
+enc_nn:
+        move.w  X:(R2+2),A
+        cmp     A,B
+        blt     enc_ok
+        sub     A,B                     ; - cpr
+enc_ok:
+        move.w  B1,X:(R2+4)
+        move.w  B1,X0                   ; pos
+        move.w  X:(R2),Y1               ; kl
+        mpysu   Y0,Y1,A
+        asr     A                       ; d kl
+        move.w  A1,B
+        move.w  X:(R2+1),Y1             ; kh
+        mpy     Y0,Y1,A
+        asr     A                       ; d kh
+        move.w  A0,Y1
+        add     Y1,B
+        move.w  B1,X:(R2+5)             ; w, wrapped
+        move.w  X:(R2),Y1
+        mpysu   X0,Y1,A
+        asr     A                       ; pos kl
+        move.w  A1,B
+        move.w  X:(R2+1),Y1
+        mpy     X0,Y1,A
+        asr     A                       ; pos kh
+        move.w  A0,Y1
+        add     Y1,B
+        move.w  B1,Y0                   ; theta
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.

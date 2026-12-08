@@ -56,6 +56,7 @@ Built and tested with the open toolchain
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
 | `mc_spll1` | single-phase grid PLL: SOGI quadrature generator tuned to the PLL's frequency, then SRF PLL |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
+| `mc_enc` | quadrature encoder: position modulo any counts per revolution, electrical angle, speed (M method) |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
 
@@ -119,6 +120,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | spll1 | 1319 | 467 |
 | ato | 835 | 406 |
 | hall (between edges) | 90 | 78 |
+| enc | 79 | 77 |
 | notch (design) | 324 | 218 |
 
 All functions: 0 mismatches between C and assembly, and the board's checksum
@@ -166,6 +168,7 @@ host):
 | cccv | simulated charge: i within 0.0004 of the set current (CC), v on the set voltage (CV) with 0.0003 overshoot, current tapering |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |
+| enc | theta within 1.01 LSB of pp 2^16 (count mod cpr) / cpr (truncation and the rounding of kth), w within 0.95 LSB of d pp 2^16 / cpr; 5 line counts (1000 .. 32767 counts), both directions, through the counter wrap |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |

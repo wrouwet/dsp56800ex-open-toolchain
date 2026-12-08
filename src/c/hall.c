@@ -20,3 +20,17 @@ frac16 mc_hall(mc_hall_t *h, int16_t code)
     h->theta = (frac16)(uint16_t)((uint16_t)h->base + (uint16_t)ext);
     return h->theta;
 }
+
+frac16 mc_enc(mc_enc_t *e, uint16_t cnt)
+{
+    int16_t d = (int16_t)(uint16_t)(cnt - e->prev);
+    e->prev = cnt;
+    int32_t p = (int32_t)e->pos + d;
+    if (p < 0)
+        p += e->cpr;
+    else if (p >= e->cpr)
+        p -= e->cpr;
+    e->pos = (int16_t)p;
+    e->w = (frac16)(uint16_t)(((int64_t)d * e->kth) >> 16);
+    return (frac16)(uint16_t)(((uint32_t)p * e->kth) >> 16);
+}

@@ -374,6 +374,38 @@ int main(void)
             fail = 1;
     }
 
+    /* encoder: a shaft turning at constant speed (fractional counts per
+     * sample) through the 16-bit counter wrap, both directions, for
+     * several line counts: theta against pp 2^16 (count mod cpr) / cpr
+     * (floor and the rounding of kth: under 1.25 LSB), w against
+     * d pp 2^16 / cpr with d the counts moved (under 1 + 1/8 LSB) */
+    {
+        static const int cprs[] = {4000, 4096, 10000, 32767, 1000}, pps[] = {4, 1, 7, 2, 3};
+        double worst = 0, wworst = 0;
+        for (int n = 0; n < 5; n++) {
+            uint32_t kth = (uint32_t)llround(pps[n] * 4294967296.0 / cprs[n]);
+            for (int dir = -1; dir <= 1; dir += 2) {
+                double pos = 1234.5, v = dir * cprs[n] / (2.0 * pps[n]) * 0.37;   /* counts / sample */
+                int64_t c0 = (int64_t)floor(pos);
+                mc_enc_t e = {kth, (int16_t)cprs[n], (uint16_t)c0, (int16_t)(c0 % cprs[n]), 0};
+                for (int k = 0; k < 20000; k++) {
+                    pos += v;
+                    int64_t c = (int64_t)floor(pos);
+                    frac16 th = mc_enc(&e, (uint16_t)(c & 0xffff));
+                    int64_t m = ((c % cprs[n]) + cprs[n]) % cprs[n];
+                    double want = fmod(pps[n] * 65536.0 * m / cprs[n], 65536);
+                    worst = fmax(worst, fabs(remainder((uint16_t)th - want, 65536)));
+                    wworst = fmax(wworst, fabs(e.w - (c - c0) * pps[n] * 65536.0 / cprs[n]));
+                    c0 = c;
+                }
+            }
+        }
+        printf("%-14s theta within %.2f LSB of pp (count mod cpr) / cpr, w within %.2f LSB of "
+               "d pp / cpr (5 line counts, both ways, counter wrap)\n", "enc", worst, wworst);
+        if (worst >= 1.25 || wworst >= 1.125)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */

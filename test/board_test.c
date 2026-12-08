@@ -643,6 +643,25 @@ int main(void)
     row("hall (no edge)", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_enc_t ec = {4294967296ULL * 4 / 4000, 4000, 0, 0, 0}, ea = ec;
+        mc_enc_t fc = {(4294967296ULL * 2 + 16383) / 32767, 32767, 0, 0, 0}, fa = fc;
+        uint16_t c1 = 0, c2 = 0;
+        for (int16_t i = 0; i < N; i++) {
+            c1 += (uint16_t)(err[i] / 16);              /* |d| < 2048 */
+            cmp16(mc_enc(&ec, c1), ASM(mc_enc)(&ea, c1));
+            c2 += (uint16_t)(i & 4 ? 32766 : in3[i].a); /* any step < cpr */
+            cmp16(mc_enc(&fc, c2), ASM(mc_enc)(&fa, c2));
+            cmp16(ec.w, ea.w);
+            cmp16(fc.w, fa.w);
+            if (ec.pos != ea.pos || fc.pos != fa.pos || ec.prev != ea.prev)
+                bad++;
+        }
+        TIME(sink = mc_enc(&ec, (uint16_t)err[i_]), cc);
+        TIME(sink = ASM(mc_enc)(&ea, (uint16_t)err[i_]), ca);
+    }
+    row("enc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_speed_t sc = {0, 0, 4, 2}, sa = sc, gc = {0, 0, 0, 4}, ga = gc, hc = {0, 0, 15, 0}, ha = hc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_speed(&sc, err[i]), ASM(mc_speed)(&sa, err[i]));
