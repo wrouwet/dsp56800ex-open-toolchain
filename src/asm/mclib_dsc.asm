@@ -1426,3 +1426,32 @@ dtc_clamp:
 dtc_store:
         move.w  A,X:(R1)                ; saturating: at most 32767
         rts
+
+; frac16 mc_cccv_asm(mc_cccv_t *c, frac16 ev, frac16 ei)
+; Word offsets: 0 piv, 8 pii (integ at 6 and 14). R4 keeps c (bytes); ei
+; and uv in the frame at X:(SP-2), X:(SP-3).
+mc_cccv_asm:
+        adda    #4,SP
+        move.l  R4,X:(SP)
+        move.w  Y1,X:(SP-2)             ; ei
+        tfra    R2,R4
+        jsr     mc_pi_asm               ; uv
+        move.w  Y0,X:(SP-3)
+        move.w  X:(SP-2),Y0
+        adda    #16,R4,R2               ; &c->pii, bytes
+        jsr     mc_pi_asm               ; ui in Y0
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(SP-3),A              ; uv
+        move.w  Y0,B                    ; ui
+        cmp     B,A
+        blt     cv_v
+        move.l  B10,X:(R0+6)            ; piv.integ = ui << 16
+        bra     cv_done
+cv_v:
+        move.l  A10,X:(R0+14)           ; pii.integ = uv << 16
+        move.w  A1,Y0
+cv_done:
+        move.l  X:(SP),R4
+        suba    #4,SP
+        rts

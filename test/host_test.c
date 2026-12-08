@@ -808,6 +808,31 @@ int main(void)
         if (bad)
             fail = 1;
     }
+    /* CC-CV: a buck charging a battery (i' = (u - v) g, v = ocv + R i, ocv
+     * rising with charge). The current must hold iset in the CC phase,
+     * the voltage vset in the CV phase, and the current must taper. */
+    {
+        mc_cccv_t c = {{FRAC16(0.3), FRAC16(0.02), 0, FRAC16(0.95), 0, 0, 0},
+                       {FRAC16(0.3), FRAC16(0.02), 0, FRAC16(0.95), 0, 0, 0}};
+        double ocv = 0.5, i = 0, v = ocv, iset = 0.4, vset = 0.8, ccerr = 0, cverr = 0, vmax = 0, ilast = 0;
+        for (int k = 0; k < 60000; k++) {
+            frac16 u = mc_cccv(&c, FRAC16(vset - v), FRAC16(iset - i));
+            i += (q(u) - v) * 0.05;
+            if (i < 0) i = 0;
+            ocv += i * 2e-5;
+            v = ocv + 0.2 * i;
+            vmax = fmax(vmax, v);
+            if (k > 2000 && v < vset - 0.02)
+                ccerr = fmax(ccerr, fabs(i - iset));
+            if (k > 40000)
+                cverr = fmax(cverr, fabs(v - vset));
+            ilast = i;
+        }
+        printf("%-14s CC: i within %.4f of iset; CV: v within %.4f of vset (peak %.4f); final i %.3f\n",
+               "cccv", ccerr, cverr, vmax, ilast);
+        if (ccerr > 0.002 || cverr > 0.002 || vmax > vset + 0.005 || ilast > 0.2)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

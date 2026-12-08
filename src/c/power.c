@@ -40,3 +40,14 @@ void mc_droop(mc_droop_t *d, frac16 p, frac16 q)
     d->f = droop_one(&d->pf, p, d->sh, d->f0, d->kp);
     d->v = droop_one(&d->qf, q, d->sh, d->v0, d->kq);
 }
+
+frac16 mc_cccv(mc_cccv_t *c, frac16 ev, frac16 ei)
+{
+    frac16 uv = mc_pi(&c->piv, ev), ui = mc_pi(&c->pii, ei);
+    if (uv < ui) {
+        c->pii.integ = (frac32)uv * 65536;
+        return uv;
+    }
+    c->piv.integ = (frac32)ui * 65536;
+    return ui;
+}

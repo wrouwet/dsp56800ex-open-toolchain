@@ -582,6 +582,21 @@ int main(void)
     row("droop (sh 4)", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_cccv_t cc1 = {{9830, 655, 0, 31130, 0, 0, 0}, {9830, 655, 0, 31130, 0, 0, 0}}, ca1 = cc1;
+        mc_cccv_t cc2 = {{32767, 32767, 3, 32767, -32768, 0, 0}, {16384, 32767, 2, 20000, -20000, 0, 0}}, ca2 = cc2;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_cccv(&cc1, in2[i].alpha, in2[i].beta), ASM(mc_cccv)(&ca1, in2[i].alpha, in2[i].beta));
+            cmp16(mc_cccv(&cc2, err[i], in3[i].c), ASM(mc_cccv)(&ca2, err[i], in3[i].c));
+            if (cc1.piv.integ != ca1.piv.integ || cc1.pii.integ != ca1.pii.integ ||
+                cc2.piv.integ != ca2.piv.integ || cc2.pii.integ != ca2.pii.integ)
+                bad++;
+        }
+        TIME(sink = mc_cccv(&cc1, in2[i_].alpha, in2[i_].beta), cc);
+        TIME(sink = ASM(mc_cccv)(&ca1, in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("cccv", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++)
             cmp16(mc_dab_phase(err[i]), ASM(mc_dab_phase)(err[i]));
         const frac16 edge[] = {0, 1, -1, 32767, -32767, -32768, 16384, -16384};

@@ -376,6 +376,20 @@ typedef struct {
 void mc_droop(mc_droop_t *d, frac16 p, frac16 q);
 void mc_droop_asm(mc_droop_t *d, frac16 p, frac16 q);
 
+/* ---- CC-CV charger control (Microchip / TI DigitalPower chargers) ---- */
+/* A voltage and a current PI both compute the duty; the lower one is
+ * applied, and the other loop's integrator is set to the applied value
+ * (tracking), so the change from constant current to constant voltage is
+ * bumpless:
+ *   uv = PI_v(ev), ui = PI_i(ei), u = min(uv, ui),
+ *   uv < ui: pii.integ = u << 16, else piv.integ = u << 16.
+ * ev = vset - v, ei = iset - i. Returns u. Word offsets: 0 piv, 8 pii. */
+typedef struct {
+    mc_pi_t piv, pii;
+} mc_cccv_t;
+frac16 mc_cccv(mc_cccv_t *c, frac16 ev, frac16 ei);
+frac16 mc_cccv_asm(mc_cccv_t *c, frac16 ev, frac16 ei);
+
 /* ---- MPPT, perturb and observe (TI MPPT_PNO) ---- */
 /* P = V I (Q15, saturated). If P rose, Vref steps the same way V moved,
  * if it fell, the other way (V not above the previous V counts as moving
