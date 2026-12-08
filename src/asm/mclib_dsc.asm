@@ -1134,3 +1134,60 @@ mc_fw_asm:
         move.l  X:(SP),R4
         suba    #2,SP
         rts
+
+; frac16 mc_smo_asm(mc_smo_t *o)
+; Word offsets: 0 f, 1 g, 2 kz, 3 zsh, 4 kslide, 5 kslf, 6 i, 8 v, 10 iest,
+; 12 z, 14 e (alpha, beta). smo_axis works on one axis: R1 = o, R0 = o +
+; axis (word addresses). Ends with a jump to mc_atan2_asm, which returns.
+mc_smo_asm:
+        lsra    R2
+        tfra    R2,R1
+        tfra    R1,R0
+        jsr     smo_axis
+        adda    #1,R1,R0
+        jsr     smo_axis
+        move.w  X:(R1+14),A
+        neg     A
+        move.w  A,Y0                    ; -e.alpha, saturated
+        move.w  X:(R1+15),Y1            ; e.beta
+        jmp     mc_atan2_asm
+
+smo_axis:
+        move.w  X:(R0+10),A             ; iest
+        move.w  X:(R0+6),B              ; i
+        sub     B,A
+        move.w  A,Y0                    ; err, saturated
+        move.w  X:(R1+2),X0             ; kz
+        mpy     X0,Y0,A
+        move.w  X:(R1+3),X0             ; zsh
+        tst.w   X0
+        beq     smo_clamp
+smo_shift:
+        asl     A
+        dec.w   X0
+        bne     smo_shift
+smo_clamp:
+        move.w  X:(R1+4),B              ; kslide
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y1                   ; z
+        move.w  Y1,X:(R0+12)
+        move.w  X:(R1),X0               ; f
+        move.w  X:(R0+10),Y0            ; iest
+        mpy     X0,Y0,A
+        move.w  X:(R1+1),X0             ; g
+        move.w  X:(R0+8),Y0             ; v
+        mac     X0,Y0,A
+        mac     -X0,Y1,A                ; - g z
+        move.w  X:(R0+14),Y0            ; e
+        mac     -Y0,X0,A                ; - g e
+        move.w  A,X:(R0+10)             ; iest, saturated
+        move.w  Y0,B                    ; e << 16
+        move.w  X:(R1+5),X0             ; kslf
+        mac     X0,Y1,B
+        mac     -Y0,X0,B
+        move.w  B,X:(R0+14)             ; e, saturated
+        rts

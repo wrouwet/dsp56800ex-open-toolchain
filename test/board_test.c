@@ -463,6 +463,25 @@ int main(void)
     row("bemfdq", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_smo_t oc = {32113, 6554, 16384, 4, 16384, 3277, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, oa = oc;
+        mc_smo_t gc = {32767, 32767, 32767, 4, 32767, 32767, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            oc.i = oa.i = gc.i = ga.i = in2[i];
+            oc.v.alpha = oa.v.alpha = gc.v.alpha = ga.v.alpha = in3[i].a;
+            oc.v.beta = oa.v.beta = gc.v.beta = ga.v.beta = i & 8 ? (frac16)-32768 : in3[i].b;
+            gc.zsh = ga.zsh = i & 3;
+            cmp16(mc_smo(&oc), ASM(mc_smo)(&oa));
+            cmp16(mc_smo(&gc), ASM(mc_smo)(&ga));
+            if (oc.iest.alpha != oa.iest.alpha || oc.z.beta != oa.z.beta || gc.e.beta != ga.e.beta ||
+                gc.iest.beta != ga.iest.beta || gc.z.alpha != ga.z.alpha)
+                bad++;
+        }
+        TIME(sink = mc_smo(&oc), cc);
+        TIME(sink = ASM(mc_smo)(&oa), ca);
+    }
+    row("smo", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ato_t oc = {{16384, 655, 0, 32767, -32768, 0, 0}, 0, 0, 32767, {0, 0}}, oa = oc;
         mc_ato_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, 1000, 0, -32768, {0, 0}}, ga = gc;
         for (int16_t i = 0; i < N; i++) {

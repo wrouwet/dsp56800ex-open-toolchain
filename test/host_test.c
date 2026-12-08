@@ -604,6 +604,42 @@ int main(void)
         if (idset[0] != 0 || fabs(idset[1] - ex) > 0.002)
             fail = 1;
     }
+    /* sliding-mode observer: a surface PMSM in alpha-beta at three speeds;
+     * the angle must match the rotor angle minus the predicted lag, and e
+     * must be half the BEMF */
+    {
+        double worst = 0, amp = 0;
+        const double steps[] = {0.003, 0.01, -0.02};
+        for (int n = 0; n < 3; n++) {
+            double E = 0.3, step = steps[n], k = 0.1, ia = 0, ib = 0, th = 0;
+            mc_smo_t o = {FRAC16(0.98), FRAC16(0.2), FRAC16(0.5), 4, FRAC16(0.5), FRAC16(0.1),
+                          {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+            double w = M_PI * step, lag = atan2((1 - k) * sin(w), 1 + k - (1 - k) * cos(w));
+            for (int t = 0; t < 12000; t++) {
+                double ea = -E * sin(M_PI * th), eb = E * cos(M_PI * th);
+                double va = ea + 0.02 * cos(M_PI * th + 1), vb = eb + 0.02 * sin(M_PI * th + 1);
+                o.i.alpha = FRAC16(ia); o.i.beta = FRAC16(ib);
+                o.v.alpha = FRAC16(va); o.v.beta = FRAC16(vb);
+                frac16 r = mc_smo(&o);
+                double na = 0.98 * ia + 0.2 * (va - ea);
+                ib = 0.98 * ib + 0.2 * (vb - eb);
+                ia = na;
+                if (t > 5000) {
+                    double e = q(r) - th + lag / M_PI;
+                    e -= 2 * floor((e + 1) / 2);
+                    worst = fmax(worst, fabs(e) * 180);
+                    amp = fmax(amp, fabs(hypot(q(o.e.alpha), q(o.e.beta)) / (E / 2) - 1));
+                }
+                th += step;
+                if (th >= 1) th -= 2;
+                if (th < -1) th += 2;
+            }
+        }
+        printf("%-14s angle within %.3f deg of rotor minus predicted lag; |e| within %.1f %% of BEMF/2\n",
+               "smo", worst, amp * 100);
+        if (worst > 0.5 || amp > 0.05)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

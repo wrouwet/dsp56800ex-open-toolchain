@@ -34,6 +34,7 @@ Built and tested with the open toolchain
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
+| `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
@@ -75,6 +76,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | decouple | 276 | 57 |
 | fw | 883 | 392 |
 | bemfdq | 2253 | 849 |
+| smo | 2055 | 778 |
 | ripple | 783 | 186 |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
@@ -99,6 +101,7 @@ host):
 | park, park_inv | 1.00 LSB |
 | sincos | 3.48 LSB |
 | svm | 1.87 LSB |
+| smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | iir1, ema | within the expected truncation of the fixed-point recursion |

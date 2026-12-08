@@ -220,6 +220,30 @@ typedef struct {
 frac16 mc_bemfdq(mc_bemfdq_t *o);
 frac16 mc_bemfdq_asm(mc_bemfdq_t *o);
 
+/* ---- sliding-mode observer in alpha-beta (TI SMOPOS) ---- */
+/* Per axis, with the same current model as mc_bemfdq:
+ *   err  = sat(iest - i)
+ *   z    = clamp(floor(kz err 2^zsh / 2^15), -kslide, kslide)
+ *          (the sliding control: sign() with a linear zone)
+ *   iest = sat(f iest + g (v - e - z))
+ *   e    = sat(e + kslf (z - e))            (BEMF = low-passed z)
+ * f = 1 - R Ts / L, g = Ts / L, zsh 0..4, kslide 0..32767 above the
+ * largest BEMF. Since the model subtracts both e and z, e + z settles on
+ * the BEMF with e = low-passed z: e is half the BEMF, lagging by the phase
+ * of kslf / (1 + kslf - (1 - kslf) z^-1) at the electrical speed (the
+ * caller compensates). Returns atan2(-e.alpha, e.beta), the rotor angle
+ * minus that lag. The caller sets i and v. Word
+ * offsets: 0 f, 1 g, 2 kz, 3 zsh, 4 kslide, 5 kslf, 6 i, 8 v, 10 iest,
+ * 12 z, 14 e (each alpha, beta). */
+typedef struct {
+    frac16 f, g, kz;
+    int16_t zsh;
+    frac16 kslide, kslf;
+    mc_2ph_t i, v, iest, z, e;
+} mc_smo_t;
+frac16 mc_smo(mc_smo_t *o);
+frac16 mc_smo_asm(mc_smo_t *o);
+
 /* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
  * compensation) ---- */
 /* out = in * mod / udc per component (mod, udc Q15, udc > 0): the voltage
