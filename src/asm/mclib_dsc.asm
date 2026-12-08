@@ -2162,6 +2162,62 @@ div_store:
 div_ret:
         rts
 
+; frac16 mc_curmod_asm(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr)
+; mc_curmod_t, word offsets: 0 imr (long), 2 kr, 3 kt, 4 sh, 5 theta, 6 we,
+; 7 ws. Scratch: X:(SP) wr.
+mc_curmod_asm:
+        lsra    R2
+        adda    #2,SP
+        move.w  A1,X:(SP)               ; wr
+        move.l  X:(R2),B                ; imr
+        move.w  B1,A                    ; imr >> 16
+        move.w  X:(R2+2),X0             ; kr
+        mac     X0,Y0,B                 ; + 2 kr id
+        move.w  A1,Y0
+        mac     -X0,Y0,B                ; - 2 kr (imr >> 16)
+        move.l  B10,X:(R2)
+        move.w  X:(R2+3),Y0             ; kt
+        mpy     Y0,Y1,A                 ; 2 kt iq
+        asr     A
+        move.w  X:(R2+4),Y0
+        asrr.l  Y0,A                    ; n = (kt iq) >> sh
+        move.w  B1,Y1                   ; d
+        cmp.w   #2,Y1
+        blt     cm_zero
+        move.w  A1,X0                   ; sign of n
+        abs     A
+        move.w  Y1,B
+        asr     B                       ; d << 15
+        cmp     B,A
+        bge     cm_sat
+        tfr     A,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,B                    ; |n| / d
+        bra     cm_sign
+cm_sat: clr     B
+        move.w  #$8000,B1               ; +32768
+cm_sign:
+        tst.w   X0
+        bge     cm_pos
+        neg     B
+cm_pos: move.w  B,Y0                    ; ws (saturating: +32768 -> 32767)
+        bra     cm_we
+cm_zero:
+        move.w  #0,Y0
+cm_we:  move.w  Y0,X:(R2+7)
+        move.w  X:(SP),A                ; wr
+        add     Y0,A
+        move.w  A,Y0                    ; we = sat(wr + ws)
+        move.w  Y0,X:(R2+6)
+        move.w  X:(R2+5),Y1
+        add     Y1,Y0                   ; theta + we, wraps
+        move.w  Y0,X:(R2+5)
+        suba    #2,SP
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

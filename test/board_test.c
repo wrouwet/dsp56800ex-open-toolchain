@@ -728,6 +728,25 @@ int main(void)
     row("enc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_curmod_t cc_ = {0, 164, 13362, 8, 0, 0, 0}, ca_ = cc_;
+        mc_curmod_t dc = {0, 32767, 32767, 0, 0, 0, 0}, da = dc;
+        for (int16_t i = 0; i < N * 2; i++) {
+            frac16 id = (i & 256) ? in3[i & (N - 1)].a : 9830, iq = err[i & (N - 1)];
+            cmp16(mc_curmod(&cc_, id, iq, in3[i & (N - 1)].c), ASM(mc_curmod)(&ca_, id, iq, in3[i & (N - 1)].c));
+            cmp16(mc_curmod(&dc, in3[i & (N - 1)].b, iq, err[(i + 7) & (N - 1)]),
+                  ASM(mc_curmod)(&da, in3[i & (N - 1)].b, iq, err[(i + 7) & (N - 1)]));
+            if (cc_.imr != ca_.imr || cc_.ws != ca_.ws || cc_.we != ca_.we || dc.imr != da.imr || dc.ws != da.ws)
+                bad++;
+            if ((i & 63) == 0)
+                dc.sh = da.sh = in3[i & (N - 1)].c & 15;
+        }
+        cc_.imr = ca_.imr = 9830L << 16;
+        TIME(sink = mc_curmod(&cc_, 9830, err[i_], 100), cc);
+        TIME(sink = ASM(mc_curmod)(&ca_, 9830, err[i_], 100), ca);
+    }
+    row("curmod", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

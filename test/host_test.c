@@ -1250,6 +1250,31 @@ int main(void)
         if (bad || w > 6)
             fail = 1;
     }
+    /* Current model: against the rotor-flux equations in double with the
+     * same constants (flux build-up from zero, then torque current steps,
+     * motoring and braking): imr, slip per sample; theta is the wrapped sum. */
+    {
+        mc_curmod_t c = {0, 164, 13362, 8, 0, 0, 0};        /* Ts / Tr = 1/200 */
+        double imr = 0, a = 164 / 32768.0, kt = 13362 / 256.0, wimr = 0, wws = 0;
+        uint16_t th = 0;
+        int thbad = 0;
+        for (int k = 0; k < 6000; k++) {
+            frac16 id = FRAC16(0.3), iq = k < 1500 ? 0 : k < 4000 ? FRAC16(0.6) : FRAC16(-0.45);
+            frac16 wr = (frac16)(k / 3);
+            frac16 t = mc_curmod(&c, id, iq, wr);
+            imr += a * (id - imr);
+            th += (uint16_t)c.we;
+            if (t != (frac16)th)
+                thbad++;
+            wimr = fmax(wimr, fabs(c.imr / 65536.0 - imr));
+            if (imr > 2)
+                wws = fmax(wws, fabs(c.ws - kt * iq / imr));
+        }
+        printf("%-14s imr within %.2f LSB, slip within %.2f LSB of the flux model in double "
+               "(build-up, motoring, braking)\n", "curmod", wimr, wws);
+        if (wimr > 1 || wws > 1.5 || thbad)
+            fail = 1;
+    }
     /* LUT2D: against exact bilinear interpolation of the table in double
      * (random full-range tables, several sizes; the floor in each of the
      * three steps), and a 33 x 17 map of a smooth function against it */

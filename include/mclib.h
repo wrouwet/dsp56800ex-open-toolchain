@@ -443,6 +443,27 @@ typedef struct {
 frac16 mc_flux(mc_flux_t *o);
 frac16 mc_flux_asm(mc_flux_t *o);
 
+/* Induction motor current model for indirect field orientation (TI
+ * CUR_MOD, NXP AMCLIB ACIM rotor flux): magnetising current, slip and
+ * the rotor-flux angle. Per call (id, iq: stator currents in the flux
+ * frame; wr: rotor electrical speed, Q15 of pi per sample):
+ *   imr += 2 kr id - 2 kr (imr >> 16)    Q31, kr = 2^15 Ts / Tr
+ *   n = (kt iq) >> sh,  d = imr >> 16
+ *   ws = 0 for d < 2, else sat(trunc(n / d)) (|n| >= d 2^15: 32767 or
+ *        -32768 by the sign of n)
+ *        slip per sample, kt / 2^sh = 2^15 Ts / (pi Tr) (kt 0 .. 32767, sh 0 .. 15)
+ *   we = sat(wr + ws), theta += we (wraps)
+ * Returns theta (Q15, 1.0 = pi). Word offsets: 0 imr (long), 2 kr, 3 kt,
+ * 4 sh, 5 theta, 6 we, 7 ws. */
+typedef struct {
+    frac32 imr;
+    frac16 kr, kt;
+    int16_t sh;
+    frac16 theta, we, ws;
+} mc_curmod_t;
+frac16 mc_curmod(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr);
+frac16 mc_curmod_asm(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr);
+
 /* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
  * compensation) ---- */
 /* out = in * mod / udc per component (mod, udc Q15, udc > 0): the voltage

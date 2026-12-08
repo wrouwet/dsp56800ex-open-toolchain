@@ -48,6 +48,7 @@ Built and tested with the open toolchain
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
 | `mc_flux` | rotor-flux observer, voltage model with a leaky integrator |
+| `mc_curmod` | induction motor current model (indirect field orientation): magnetising current, slip, rotor-flux angle |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
@@ -115,6 +116,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | bemfdq | 2253 | 849 |
 | smo | 2055 | 778 |
 | flux | 1340 | 801 |
+| curmod | 464 | 115 |
 | ripple | 783 | 186 |
 | pfc_iref | 310 | 104 |
 | ttpfc | 107 | 86 |
@@ -150,6 +152,7 @@ host):
 | svm | 1.87 LSB |
 | svm_ovm | within 1.44 LSB of the definition inside the hexagon, 2.24 LSB outside; outside, the duties span the full bus and the produced vector keeps the angle within 0.004 degrees |
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
+| curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
 | 1sh_pwm, 1sh_cur | simulated DC-link current over the period (300k random duties and currents, with ties): every pulse keeps its width; where ok is set (94 %) both windows are >= tmin, the samples at t1 and t2 are i[imax] and -i[imin], and the three currents come back exactly |

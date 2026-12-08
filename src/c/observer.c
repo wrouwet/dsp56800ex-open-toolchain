@@ -59,3 +59,24 @@ frac16 mc_flux(mc_flux_t *o)
     o->psi.beta = flux_axis(o, o->v.beta, o->i.beta, &o->lam_beta);
     return mc_atan2(o->psi.beta, o->psi.alpha);
 }
+
+frac16 mc_curmod(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr)
+{
+    int32_t h = c->imr >> 16;
+    c->imr = (frac32)(c->imr + 2 * (int64_t)c->kr * id - 2 * (int64_t)c->kr * h);   /* stays in Q31 */
+    int32_t d = c->imr >> 16, n = ((int32_t)c->kt * iq) >> c->sh, ws;
+    if (d < 2)
+        ws = 0;
+    else {
+        uint32_t m = n < 0 ? 0u - (uint32_t)n : (uint32_t)n;
+        if (m >= (uint32_t)d << 15)
+            ws = n < 0 ? -32768 : 32767;
+        else
+            ws = n < 0 ? -(int32_t)(m / (uint32_t)d) : (int32_t)(m / (uint32_t)d);
+    }
+    c->ws = (frac16)ws;
+    int32_t we = wr + ws;
+    c->we = we > 32767 ? 32767 : we < -32768 ? -32768 : (frac16)we;
+    c->theta = (frac16)(uint16_t)((uint16_t)c->theta + (uint16_t)c->we);
+    return c->theta;
+}
