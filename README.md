@@ -19,6 +19,8 @@ Built and tested with the open toolchain
 | `mc_park`, `mc_park_inv` | Park transform and inverse |
 | `mc_sincos` | sin and cos of a Q15 angle (1.0 = pi), polynomial, error <= 3.5 LSB |
 | `mc_svm` | space-vector modulation, min-max (third-harmonic) injection |
+| `mc_cur3sh` | three-shunt current reconstruction (rebuilds the phase with the highest duty) |
+| `mc_deadtime` | dead-time compensation with a linear zone around zero current |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
@@ -65,6 +67,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | park_inv | 74 | 54 |
 | sincos | 184 | 147 |
 | svm | 415 | 108 |
+| cur3sh | 132 | 69 |
+| deadtime | 824 | 215 |
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
 | iir1 | 89 | 41 |
@@ -113,6 +117,8 @@ host):
 | svm | 1.87 LSB |
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
+| cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
+| deadtime | exact against the clamp definition over the whole current range |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | iir1, ema | within the expected truncation of the fixed-point recursion |

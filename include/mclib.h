@@ -66,6 +66,28 @@ enum { MC_DPWM_MIN, MC_DPWM_MAX, MC_DPWM_60, MC_SPWM };
 void mc_svm_dpwm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 
+/* ---- three-shunt current reconstruction (ST MC SDK, NXP 3-shunt) ---- */
+/* The phase with the highest duty has the shortest low-side on-time, so
+ * its shunt sample is the least reliable: rebuild it from the other two
+ * (ia + ib + ic = 0). out = meas with out[m] = sat(-(sum of the other
+ * two)), m the phase with the highest duty (the first of equal ones, in
+ * the order a, b, c). */
+void mc_cur3sh(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out);
+void mc_cur3sh_asm(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out);
+
+/* ---- dead-time compensation (ST / NXP / Microchip) ---- */
+/* Each phase's duty gains the dead-time voltage loss in the direction of
+ * its current, with a linear zone around zero current against chatter:
+ *   comp = clamp(floor(kz i 2^zsh / 2^15), -vdt, vdt)
+ *   duty = clip(duty + comp, 0, 32767)
+ * vdt = dead time / PWM period in duty units (0..32767), zsh 0..4. */
+typedef struct {
+    frac16 vdt, kz;
+    int16_t zsh;
+} mc_dtc_t;
+void mc_deadtime(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty);
+void mc_deadtime_asm(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty);
+
 /* ---- controllers (GFLIB_ControllerPIp / TI DCL_PI / ST PI) ---- */
 /* Parallel PI with anti-windup: u = kp e 2^sh + I, I += ki e 2^sh,
  * I clamped to [lower, upper], u saturated to the same limits.

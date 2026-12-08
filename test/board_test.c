@@ -625,6 +625,43 @@ int main(void)
         TIME(ASM(mc_notch)(err[i_], 31000, &fa), ca);
     }
     row("notch", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t d = in3[(i + 1) & (N - 1)];
+            if (i & 4)
+                d.b = d.a;
+            if (i & 8)
+                d.c = d.a;
+            mc_cur3sh(&in3[i], &d, &o3c);
+            ASM(mc_cur3sh)(&in3[i], &d, &o3a);
+            cmp16(o3c.a, o3a.a);
+            cmp16(o3c.b, o3a.b);
+            cmp16(o3c.c, o3a.c);
+        }
+        TIME(mc_cur3sh(&in3[i_], &in3[(i_ + 1) & (N - 1)], &o3c), cc);
+        TIME(ASM(mc_cur3sh)(&in3[i_], &in3[(i_ + 1) & (N - 1)], &o3a), ca);
+    }
+    row("cur3sh", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_dtc_t c1 = {655, 16384, 3}, c2 = {32767, 32767, 4}, c3 = {0, -32768, 0};
+        for (int16_t i = 0; i < N; i++) {
+            const mc_dtc_t *c = i & 1 ? &c1 : i & 2 ? &c2 : &c3;
+            mc_3ph_t dc = in3[(i + 3) & (N - 1)], da;
+            dc.a &= 0x7fff; dc.b &= 0x7fff; dc.c &= 0x7fff;
+            da = dc;
+            mc_deadtime(c, &in3[i], &dc);
+            ASM(mc_deadtime)(c, &in3[i], &da);
+            cmp16(dc.a, da.a);
+            cmp16(dc.b, da.b);
+            cmp16(dc.c, da.c);
+        }
+        mc_3ph_t dc = {16384, 16384, 16384}, da = dc;
+        TIME(mc_deadtime(&c1, &in3[i_], &dc), cc);
+        TIME(ASM(mc_deadtime)(&c1, &in3[i_], &da), ca);
+    }
+    row("deadtime", cc, ca, loop, bad - b0);
     for (int16_t m = 0; m < 4; m++) {
         static const char *const names[] = {"dpwm_min", "dpwm_max", "dpwm_60", "spwm"};
         b0 = bad;

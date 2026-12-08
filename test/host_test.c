@@ -763,6 +763,51 @@ int main(void)
         if (ef > 1.5 || ev > 1.5 || k63 < 60 || k63 > 68)
             fail = 1;
     }
+    /* 3-shunt reconstruction: the two phases with the lower duties pass
+     * through, the third is minus their sum; consistent currents come back
+     * unchanged */
+    {
+        long bad = 0;
+        for (int k = 0; k < 300000; k++) {
+            mc_3ph_t m = {(frac16)(rand() % 40000 - 20000), (frac16)(rand() % 40000 - 20000), 0},
+                     d = {(frac16)(rand() % 32768), (frac16)(rand() % 32768), (frac16)(rand() % 32768)}, o;
+            if (k & 1)
+                d.b = d.a;                              /* ties */
+            m.c = (frac16)(-m.a - m.b > 32767 ? 32767 : -m.a - m.b < -32768 ? -32768 : -m.a - m.b);
+            mc_3ph_t mm = m;
+            int hi = 0;
+            if (d.b > d.a) hi = 1;
+            if (d.c > (hi ? d.b : d.a)) hi = 2;
+            frac16 junk = (frac16)(rand() % 65536 - 32768);
+            if (hi == 0) mm.a = junk; else if (hi == 1) mm.b = junk; else mm.c = junk;
+            mc_cur3sh(&mm, &d, &o);
+            if (abs(m.a + m.b + m.c) == 0 && (o.a != m.a || o.b != m.b || o.c != m.c))
+                bad++;
+        }
+        printf("%-14s %ld mismatches (the high-duty phase rebuilt from the other two)\n", "cur3sh", bad);
+        if (bad)
+            fail = 1;
+    }
+    /* dead-time compensation: +-vdt outside the linear zone, linear inside,
+     * clipped to the duty range */
+    {
+        mc_dtc_t c = {FRAC16(0.02), FRAC16(0.5), 3};
+        long bad = 0;
+        for (int i = -32767; i < 32768; i += 7) {         /* -i must fit */
+            for (int d0 = 0; d0 < 32768; d0 += 4093) {
+                mc_3ph_t cur = {(frac16)i, (frac16)-i, 0}, d = {(frac16)d0, (frac16)d0, (frac16)d0};
+                mc_deadtime(&c, &cur, &d);
+                double lin = 0.5 * 8 * i, comp = fmin(fmax(floor(lin), -c.vdt), c.vdt);
+                double ea = fmin(fmax(d0 + comp, 0), 32767);
+                double cb = fmin(fmax(floor(-lin), -c.vdt), c.vdt), eb = fmin(fmax(d0 + cb, 0), 32767);
+                if (d.a != ea || d.b != eb || d.c != d0)
+                    bad++;
+            }
+        }
+        printf("%-14s %ld mismatches against the clamp definition\n", "deadtime", bad);
+        if (bad)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

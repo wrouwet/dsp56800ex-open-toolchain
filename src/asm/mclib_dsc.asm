@@ -1336,3 +1336,93 @@ droop_add:
         mac     -Y0,X0,A
         move.w  A,X:(R0+9)              ; f / v, saturated
         rts
+
+; void mc_cur3sh_asm(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out)
+; meas in R2, duty in R3, out in A (byte addresses).
+mc_cur3sh_asm:
+        move.l  A10,R0
+        lsra    R0
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),Y0               ; a
+        move.w  X:(R2+1),Y1             ; b
+        move.w  X:(R2+2),X0             ; c
+        move.w  Y0,X:(R0)
+        move.w  Y1,X:(R0+1)
+        move.w  X0,X:(R0+2)
+        move.w  X:(R3),A                ; duty a
+        move.w  X:(R3+1),B              ; duty b
+        cmp     A,B
+        bgt     c3_b
+        move.w  X:(R3+2),B              ; duty c against a
+        cmp     A,B
+        bgt     c3_set_c
+        move.w  Y1,A                    ; a = -(b + c)
+        move.w  X0,B
+        add     B,A
+        neg     A
+        move.w  A,X:(R0)
+        rts
+c3_b:
+        tfr     B,A                     ; duty b
+        move.w  X:(R3+2),B
+        cmp     A,B
+        bgt     c3_set_c
+        move.w  Y0,A                    ; b = -(a + c)
+        move.w  X0,B
+        add     B,A
+        neg     A
+        move.w  A,X:(R0+1)
+        rts
+c3_set_c:
+        move.w  Y0,A                    ; c = -(a + b)
+        move.w  Y1,B
+        add     B,A
+        neg     A
+        move.w  A,X:(R0+2)
+        rts
+
+; void mc_deadtime_asm(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty)
+; c in R2, i in R3, duty in A. dtc_one: current in Y0, R1 = &duty[k].
+mc_deadtime_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R1
+        lsra    R1
+        move.w  X:(R3),Y0
+        jsr     dtc_one
+        adda    #1,R1
+        move.w  X:(R3+1),Y0
+        jsr     dtc_one
+        adda    #1,R1
+        move.w  X:(R3+2),Y0
+        jsr     dtc_one
+        rts
+
+dtc_one:
+        move.w  X:(R2+1),X0             ; kz
+        mpy     X0,Y0,A
+        move.w  X:(R2+2),X0             ; zsh
+        tst.w   X0
+        beq     dtc_clamp
+dtc_shift:
+        asl     A
+        dec.w   X0
+        bne     dtc_shift
+dtc_clamp:
+        move.w  X:(R2),B                ; vdt
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0                   ; comp
+        move.w  X:(R1),A                ; duty
+        move.w  Y0,B
+        add     B,A
+        tst     A
+        bge     dtc_store
+        clr     A
+dtc_store:
+        move.w  A,X:(R1)                ; saturating: at most 32767
+        rts
