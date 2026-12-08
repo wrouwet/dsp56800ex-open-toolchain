@@ -851,3 +851,156 @@ at_next:
         move.l  X:(SP-4),D
         suba    #6,SP
         rts
+
+; frac16 mc_bemfdq_asm(mc_bemfdq_t *o)
+; Word offsets: 0 pid, 8 piq, 16 ki, 17 ku, 18 kw, 19 w, 20 i.d, 21 i.q,
+; 22 u.d, 23 u.q, 24 iest.d, 25 iest.q, 26 e.d, 27 e.q. R4 keeps o (bytes).
+mc_bemfdq_asm:
+        adda    #2,SP
+        move.l  R4,X:(SP)
+        tfra    R2,R4
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+24),A
+        move.w  X:(R0+20),B
+        sub     B,A
+        move.w  A,Y0                    ; iest.d - i.d, saturated
+        jsr     mc_pi_asm               ; R2 = &o->pid
+        tfra    R4,R0
+        lsra    R0
+        move.w  Y0,X:(R0+26)            ; e.d
+        move.w  X:(R0+25),A
+        move.w  X:(R0+21),B
+        sub     B,A
+        move.w  A,Y0                    ; iest.q - i.q, saturated
+        adda    #16,R4,R2               ; &o->piq, bytes
+        jsr     mc_pi_asm
+        tfra    R4,R0
+        lsra    R0
+        move.w  Y0,X:(R0+27)            ; e.q
+        move.w  X:(R0+19),Y0            ; w
+        move.w  X:(R0+18),X0            ; kw
+        mpy     X0,Y0,A
+        move.w  A1,Y1                   ; wk = w kw / 2^15
+        move.w  X:(R0+24),Y0            ; iest.d
+        move.w  X:(R0+16),X0            ; ki
+        mpy     X0,Y0,A                 ; ki id
+        mpy     -Y1,Y0,B                ; -wk id
+        move.w  X:(R0+25),Y0            ; iest.q
+        mac     X0,Y0,B                 ; + ki iq
+        mac     Y1,Y0,A                 ; + wk iq
+        move.w  X:(R0+17),X0            ; ku
+        move.w  X:(R0+22),Y0            ; u.d
+        mac     X0,Y0,A
+        move.w  X:(R0+26),Y0            ; e.d
+        mac     -Y0,X0,A
+        move.w  X:(R0+23),Y0            ; u.q
+        mac     X0,Y0,B
+        move.w  X:(R0+27),Y0            ; e.q
+        mac     -Y0,X0,B
+        move.w  A,X:(R0+24)             ; iest.d, saturated
+        move.w  B,X:(R0+25)             ; iest.q, saturated
+        move.w  X:(R0+26),A
+        neg     A
+        move.w  A,Y0                    ; -e.d, saturated
+        move.w  X:(R0+27),Y1            ; e.q
+        jsr     mc_atan2_asm
+        move.l  X:(SP),R4
+        suba    #2,SP
+        rts
+
+; void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty)
+; Phase voltages as in mc_svm_asm (Y0, Y1, X0), offset in B (up to 17
+; bits, aligned as a word in B1). Frame: X:(SP) C, X:(SP-2) mode.
+mc_svm_dpwm_asm:
+        lsra    R2
+        lsra    R3
+        adda    #4,SP
+        move.l  C10,X:(SP)
+        move.w  Y0,X:(SP-2)             ; mode
+        move.w  X:(R2),Y0               ; va = alpha
+        move.w  X:(R2+1),Y1             ; beta
+        move.w  #-16384,X0
+        mpy     X0,Y0,A                 ; -alpha / 2
+        tfr     A,B
+        move.w  #28378,X0
+        mac     X0,Y1,A
+        mac     -X0,Y1,B
+        move.w  A,Y1                    ; vb (saturated)
+        move.w  B,X0                    ; vc
+        move.w  Y0,A                    ; max in A
+        move.w  Y1,B
+        cmp     B,A
+        tlt     B,A
+        move.w  X0,B
+        cmp     B,A
+        tlt     B,A
+        tfr     A,C                     ; C = max
+        move.w  Y0,A                    ; min in A
+        move.w  Y1,B
+        cmp     B,A
+        tgt     B,A
+        move.w  X0,B
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(SP-2),B              ; mode
+        cmp.w   #2,B
+        blt     dp_mode
+        bgt     dp_sine
+        tfr     C,B                     ; 60 degree clamp: max + min decides
+        add     A,B
+        tst     B
+        bge     dp_max
+        bra     dp_min
+dp_mode:
+        tst.w   B
+        bne     dp_max
+dp_min:
+        move.w  #28378,B
+        add     A,B                     ; off = min + sqrt3 / 2
+        bra     dp_duty
+dp_max:
+        tfr     C,B
+        move.w  #28378,A
+        sub     A,B                     ; off = max - sqrt3 / 2
+        bra     dp_duty
+dp_sine:
+        clr     B
+dp_duty:
+        move.w  #18919,C                ; 1/sqrt 3 in C1
+        move.w  Y0,A                    ; duty a
+        sub     B,A
+        move.w  A,Y0                    ; va - off, saturated
+        mpy     Y0,C1,A
+        move.w  #16384,Y0
+        clr.w   A0
+        add     Y0,A
+        tst     A
+        bge     dp_a
+        clr     A
+dp_a:   move.w  A,X:(R3)
+        move.w  Y1,A                    ; duty b
+        sub     B,A
+        move.w  A,Y0
+        mpy     Y0,C1,A
+        move.w  #16384,Y0
+        clr.w   A0
+        add     Y0,A
+        tst     A
+        bge     dp_b
+        clr     A
+dp_b:   move.w  A,X:(R3+1)
+        move.w  X0,A                    ; duty c
+        sub     B,A
+        move.w  A,Y0
+        mpy     Y0,C1,A
+        move.w  #16384,Y0
+        clr.w   A0
+        add     Y0,A
+        tst     A
+        bge     dp_c
+        clr     A
+dp_c:   move.w  A,X:(R3+2)
+        move.l  X:(SP),C
+        suba    #4,SP
+        rts

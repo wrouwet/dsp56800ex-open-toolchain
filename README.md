@@ -19,6 +19,7 @@ Built and tested with the open toolchain
 | `mc_park`, `mc_park_inv` | Park transform and inverse |
 | `mc_sincos` | sin and cos of a Q15 angle (1.0 = pi), polynomial, error <= 3.5 LSB |
 | `mc_svm` | space-vector modulation, min-max (third-harmonic) injection |
+| `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
@@ -30,6 +31,7 @@ Built and tested with the open toolchain
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
@@ -53,6 +55,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | park_inv | 74 | 54 |
 | sincos | 184 | 147 |
 | svm | 415 | 108 |
+| svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
@@ -65,6 +68,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sqrt | 149 | 145 |
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
+| bemfdq | 2253 | 849 |
 | ripple | 783 | 186 |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
@@ -87,6 +91,7 @@ host):
 | park, park_inv | 1.00 LSB |
 | sincos | 3.48 LSB |
 | svm | 1.87 LSB |
+| svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | iir1, ema | within the expected truncation of the fixed-point recursion |
 | mavg | exact (floor of the window mean) |
@@ -94,6 +99,7 @@ host):
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
+| bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |

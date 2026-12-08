@@ -1,4 +1,4 @@
-/* Space-vector modulation with min-max injection (see mclib.h). */
+/* Space-vector modulation: min-max injection, DPWM, sine PWM (see mclib.h). */
 #include "mc_internal.h"
 
 static int32_t sat16(int32_t v)
@@ -26,6 +26,32 @@ void mc_svm(const mc_2ph_t *in, mc_3ph_t *duty)
         mn = c;
     int32_t off = (mx + mn) >> 1;
     /* duty = 1/2 + (u - off) / sqrt 3 */
+    duty->a = clip_duty(16384 + ((sat16(a - off) * 18919) >> 15));
+    duty->b = clip_duty(16384 + ((sat16(b - off) * 18919) >> 15));
+    duty->c = clip_duty(16384 + ((sat16(c - off) * 18919) >> 15));
+}
+
+void mc_svm_dpwm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty)
+{
+    int32_t a = in->alpha;
+    int32_t h = -(int32_t)in->alpha * 16384;
+    int32_t k = (int32_t)in->beta * 28378;
+    int32_t b = sat16((h + k) >> 15), c = sat16((h - k) >> 15);
+    int32_t mx = a > b ? a : b, mn = a < b ? a : b;
+    if (c > mx)
+        mx = c;
+    if (c < mn)
+        mn = c;
+    /* a phase at duty 0 has u - off = -sqrt3 / 2, at 100 % +sqrt3 / 2 */
+    int32_t off;
+    if (mode == MC_DPWM_60)
+        mode = mx + mn >= 0 ? MC_DPWM_MAX : MC_DPWM_MIN;
+    if (mode == MC_DPWM_MIN)
+        off = mn + 28378;
+    else if (mode == MC_DPWM_MAX)
+        off = mx - 28378;
+    else
+        off = 0;
     duty->a = clip_duty(16384 + ((sat16(a - off) * 18919) >> 15));
     duty->b = clip_duty(16384 + ((sat16(b - off) * 18919) >> 15));
     duty->c = clip_duty(16384 + ((sat16(c - off) * 18919) >> 15));

@@ -109,6 +109,45 @@ int main(void)
     }
     report("svm", w, 2.0);
 
+    /* DPWM and sine PWM: against the same offsets in double; the clamped
+     * phase must sit at exactly 0 or 32767 */
+    {
+        const char *names[] = {"dpwm_min", "dpwm_max", "dpwm_60", "spwm"};
+        for (int16_t m = 0; m < 4; m++) {
+            double wd = 0;
+            int clampbad = 0;
+            for (int i = 0; i < N; i++) {
+                double r = sqrt(rand() / (double)RAND_MAX) * (m == MC_SPWM ? 0.865 : 0.999);
+                double th = rand() / (double)RAND_MAX * 2 * M_PI;
+                mc_2ph_t x = {FRAC16(r * cos(th)), FRAC16(r * sin(th))};
+                mc_3ph_t d;
+                mc_svm_dpwm(&x, m, &d);
+                double va = q(x.alpha), vb = -q(x.alpha) / 2 + q(x.beta) * sqrt(3) / 2,
+                       vc = -q(x.alpha) / 2 - q(x.beta) * sqrt(3) / 2;
+                double mx = fmax(va, fmax(vb, vc)), mn = fmin(va, fmin(vb, vc));
+                int top = m == MC_DPWM_MAX || (m == MC_DPWM_60 && mx + mn >= 0);
+                if (m == MC_DPWM_60 && fabs(mx + mn) < 4 / 32768.0)
+                    top = d.a == 32767 || d.b == 32767 || d.c == 32767;   /* tie: either clamp */
+                double off = m == MC_SPWM ? 0 : top ? mx - sqrt(3) / 2 : mn + sqrt(3) / 2;
+                wd = fmax(wd, err(d.a, fmin(fmax(0.5 + (va - off) / sqrt(3), 0), 32767 / 32768.0)));
+                wd = fmax(wd, err(d.b, fmin(fmax(0.5 + (vb - off) / sqrt(3), 0), 32767 / 32768.0)));
+                wd = fmax(wd, err(d.c, fmin(fmax(0.5 + (vc - off) / sqrt(3), 0), 32767 / 32768.0)));
+                frac16 dm = d.a, dn = d.a;
+                if (d.b > dm) dm = d.b;
+                if (d.c > dm) dm = d.c;
+                if (d.b < dn) dn = d.b;
+                if (d.c < dn) dn = d.c;
+                if (m != MC_SPWM && !(top ? dm == 32767 : dn == 0))
+                    clampbad++;
+            }
+            report(names[m], wd, 2.0);
+            if (clampbad) {
+                printf("%s: %d vectors without the clamped phase\n", names[m], clampbad);
+                fail = 1;
+            }
+        }
+    }
+
     /* PI: closed loop on a first-order plant must settle on the setpoint,
      * and the output and integrator must stay within the limits. */
     {
@@ -438,6 +477,37 @@ int main(void)
                 w = fmax(w, fabs(e) * 32768);
             }
         report("atan2", w, 1.0);
+    }
+    /* BEMF observer: a surface PMSM in the estimated frame, offset from the
+     * rotor by a constant angle, constant speed, constant voltage; after
+     * settling, the returned angle error must equal minus the offset. */
+    {
+        double worst = 0;
+        const double offs[] = {0, 30, -60, 120, -170};
+        for (int n = 0; n < 5; n++) {
+            double dl = offs[n] * M_PI / 180, kiv = 0.98, kuv = 0.2, kwv = 0.1, wv = 0.5, E = 0.3;
+            mc_bemfdq_t o = {{FRAC16(0.5), FRAC16(0.05), 0, 32767, -32768, 0, 0},
+                             {FRAC16(0.5), FRAC16(0.05), 0, 32767, -32768, 0, 0},
+                             FRAC16(0.98), FRAC16(0.2), FRAC16(0.1), FRAC16(0.5),
+                             {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+            double id = 0, iq = 0, ed = E * sin(dl), eq = E * cos(dl);
+            double ud = ed + 0.03, uq = eq + 0.02;         /* as a current loop would */
+            frac16 r = 0;
+            for (int k = 0; k < 3000; k++) {
+                o.i.d = FRAC16(id); o.i.q = FRAC16(iq);
+                o.u.d = FRAC16(ud); o.u.q = FRAC16(uq);
+                r = mc_bemfdq(&o);
+                double nd = kiv * id + kuv * (ud - ed) + kwv * wv * iq;
+                iq = kiv * iq + kuv * (uq - eq) - kwv * wv * id;
+                id = nd;
+            }
+            double e = q(r) + dl / M_PI;
+            e -= 2 * floor((e + 1) / 2);
+            worst = fmax(worst, fabs(e) * 180);
+        }
+        printf("%-14s settled angle error within %.3f deg of the true offset\n", "bemfdq", worst);
+        if (worst > 0.3)
+            fail = 1;
     }
     /* moving average: against the exact floor of the window mean */
     {

@@ -56,6 +56,16 @@ frac16 mc_atan2_asm(frac16 y, frac16 x);
 void mc_svm(const mc_2ph_t *in, mc_3ph_t *duty);
 void mc_svm_asm(const mc_2ph_t *in, mc_3ph_t *duty);
 
+/* The same with another zero-sequence offset (TI SVGEN_DPWM, ST/Infineon
+ * DPWM; mode MC_DPWM_MIN clamps the lowest phase to 0 %, MC_DPWM_MAX the
+ * highest to 100 %, MC_DPWM_60 clamps the phase of the largest magnitude,
+ * so each switch rests for 2 x 60 degrees per period; MC_SPWM adds no
+ * offset (linear up to radius sqrt3 / 2). Discontinuous modes save a third
+ * of the switching losses. */
+enum { MC_DPWM_MIN, MC_DPWM_MAX, MC_DPWM_60, MC_SPWM };
+void mc_svm_dpwm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
+void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
+
 /* ---- controllers (GFLIB_ControllerPIp / TI DCL_PI / ST PI) ---- */
 /* Parallel PI with anti-windup: u = kp e 2^sh + I, I += ki e 2^sh,
  * I clamped to [lower, upper], u saturated to the same limits.
@@ -152,6 +162,28 @@ typedef struct {
 } mc_decoup_t;
 void mc_decouple(const mc_decoup_t *k, mc_dq_t *u);
 void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u);
+
+/* ---- BEMF observer in the estimated dq frame (AMCLIB_PMSMBemfObsrvDQ,
+ * TI/ST sensorless FOC) ---- */
+/* A current model of the motor runs beside it; PI controllers on the
+ * current error (estimate - measured) give the back-EMF estimate e:
+ *   e.d = PI_d(iest.d - i.d),  e.q = PI_q(iest.q - i.q)
+ *   wk = floor(w kw / 2^15)
+ *   iest.d = sat(ki iest.d + ku (u.d - e.d) + wk iest.q)
+ *   iest.q = sat(ki iest.q + ku (u.q - e.q) - wk iest.d)
+ * with ki = 1 - R Ts / L, ku = Ts / L (in the current and voltage
+ * scales), kw w = electrical angle per sample (L = Ld = Lq). Returns the
+ * angle error atan2(-e.d, e.q) (Q15, 1.0 = pi): the angle the estimated
+ * frame is ahead of the rotor, negated. The caller sets w, i and u (the
+ * voltage applied in this period) before each call. Word offsets: 0 pid,
+ * 8 piq (mc_pi_t), 16 ki, 17 ku, 18 kw, 19 w, 20 i, 22 u, 24 iest, 26 e. */
+typedef struct {
+    mc_pi_t pid, piq;
+    frac16 ki, ku, kw, w;
+    mc_dq_t i, u, iest, e;
+} mc_bemfdq_t;
+frac16 mc_bemfdq(mc_bemfdq_t *o);
+frac16 mc_bemfdq_asm(mc_bemfdq_t *o);
 
 /* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
  * compensation) ---- */

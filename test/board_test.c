@@ -439,6 +439,42 @@ int main(void)
         TIME(sink = ASM(mc_atan2)(in2[i_].alpha, in2[i_].beta), ca);
     }
     row("atan2", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_bemfdq_t oc = {{16384, 1638, 0, 32767, -32768, 0, 0}, {16384, 1638, 0, 32767, -32768, 0, 0},
+                          32113, 6554, 3277, 16384, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, oa = oc;
+        mc_bemfdq_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, {32767, 32767, 3, 20000, -20000, 0, 0},
+                          32767, 32767, 32767, -32768, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            oc.i.d = oa.i.d = gc.i.d = ga.i.d = in3[i].a;
+            oc.i.q = oa.i.q = gc.i.q = ga.i.q = in3[i].b;
+            oc.u.d = oa.u.d = gc.u.d = ga.u.d = in2[i].alpha;
+            oc.u.q = oa.u.q = gc.u.q = ga.u.q = in2[i].beta;
+            oc.w = oa.w = err[i];
+            cmp16(mc_bemfdq(&oc), ASM(mc_bemfdq)(&oa));
+            cmp16(mc_bemfdq(&gc), ASM(mc_bemfdq)(&ga));      /* saturates */
+            if (oc.iest.d != oa.iest.d || oc.iest.q != oa.iest.q || gc.iest.q != ga.iest.q ||
+                gc.e.d != ga.e.d || oc.piq.integ != oa.piq.integ)
+                bad++;
+        }
+        TIME(sink = mc_bemfdq(&oc), cc);
+        TIME(sink = ASM(mc_bemfdq)(&oa), ca);
+    }
+    row("bemfdq", cc, ca, loop, bad - b0);
+    for (int16_t m = 0; m < 4; m++) {
+        static const char *const names[] = {"dpwm_min", "dpwm_max", "dpwm_60", "spwm"};
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            mc_svm_dpwm(&in2[i], m, &o3c);
+            ASM(mc_svm_dpwm)(&in2[i], m, &o3a);
+            cmp16(o3c.a, o3a.a);
+            cmp16(o3c.b, o3a.b);
+            cmp16(o3c.c, o3a.c);
+        }
+        TIME(mc_svm_dpwm(&in2[i_], m, &o3c), cc);
+        TIME(ASM(mc_svm_dpwm)(&in2[i_], m, &o3a), ca);
+        row(names[m], cc, ca, loop, bad - b0);
+    }
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
