@@ -50,3 +50,14 @@ frac16 mc_integ(mc_integ_t *g, frac16 x)
     g->x1 = x;
     return (frac16)(g->acc >> 16);
 }
+
+frac16 mc_div(frac16 x, frac16 y)
+{
+    if (x == 0)
+        return 0;
+    int32_t m = x < 0 ? -(int32_t)x : x, d = y < 0 ? -(int32_t)y : y;
+    int32_t q = m >= d ? 32768 : (m << 15) / d;
+    if ((x < 0) != (y < 0))
+        q = -q;
+    return q > 32767 ? 32767 : (frac16)q;
+}

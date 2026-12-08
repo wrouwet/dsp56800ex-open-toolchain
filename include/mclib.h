@@ -49,6 +49,12 @@ void mc_sincos_asm(frac16 angle, mc_sincos_t *out);
 frac16 mc_atan2(frac16 y, frac16 x);
 frac16 mc_atan2_asm(frac16 y, frac16 x);
 
+/* Fractional division (GFLIB_Div, TI IQdiv): x / y in Q15, truncated
+ * toward zero, saturated: q = sat(trunc(x 2^15 / y)); |x| >= |y| gives
+ * 32767 or -32768 by the signs, y = 0 the sign of x, x = 0 gives 0. */
+frac16 mc_div(frac16 x, frac16 y);
+frac16 mc_div_asm(frac16 x, frac16 y);
+
 /* 1-D lookup table with linear interpolation (GFLIB_Lut1D): 2^n + 1
  * entries spaced evenly over x = -1 .. 1 (n 0..15). With u = x + 1 as an
  * unsigned 16-bit value, i = u >> (16 - n) and f = (u << n) mod 2^16:

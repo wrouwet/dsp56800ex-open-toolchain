@@ -490,6 +490,21 @@ int main(void)
     row("atan2", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static const frac16 e[] = {0, 1, -1, 2, -2, 3, 32767, -32768, 32766, -32767, 16384, -16384};
+        for (int16_t i = 0; i < 12; i++)
+            for (int16_t j = 0; j < 12; j++)
+                cmp16(mc_div(e[i], e[j]), ASM(mc_div)(e[i], e[j]));
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_div(in3[i].a, in3[i].b), ASM(mc_div)(in3[i].a, in3[i].b));
+            frac16 x = in3[i].a / 8;
+            cmp16(mc_div(x, in3[i].b), ASM(mc_div)(x, in3[i].b));
+        }
+        TIME(sink = mc_div(in3[i_].a / 8, in3[i_].b), cc);
+        TIME(sink = ASM(mc_div)(in3[i_].a / 8, in3[i_].b), ca);
+    }
+    row("div", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         static frac16 t[(1 << 6) + 1];
         for (int16_t j = 0; j <= 64; j++)
             t[j] = j & 3 ? err[j] : (j & 4 ? 32767 : (frac16)-32768);

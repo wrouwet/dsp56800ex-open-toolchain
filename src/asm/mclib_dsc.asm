@@ -1822,6 +1822,53 @@ mc_1sh_cur_asm:
         move.w  A,X:(R0)                ; i[mid] = sat(s2 - s1)
         rts
 
+; frac16 mc_div_asm(frac16 x, frac16 y)
+; |x| 2^15 / |y| with the DIV recipe of ripple_one (|x| < |y| < 2^15,
+; |y| >= 2); X0 bit 0 = sign of the result.
+mc_div_asm:
+        tst.w   Y0
+        beq     div_ret                 ; 0 / y = 0
+        clr.w   X0
+        move.w  Y0,B
+        tst     B
+        bge     div_xpos
+        neg     B                       ; |x| << 16
+        bfchg   #1,X0
+div_xpos:
+        move.w  Y1,A
+        tst     A
+        bge     div_ypos
+        neg     A                       ; |y| << 16
+        bfchg   #1,X0
+div_ypos:
+        cmp     A,B
+        bge     div_sat                 ; |x| >= |y| (also y = 0)
+        cmp.w   #-32768,Y1
+        beq     div_m                   ; y = -1: q = |x|
+        move.w  A1,Y1                   ; |y|
+        asr     B                       ; |x| << 15
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,B                    ; q < 2^15
+        bra     div_sign
+div_m:
+        move.w  B1,B
+        bra     div_sign
+div_sat:
+        clr     B
+        move.w  #$8000,B1               ; +32768
+div_sign:
+        tst.w   X0
+        beq     div_store
+        neg     B
+div_store:
+        move.w  B,Y0                    ; saturating: +32768 -> 32767
+div_ret:
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.

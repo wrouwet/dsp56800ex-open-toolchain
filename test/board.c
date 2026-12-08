@@ -46,7 +46,7 @@
 #endif
 
 /* Console log in RAM, readable with the probe (tools/dsc-gdb: x/s bench_log). */
-#define LOG_SIZE 3072
+#define LOG_SIZE 4096
 char bench_log[LOG_SIZE];
 volatile uint16_t bench_log_len;
 

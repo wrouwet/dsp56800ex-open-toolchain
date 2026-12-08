@@ -344,6 +344,36 @@ int main(void)
             fail = 1;
     }
 
+    /* division: exact against the definition for every x with 600 y
+     * (all small |y|, the edges, random), and 10^7 random pairs */
+    {
+        long bad = 0;
+        double near = 0;
+        uint32_t g = 1;                         /* own generator: rnd16's sequence stays */
+#define RND16() (g = g * 1664525u + 1013904223u, (int)(int16_t)(g >> 16))
+        for (int n = 0; n < 600 + 10000000; n++) {
+            int y = n < 128 ? n - 64 : n < 132 ? (int[]){32767, -32768, 32766, -32767}[n - 128]
+                                    : RND16();
+            for (int x = n < 600 ? -32768 : RND16(); x < 32768; x++) {
+                long long qq = y == 0 ? (x > 0 ? 32768 : x < 0 ? -32768 : 0)
+                               : (long long)x * 32768 / y;        /* C: toward zero */
+                frac16 want = qq > 32767 ? 32767 : qq < -32768 ? -32768 : (frac16)qq;
+                frac16 got = mc_div((frac16)x, (frac16)y);
+                if (got != want)
+                    bad++;
+                if (y != 0 && fabs((double)x / y) < 0.999)
+                    near = fmax(near, fabs(got / 32768.0 - (double)x / y) * 32768);
+                if (n >= 600)
+                    break;
+            }
+        }
+        printf("%-14s %ld mismatches against trunc(x 2^15 / y) (29.7M pairs); within %.2f LSB of x / y\n",
+               "div", bad, near);
+#undef RND16
+        if (bad || near >= 1)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */
