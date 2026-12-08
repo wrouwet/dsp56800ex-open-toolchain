@@ -461,6 +461,36 @@ typedef struct {
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta);
 frac16 mc_spll3_asm(mc_spll3_t *s, frac16 alpha, frac16 beta);
 
+/* ---- single-phase grid PLL with a SOGI (TI SPLL_1PH_SOGI, Infineon,
+ * ST) ---- */
+/* A second-order generalised integrator turns v into alpha (in phase,
+ * filtered) and beta (90 degrees behind), tuned to the PLL's own w
+ * (frequency adaptive); then as mc_spll3. theta is the angle with
+ * v = V cos(theta). One step, with ah, bh the upper words of the Q31
+ * states al, be:
+ *   wt  = sat((w 25736) >> 13)                (w pi, radians per sample)
+ *   err = sat(((4 k sat(v - ah)) >> 16) - bh)  (k Q14, sqrt 2 = 23170)
+ *   al  = sat32(al + 2 wt err),  be' = sat32(be + 2 wt ah)  (new ah)
+ *   bh  = (be + be') >> 17,  be = be'   (be half a sample back: then
+ *         alpha and beta are both one sample ahead of v, in quadrature)
+ *   theta += w (wrapping)
+ *   q   = sat(bh cos(theta) - ah sin(theta)),  w = sat(wff + PI(q))
+ * so theta locks one sample ahead of the input, as in mc_spll3. Keep w
+ * > 0 and below 10430 (fs / 6.3) with the PI limits, and the PLL's
+ * bandwidth below the SOGI's (k wt / 2): e.g. 50 Hz at 10 kHz, v of
+ * amplitude 0.8: kp 164, ki 1, limits +-160. Returns theta. Word offsets: 0 pi
+ * (mc_pi_t), 8 theta, 9 wff, 10 w, 11 sin, 12 cos, 13 k, 14 al (long),
+ * 16 be (long). */
+typedef struct {
+    mc_pi_t pi;
+    frac16 theta, wff, w;
+    mc_sincos_t sc;
+    frac16 k;
+    frac32 al, be;
+} mc_spll1_t;
+frac16 mc_spll1(mc_spll1_t *s, frac16 v);
+frac16 mc_spll1_asm(mc_spll1_t *s, frac16 v);
+
 /* ---- angle tracking observer (AMCLIB_TrackObsrv; resolver / sin-cos
  * encoder) ---- */
 /* e = sin_m cos(theta) - cos_m sin(theta) (Q15, saturated), w = PI(e),

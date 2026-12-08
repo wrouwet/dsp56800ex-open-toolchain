@@ -392,6 +392,24 @@ int main(void)
     row("spll3", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_spll1_t pc = {{164, 1, 0, 160, -160, 0, 0}, 0, 328, 328, {0, 0}, 23170, 0, 0}, pa = pc;
+        mc_spll1_t sc2 = {{32767, 32767, 3, 32767, -32768, 0, 0}, 1000, 32000, 0, {0, 0}, 32767, 0, 0},
+                   sa = sc2;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_spll1(&pc, in2[i].alpha), ASM(mc_spll1)(&pa, in2[i].alpha));
+            cmp16(mc_spll1(&sc2, in3[i].a), ASM(mc_spll1)(&sa, in3[i].a));
+            if (pc.w != pa.w || pc.al != pa.al || pc.be != pa.be || pc.pi.integ != pa.pi.integ ||
+                sc2.w != sa.w || sc2.al != sa.al || sc2.be != sa.be)
+                bad++;
+            if (sc2.al == INT32_MAX || sc2.al == INT32_MIN || sc2.be == INT32_MAX || sc2.be == INT32_MIN)
+                h16(1);                                 /* saturation reached (in the checksum) */
+        }
+        TIME(sink = mc_spll1(&pc, in2[i_].alpha), cc);
+        TIME(sink = ASM(mc_spll1)(&pa, in2[i_].alpha), ca);
+    }
+    row("spll1", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         static frac16 bc[16], ba[16], gc[1], ga[1];
         mc_mavg_t fc = {0, bc, 4, 0}, fa = {0, ba, 4, 0};
         mc_mavg_t hc = {0, gc, 0, 0}, ha = {0, ga, 0, 0};

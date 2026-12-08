@@ -512,6 +512,31 @@ int main(void)
         if (perr > 0.5 || werr > 3)
             fail = 1;
     }
+    /* single-phase PLL: locks to a 52 Hz cos with wff at 50 Hz, also after
+     * a 60 degree phase jump; with 5 % third harmonic the phase ripple
+     * stays small (the SOGI filters it) */
+    for (int h = 0; h < 2; h++) {
+        mc_spll1_t p = {{164, 1, 0, 160, -160, 0, 0}, 0, 328, 328, {0, 0},
+                        23170, 0, 0};
+        double step = 2.0 / 200 * 1.04, ang = 0.3, werr = 0, perr = 0;
+        for (int k = 0; k < 20000; k++) {
+            if (k == 10000) ang += 1.0 / 3;                      /* +60 degrees (1.0 = pi) */
+            double v = 0.8 * cos(M_PI * ang) + (h ? 0.04 * cos(3 * M_PI * ang) : 0);
+            mc_spll1(&p, FRAC16(v));
+            ang += step;
+            if (ang >= 1) ang -= 2;
+            if ((k > 6000 && k < 10000) || k > 16000) {
+                double e = ang - q(p.theta);
+                e -= 2 * floor((e + 1) / 2);
+                perr = fmax(perr, fabs(e) * 180);
+                werr = fmax(werr, fabs(p.w - step * 32768));
+            }
+        }
+        printf("%-14s locked: phase error %.3f deg, w within %.1f LSB of the true step%s\n", "spll1", perr,
+               werr, h ? " (5 % 3rd harmonic)" : "");
+        if (perr > (h ? 0.3 : 0.25) || werr > (h ? 4 : 1.5))
+            fail = 1;
+    }
     /* dq decoupling: against the formula in double, away from saturation */
     {
         double w = 0;

@@ -771,6 +771,75 @@ mc_spll3_asm:
         suba    #4,SP
         rts
 
+; frac16 mc_spll1_asm(mc_spll1_t *s, frac16 v)
+; Word offsets: 0 pi, 8 theta, 9 wff, 10 w, 11 sin, 12 cos, 13 k,
+; 14 al (long), 16 be (long).
+mc_spll1_asm:
+        adda    #4,SP
+        move.l  R4,X:(SP)
+        tfra    R2,R4
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+10),X0            ; w
+        move.w  #25736,Y1               ; pi / 4
+        mpy     X0,Y1,A
+        asl     A
+        asl     A
+        move.w  A,X0                    ; wt, saturated
+        move.w  Y0,A
+        move.w  X:(R0+15),B             ; ah
+        sub     B,A
+        move.w  A,Y0                    ; d = v - ah, saturated
+        move.w  X:(R0+13),Y1            ; k
+        mpy     Y1,Y0,A
+        asl     A                       ; 4 k d / 2^16 in A1
+        move.w  X:(R0+17),B             ; bh
+        sub     B,A
+        move.w  A,Y0                    ; err, saturated
+        mpy     X0,Y0,A                 ; 2 wt err
+        move.l  X:(R0+14),B
+        add     A,B
+        sat     B,B
+        move.l  B10,X:(R0+14)           ; al
+        move.w  B1,Y0                   ; ah
+        mpy     X0,Y0,A                 ; 2 wt ah
+        move.l  X:(R0+16),B             ; be
+        add     B,A
+        sat     A,A                     ; be'
+        move.l  A10,X:(R0+16)
+        add     A,B
+        asr     B                       ; (be + be') / 2
+        move.w  B1,X:(SP-2)             ; bh
+        move.w  X:(R0+8),B              ; theta
+        move.w  X:(R0+10),A             ; w
+        add     A,B
+        move.w  B1,Y0                   ; wrapped
+        move.w  Y0,X:(R0+8)
+        adda    #22,R4,R2               ; &s->sc, bytes
+        jsr     mc_sincos_asm
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+11),X0            ; sin
+        move.w  X:(R0+15),Y0            ; ah
+        mpy     -Y0,X0,A
+        move.w  X:(R0+12),X0            ; cos
+        move.w  X:(SP-2),Y1             ; bh
+        mac     X0,Y1,A                 ; q = bh cos - ah sin
+        move.w  A,Y0                    ; saturated
+        tfra    R4,R2                   ; &s->pi
+        jsr     mc_pi_asm
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+9),A              ; wff
+        move.w  Y0,B
+        add     B,A
+        move.w  A,Y0                    ; w, saturated
+        move.w  Y0,X:(R0+10)
+        move.w  X:(R0+8),Y0             ; theta
+        move.l  X:(SP),R4
+        suba    #4,SP
+        rts
+
 ; void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u)
 ; mc_decoup_t, word offsets: 0 ld, 1 lq, 2 psi, 3 w, 4 id, 5 iq.
 mc_decouple_asm:

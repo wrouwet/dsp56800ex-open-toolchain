@@ -13,6 +13,34 @@ frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
     return s->theta;
 }
 
+static frac16 sat16(int64_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+static frac32 sat32(int64_t v)
+{
+    return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (frac32)v;
+}
+
+frac16 mc_spll1(mc_spll1_t *s, frac16 v)
+{
+    frac16 wt = sat16(((int32_t)s->w * 25736) >> 13);
+    frac16 ah = (frac16)(s->al >> 16), bh = (frac16)(s->be >> 16);
+    frac16 d = sat16((int32_t)v - ah);
+    frac16 err = sat16(((4 * (int64_t)s->k * d) >> 16) - bh);
+    s->al = sat32((int64_t)s->al + 2 * (int64_t)wt * err);
+    ah = (frac16)(s->al >> 16);
+    int64_t be0 = s->be;
+    s->be = sat32(be0 + 2 * (int64_t)wt * ah);
+    bh = (frac16)((be0 + s->be) >> 17);         /* half a sample back */
+    s->theta = (frac16)(uint16_t)((uint16_t)s->theta + (uint16_t)s->w);     /* wraps */
+    mc_sincos(s->theta, &s->sc);
+    frac16 q = mc_q30_to_q15(mc_mul(bh, s->sc.cos) - mc_mul(ah, s->sc.sin));
+    s->w = sat16((int32_t)s->wff + mc_pi(&s->pi, q));
+    return s->theta;
+}
+
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m)
 {
     mc_sincos(o->theta, &o->sc);
