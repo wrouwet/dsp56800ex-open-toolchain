@@ -1191,3 +1191,50 @@ smo_clamp:
         mac     -Y0,X0,B
         move.w  B,X:(R0+14)             ; e, saturated
         rts
+
+; frac16 mc_pfc_iref_asm(frac16 vpi, frac16 vin, frac16 vrms)
+; vpi in Y0, vin in Y1, vrms in A. vin goes through ripple_one in a stack
+; slot (in place).
+mc_pfc_iref_asm:
+        adda    #2,SP
+        move.w  Y1,X:(SP)               ; vin
+        move.w  A1,X0                   ; vrms
+        mpy     X0,X0,A
+        move.w  A1,Y1                   ; den = vrms^2 / 2^15
+        tfra    SP,R2
+        tfra    SP,R3
+        jsr     ripple_one              ; mod = vpi (Y0)
+        move.w  X:(SP),Y0
+        suba    #2,SP
+        rts
+
+; frac16 mc_dab_phase_asm(frac16 p)
+mc_dab_phase_asm:
+        adda    #2,SP
+        move.w  Y0,X:(SP)               ; p
+        move.w  Y0,B
+        abs     B                       ; |p| << 16
+        clr     A
+        move.w  #$4000,A1
+        asl     A                       ; 2^31
+        sub     B,A                     ; (1 - |p|) in Q31
+        move.l  #2147483647,B
+        cmp     B,A
+        tgt     B,A
+        jsr     mc_sqrt_asm             ; Y0 = s
+        clr     A
+        move.w  #$4000,A1
+        asl     A                       ; 32768 << 16
+        move.w  Y0,B
+        sub     B,A
+        asr     A                       ; (32768 - s) / 2
+        move.w  A1,Y0
+        move.w  X:(SP),X0
+        tst.w   X0
+        bge     dab_done
+        move.w  Y0,A
+        neg     A
+        move.w  A1,Y0
+dab_done:
+        suba    #2,SP
+        rts

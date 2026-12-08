@@ -529,6 +529,30 @@ int main(void)
     row("fw", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            frac16 vr = i & 4 ? (frac16)(in3[i].c & 0xff) : in3[i].c;
+            if (i == 5)
+                vr = (frac16)-32768;
+            cmp16(mc_pfc_iref(in3[i].a, in3[i].b, vr), ASM(mc_pfc_iref)(in3[i].a, in3[i].b, vr));
+            cmp16(mc_pfc_iref((frac16)-32768, err[i], vr), ASM(mc_pfc_iref)((frac16)-32768, err[i], vr));
+        }
+        TIME(sink = mc_pfc_iref(in3[i_].a, in3[i_].b, 20000), cc);
+        TIME(sink = ASM(mc_pfc_iref)(in3[i_].a, in3[i_].b, 20000), ca);
+    }
+    row("pfc_iref", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++)
+            cmp16(mc_dab_phase(err[i]), ASM(mc_dab_phase)(err[i]));
+        const frac16 edge[] = {0, 1, -1, 32767, -32767, -32768, 16384, -16384};
+        for (int16_t i = 0; i < 8; i++)
+            cmp16(mc_dab_phase(edge[i]), ASM(mc_dab_phase)(edge[i]));
+        TIME(sink = mc_dab_phase(err[i_]), cc);
+        TIME(sink = ASM(mc_dab_phase)(err[i_]), ca);
+    }
+    row("dab_phase", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_df22_t fc, fa;
         for (int16_t i = 0; i < N; i++) {
             frac16 r = (frac16)(in3[i].a & 0x7fff);

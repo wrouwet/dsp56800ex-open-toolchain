@@ -254,6 +254,25 @@ frac16 mc_smo_asm(mc_smo_t *o);
 void mc_ripple(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out);
 void mc_ripple_asm(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out);
 
+/* ---- power factor correction current reference (TI PFC_ICMD, Microchip
+ * / Infineon average-current PFC) ---- */
+/* iref = vpi vin / vrms^2: the voltage loop's output shapes the current
+ * like the input voltage, and dividing by vrms^2 (the feed-forward) keeps
+ * the loop gain independent of the line voltage. With den =
+ * floor(vrms^2 / 2^15), |vpi vin| / den is truncated toward zero and
+ * saturates as in mc_ripple (den < 2 saturates any non-zero result). */
+frac16 mc_pfc_iref(frac16 vpi, frac16 vin, frac16 vrms);
+frac16 mc_pfc_iref_asm(frac16 vpi, frac16 vin, frac16 vrms);
+
+/* ---- dual active bridge, single phase shift (TI / Infineon DAB) ---- */
+/* The transferred power is P = Pmax 4 phi (1 - phi) with phi the phase
+ * shift in units of pi (0 .. 1/2). Returns the phase for a power command
+ * p (Q15 of Pmax, the sign giving the direction):
+ *   phi = (1 - mc_sqrt(min(2^31 - 1, (1 - |p|) 2^31))) / 2, sign of p,
+ * as a Q15 angle (1.0 = pi; 16384 = 90 degrees). */
+frac16 mc_dab_phase(frac16 p);
+frac16 mc_dab_phase_asm(frac16 p);
+
 /* ---- PID with filtered derivative (GFLIB_CtrlPIDpAW, TI DCL_PID) ---- */
 /* u = kp e 2^sh + I + D with I as in mc_pi (I += ki e 2^sh, clamped) and
  * D = sat(c D1 + kd (e - e1)) in Q15 (c: derivative filter pole, 0..1);

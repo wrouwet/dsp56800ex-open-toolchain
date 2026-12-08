@@ -36,6 +36,8 @@ Built and tested with the open toolchain
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
+| `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
+| `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
@@ -78,6 +80,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | bemfdq | 2253 | 849 |
 | smo | 2055 | 778 |
 | ripple | 783 | 186 |
+| pfc_iref | 310 | 104 |
+| dab_phase | 384 | 308 |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
 | mppt_po | 108 | 74 |
@@ -113,6 +117,8 @@ host):
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
+| pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
+| dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |

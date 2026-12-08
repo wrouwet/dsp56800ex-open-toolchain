@@ -1,4 +1,4 @@
-/* DC-bus ripple elimination (see mclib.h). */
+/* DC-bus ripple elimination, PFC current reference, DAB phase (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -21,4 +21,19 @@ void mc_ripple(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out)
 {
     out->alpha = scale(in->alpha, mod, udc);
     out->beta = scale(in->beta, mod, udc);
+}
+
+frac16 mc_pfc_iref(frac16 vpi, frac16 vin, frac16 vrms)
+{
+    frac16 den = (frac16)(mc_mul(vrms, vrms) >> 15);       /* wraps for -1 * -1 */
+    return scale(vin, vpi, den);
+}
+
+frac16 mc_dab_phase(frac16 p)
+{
+    int32_t a = p < 0 ? -(int32_t)p : p;
+    int64_t x = (int64_t)(32768 - a) * 65536;               /* (1 - |p|) in Q31 */
+    frac16 s = mc_sqrt(x > 0x7fffffff ? 0x7fffffff : (frac32)x);
+    frac16 ph = (frac16)((32768 - s) >> 1);
+    return p < 0 ? (frac16)-ph : ph;
 }

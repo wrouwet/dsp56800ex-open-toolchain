@@ -640,6 +640,48 @@ int main(void)
         if (worst > 0.5 || amp > 0.05)
             fail = 1;
     }
+    /* PFC current reference: exact against the integer definition, and an
+     * in-phase sinusoidal current for a sinusoidal input */
+    {
+        long bad = 0;
+        for (int k = 0; k < 300000; k++) {
+            frac16 vpi = (frac16)(rand() % 65536 - 32768), vin = (frac16)(rand() % 65536 - 32768),
+                   vr = (frac16)(k & 1 ? rand() % 65536 - 32768 : rand() % 400);
+            long den = (long)vr * vr >> 15;
+            if (den == 32768) den = -32768;
+            long pr = (long)vpi * vin, m = labs(pr), ex;
+            if (m == 0) ex = 0;
+            else if (den < 2 || m >= den << 15) ex = pr < 0 ? -32768 : 32767;
+            else ex = pr < 0 ? -(m / den) : m / den;
+            if (mc_pfc_iref(vpi, vin, vr) != ex)
+                bad++;
+        }
+        double worst = 0;
+        for (int k = 0; k < 400; k++) {
+            double vin = 0.6 * sqrt(2) * sin(2 * M_PI * k / 400);
+            frac16 i = mc_pfc_iref(FRAC16(0.25), FRAC16(vin), FRAC16(0.6));
+            worst = fmax(worst, fabs(q(i) - 0.25 * vin / 0.36));
+        }
+        printf("%-14s %ld mismatches against trunc(vpi vin / den); sine input: within %.2f LSB\n",
+               "pfc_iref", bad, worst * 32768);
+        if (bad || worst * 32768 > 40)      /* den = floor(0.36 * 2^15): 0.01 % */
+            fail = 1;
+    }
+    /* DAB phase: against the inverse in double; P(phi) must return p */
+    {
+        double w = 0, wp = 0;
+        for (int p = -32768; p < 32768; p++) {
+            frac16 ph = mc_dab_phase((frac16)p);
+            double pa = fabs(q(p)), ex = (1 - sqrt(1 - pa)) / 2 * (p < 0 ? -1 : 1);
+            w = fmax(w, fabs(q(ph) - ex) * 32768);
+            double phi = fabs(q(ph));
+            if (pa < 0.99)
+                wp = fmax(wp, fabs(4 * phi * (1 - phi) - pa) * 32768);
+        }
+        printf("%-14s worst error %.2f LSB in phi; P(phi) within %.2f LSB of p (|p| < 0.99)\n", "dab_phase", w, wp);
+        if (w > 1.5 || wp > 3)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {
