@@ -41,6 +41,7 @@ Built and tested with the open toolchain
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
+| `mc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
@@ -88,6 +89,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | dab_phase | 384 | 308 |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
+| droop (sh 4) | 348 | 150 |
 | mppt_po | 108 | 74 |
 | mppt_ic | 270 | 83 |
 | spll3 | 895 | 413 |
@@ -126,6 +128,7 @@ host):
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
+| droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
 | notch | coefficients within 3.04 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |

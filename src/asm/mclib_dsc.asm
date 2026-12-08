@@ -1300,3 +1300,39 @@ flux_leak:
         mac     -Y0,X0,A                ; - 2 l i
         move.w  A,X:(R0+12)             ; psi, saturated
         rts
+
+; void mc_droop_asm(mc_droop_t *d, frac16 p, frac16 q)
+; Word offsets: 0 pf, 2 qf, 4 f0, 5 v0, 6 kp, 7 kq, 8 sh, 9 f, 10 v.
+; droop_one: R2 = d (words), R0 = d + axis (words), R3 = &pf or &qf, input
+; in Y0.
+mc_droop_asm:
+        lsra    R2
+        tfra    R2,R0
+        tfra    R2,R3
+        jsr     droop_one
+        move.w  Y1,Y0
+        adda    #1,R2,R0
+        adda    #2,R2,R3
+        jsr     droop_one
+        rts
+
+droop_one:
+        move.l  X:(R3),A                ; acc
+        move.w  Y0,B                    ; x << 16
+        sub     A,B
+        move.w  X:(R2+8),X0             ; sh
+        tst.w   X0
+        beq     droop_add
+droop_shift:
+        asr     B
+        dec.w   X0
+        bne     droop_shift
+droop_add:
+        add     B,A
+        move.l  A10,X:(R3)
+        move.w  A1,Y0                   ; filtered value, upper word
+        move.w  X:(R0+4),A              ; f0 / v0
+        move.w  X:(R0+6),X0             ; kp / kq
+        mac     -Y0,X0,A
+        move.w  A,X:(R0+9)              ; f / v, saturated
+        rts

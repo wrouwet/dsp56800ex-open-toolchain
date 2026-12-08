@@ -748,6 +748,21 @@ int main(void)
         if (worst > 0.2 || wtrue > 1.5)
             fail = 1;
     }
+    /* droop: steady state of constant P and Q, and the filter's time
+     * constant (63 % after about 2^sh samples) */
+    {
+        mc_droop_t d = {0, 0, FRAC16(0.5), FRAC16(0.9), FRAC16(0.1), FRAC16(0.2), 6, 0, 0};
+        int k63 = -1;
+        for (int k = 0; k < 3000; k++) {
+            mc_droop(&d, FRAC16(0.6), FRAC16(-0.4));
+            if (k63 < 0 && q(d.f) <= 0.5 - 0.1 * 0.6 * 0.632)
+                k63 = k + 1;
+        }
+        double ef = fabs(q(d.f) - (0.5 - 0.1 * 0.6)) * 32768, ev = fabs(q(d.v) - (0.9 + 0.2 * 0.4)) * 32768;
+        printf("%-14s steady f, v within %.2f, %.2f LSB; 63 %% after %d samples (2^6 = 64)\n", "droop", ef, ev, k63);
+        if (ef > 1.5 || ev > 1.5 || k63 < 60 || k63 > 68)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

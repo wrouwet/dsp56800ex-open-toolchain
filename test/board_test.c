@@ -561,6 +561,27 @@ int main(void)
     row("pfc_iref", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_droop_t dc = {0, 0, 16384, 29491, 3277, 6554, 4, 0, 0}, da = dc;
+        mc_droop_t gc = {0, 0, -32768, 32767, 32767, -32768, 0, 0, 0}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            mc_droop(&dc, in3[i].a, in3[i].b);
+            ASM(mc_droop)(&da, in3[i].a, in3[i].b);
+            gc.sh = ga.sh = i & 15;
+            mc_droop(&gc, err[i], i & 2 ? (frac16)-32768 : 32767);
+            ASM(mc_droop)(&ga, err[i], i & 2 ? (frac16)-32768 : 32767);
+            cmp16(dc.f, da.f);
+            cmp16(dc.v, da.v);
+            cmp16(gc.f, ga.f);
+            cmp16(gc.v, ga.v);
+            if (dc.pf != da.pf || gc.qf != ga.qf)
+                bad++;
+        }
+        TIME(mc_droop(&dc, in3[i_].a, in3[i_].b), cc);
+        TIME(ASM(mc_droop)(&da, in3[i_].a, in3[i_].b), ca);
+    }
+    row("droop (sh 4)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++)
             cmp16(mc_dab_phase(err[i]), ASM(mc_dab_phase)(err[i]));
         const frac16 edge[] = {0, 1, -1, 32767, -32767, -32768, 16384, -16384};

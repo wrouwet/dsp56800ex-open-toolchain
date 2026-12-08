@@ -26,3 +26,17 @@ void mc_pmeas_get(const mc_pmeas_t *m, mc_power_t *out)
     out->irms = rms(m->ii);
     out->p = mc_q30_to_q15(m->vi);
 }
+
+static frac16 droop_one(frac32 *acc, frac16 x, int16_t sh, frac16 x0, frac16 k)
+{
+    int64_t d = (int64_t)x * 65536 - *acc;
+    *acc += (frac32)(d >> sh);
+    frac16 m = (frac16)(*acc >> 16);
+    return mc_q30_to_q15(x0 * 32768L - mc_mul(k, m));
+}
+
+void mc_droop(mc_droop_t *d, frac16 p, frac16 q)
+{
+    d->f = droop_one(&d->pf, p, d->sh, d->f0, d->kp);
+    d->v = droop_one(&d->qf, q, d->sh, d->v0, d->kq);
+}

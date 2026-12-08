@@ -339,6 +339,21 @@ void mc_pmeas_asm(mc_pmeas_t *m, frac16 v, frac16 i);
 void mc_pmeas_get(const mc_pmeas_t *m, mc_power_t *out);
 void mc_pmeas_get_asm(const mc_pmeas_t *m, mc_power_t *out);
 
+/* ---- droop control (grid-forming inverters, parallel converters; TI
+ * DigitalPower, microgrid P-f / Q-V droop) ---- */
+/* P and Q are low-passed as in mc_ema (Q31, 2^sh samples), then
+ *   f = sat(f0 - kp P / 2^15),  v = sat(v0 - kq Q / 2^15)
+ * with P, Q the upper words of the filtered values (floor). Word offsets:
+ * 0 pf, 2 qf (longs), 4 f0, 5 v0, 6 kp, 7 kq, 8 sh, 9 f, 10 v. */
+typedef struct {
+    frac32 pf, qf;
+    frac16 f0, v0, kp, kq;
+    int16_t sh;
+    frac16 f, v;
+} mc_droop_t;
+void mc_droop(mc_droop_t *d, frac16 p, frac16 q);
+void mc_droop_asm(mc_droop_t *d, frac16 p, frac16 q);
+
 /* ---- MPPT, perturb and observe (TI MPPT_PNO) ---- */
 /* P = V I (Q15, saturated). If P rose, Vref steps the same way V moved,
  * if it fell, the other way (V not above the previous V counts as moving
