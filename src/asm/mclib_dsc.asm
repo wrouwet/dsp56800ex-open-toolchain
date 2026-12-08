@@ -306,3 +306,548 @@ ema_add:
         move.l  A10,X:(R2)
         move.w  A1,Y0
         rts
+
+; frac16 mc_mavg_asm(mc_mavg_t *f, frac16 x)
+; mc_mavg_t, word offsets: 0 sum (long), 2 buf (long, byte address), 4 sh,
+; 5 idx.
+mc_mavg_asm:
+        lsra    R2
+        move.w  X:(R2+5),X0             ; idx
+        move.w  X0,A0
+        clr.w   A1
+        asll.l  #1,A                    ; idx in bytes
+        move.l  X:(R2+2),B              ; buf
+        add     A,B
+        move.l  B10,R0
+        lsra    R0                      ; &buf[idx], word address
+        move.w  X:(R0),A                ; old
+        move.w  Y0,X:(R0)               ; buf[idx] = x
+        move.w  Y0,B
+        sub     A,B                     ; (x - old) << 16
+        asr16   B,B
+        move.l  X:(R2),A
+        add     B,A                     ; sum
+        move.l  A10,X:(R2)
+        move.w  X:(R2+4),Y1             ; sh
+        asrr.l  Y1,A
+        move.w  A0,Y0                   ; sum >> sh
+        move.w  #-1,B
+        asll.w  Y1,B
+        not.w   B                       ; 2^sh - 1
+        add.w   #1,X0
+        and.w   B,X0
+        move.w  X0,X:(R2+5)             ; idx
+        rts
+
+; frac16 mc_df22_asm(mc_df22_t *f, frac16 x)
+; mc_df22_t, word offsets: 0 b0, 1 b1, 2 b2, 3 a1, 4 a2, 5 upper, 6 lower,
+; 7 x1, 8 x2, 9 y1, 10 y2 (coefficients Q14). Each state word moves along
+; right after its product is taken.
+mc_df22_asm:
+        lsra    R2
+        move.w  X:(R2),X0               ; b0
+        mpy     X0,Y0,A
+        move.w  X:(R2+2),X0             ; b2
+        move.w  X:(R2+8),Y1             ; x2
+        mac     X0,Y1,A
+        move.w  X:(R2+1),X0             ; b1
+        move.w  X:(R2+7),Y1             ; x1
+        mac     X0,Y1,A
+        move.w  Y1,X:(R2+8)             ; x2 = x1
+        move.w  Y0,X:(R2+7)             ; x1 = x
+        move.w  X:(R2+4),X0             ; a2
+        move.w  X:(R2+10),Y1            ; y2
+        mac     X0,Y1,A
+        move.w  X:(R2+3),X0             ; a1
+        move.w  X:(R2+9),Y1             ; y1
+        mac     X0,Y1,A
+        move.w  Y1,X:(R2+10)            ; y2 = y1
+        asl     A                       ; Q14 coefficients: sum / 2^14
+        move.w  A,Y0                    ; y, saturated
+        move.w  Y0,A
+        move.w  X:(R2+5),B              ; clamp to upper
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+6),B              ; and lower
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+9)             ; y1 = y
+        rts
+
+; frac16 mc_df23_asm(mc_df23_t *f, frac16 x)
+; mc_df23_t, word offsets: 0 b0, 1 b1, 2 b2, 3 b3, 4 a1, 5 a2, 6 a3,
+; 7 upper, 8 lower, 9 x1, 10 x2, 11 x3, 12 y1, 13 y2, 14 y3. Seven
+; products of at most 2^31 each fit the 36-bit accumulator, also after ASL.
+mc_df23_asm:
+        lsra    R2
+        move.w  X:(R2),X0               ; b0
+        mpy     X0,Y0,A
+        move.w  X:(R2+3),X0             ; b3
+        move.w  X:(R2+11),Y1            ; x3
+        mac     X0,Y1,A
+        move.w  X:(R2+2),X0             ; b2
+        move.w  X:(R2+10),Y1            ; x2
+        mac     X0,Y1,A
+        move.w  Y1,X:(R2+11)            ; x3 = x2
+        move.w  X:(R2+1),X0             ; b1
+        move.w  X:(R2+9),Y1             ; x1
+        mac     X0,Y1,A
+        move.w  Y1,X:(R2+10)            ; x2 = x1
+        move.w  Y0,X:(R2+9)             ; x1 = x
+        move.w  X:(R2+6),X0             ; a3
+        move.w  X:(R2+14),Y1            ; y3
+        mac     X0,Y1,A
+        move.w  X:(R2+5),X0             ; a2
+        move.w  X:(R2+13),Y1            ; y2
+        mac     X0,Y1,A
+        move.w  Y1,X:(R2+14)            ; y3 = y2
+        move.w  X:(R2+4),X0             ; a1
+        move.w  X:(R2+12),Y1            ; y1
+        mac     X0,Y1,A
+        move.w  Y1,X:(R2+13)            ; y2 = y1
+        asl     A
+        move.w  A,Y0                    ; y, saturated
+        move.w  Y0,A
+        move.w  X:(R2+7),B              ; clamp to upper
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+8),B              ; and lower
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+12)            ; y1 = y
+        rts
+
+; frac16 mc_sqrt_asm(frac32 x)
+; Restoring square root, one result bit per step: MPY gives 2 t^2, and
+; 2 t^2 <= x is t^2 <= floor(x / 2), which is sqrt in Q15 of a Q31 x.
+; Uses A, B, X0, Y0, Y1.
+mc_sqrt_asm:
+        tfr     A,B                     ; x
+        clr.w   Y0                      ; r = 0
+        tst     B
+        ble     sqrt_done               ; x <= 0: 0
+        move.w  #$4000,X0               ; bit 14 first
+sqrt_loop:
+        move.w  Y0,Y1
+        or.w    X0,Y1                   ; t = r | bit
+        mpy     Y1,Y1,A                 ; 2 t^2
+        cmp     B,A
+        bgt     sqrt_skip               ; 2 t^2 > x: keep r
+        move.w  Y1,Y0                   ; r = t
+sqrt_skip:
+        lsr.w   X0
+        bne     sqrt_loop
+sqrt_done:
+        rts
+
+; void mc_dqlimit_asm(mc_dq_t *v, frac16 max)
+; d clamped to [-max, max], then q to +/- sqrt(max^2 - d^2) through
+; mc_sqrt_asm (which leaves R2 alone).
+mc_dqlimit_asm:
+        lsra    R2
+        move.w  X:(R2),A                ; d
+        move.w  Y0,B                    ; max
+        cmp     B,A
+        tgt     B,A
+        neg     B                       ; -max
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y1                   ; d, clamped
+        move.w  Y1,X:(R2)
+        mpy     Y0,Y0,B                 ; 2 max^2
+        mac     -Y1,Y1,B                ; 2 (max^2 - d^2): Q31, >= 0
+        tfr     B,A
+        jsr     mc_sqrt_asm             ; Y0 = q limit
+        move.w  X:(R2+1),A              ; q
+        move.w  Y0,B
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+1)
+        rts
+
+; void mc_ripple_asm(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out)
+; Per component: m = |in * mod| (Q30), q = m / udc with the DIV iteration
+; (core manual 5.3.4.2: needs m < udc * 2^15 and 2 <= udc < 2^15, else the
+; result saturates), then the sign. A saturated result is +32768 in A,
+; which the saturating store makes 32767, or negated -32768.
+mc_ripple_asm:
+        lsra    R2
+        lsra    R3
+        jsr     ripple_one
+        adda    #1,R2
+        adda    #1,R3
+        jsr     ripple_one
+        rts
+; one component: X:(R2) -> X:(R3); mod in Y0, udc in Y1; uses A, B, X0
+ripple_one:
+        move.w  X:(R2),X0
+        mpy     X0,Y0,B                 ; 2 p
+        asr     B                       ; p, exact
+        clr.w   X0                      ; sign flag
+        tst     B
+        beq     rip_store_b             ; 0
+        bge     rip_pos
+        neg     B                       ; m = |p|
+        move.w  #1,X0
+rip_pos:
+        cmp.w   #2,Y1                   ; udc < 2: saturate
+        blt     rip_sat
+        clr     A
+        move.w  Y1,A1                   ; udc << 16
+        asr     A                       ; udc << 15
+        cmp     A,B
+        bge     rip_sat                 ; m >= udc << 15
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        clr     A
+        move.w  B0,A1                   ; q < 2^15
+        bra     rip_sign
+rip_sat:
+        clr     A
+        move.w  #$8000,A1               ; +32768
+rip_sign:
+        tst.w   X0
+        beq     rip_store
+        neg     A
+rip_store:
+        move.w  A,X:(R3)                ; saturating: +32768 -> 32767
+        rts
+rip_store_b:
+        move.w  B,X:(R3)
+        rts
+
+; frac16 mc_pid_asm(mc_pid_t *p, frac16 err)
+; mc_pid_t, word offsets: 0 kp, 1 ki, 2 kd, 3 c, 4 sh, 5 upper, 6 lower,
+; 7 e1, 8 d1, 10 integ. Integrator as in mc_pi_asm; the derivative is
+; c d1 + kd e - kd e1 in one MAC chain (no 17-bit e - e1), saturated.
+mc_pid_asm:
+        lsra    R2
+        move.w  X:(R2+4),X0             ; sh
+        move.w  X:(R2+1),Y1             ; ki
+        mpy     Y0,Y1,A                 ; 2 ki e
+        tst.w   X0
+        beq     pid_i_done
+pid_i_shift:
+        asl     A
+        dec.w   X0
+        bne     pid_i_shift
+pid_i_done:
+        move.l  X:(R2+10),B             ; integ
+        add     A,B
+        move.w  X:(R2+5),A              ; upper << 16
+        cmp     A,B
+        tgt     A,B
+        move.w  X:(R2+6),A              ; lower << 16
+        cmp     A,B
+        tlt     A,B
+        move.l  B10,X:(R2+10)           ; integ, clamped
+        move.w  X:(R2+3),Y1             ; c
+        move.w  X:(R2+8),X0             ; d1
+        mpy     X0,Y1,A
+        move.w  X:(R2+2),Y1             ; kd
+        mac     Y0,Y1,A                 ; + kd e
+        move.w  X:(R2+7),X0             ; e1
+        mac     -X0,Y1,A                ; - kd e1
+        move.w  A,X0                    ; d, saturated
+        move.w  X0,X:(R2+8)             ; d1 = d
+        move.w  Y0,X:(R2+7)             ; e1 = e
+        move.w  X0,A                    ; d << 16
+        add     A,B                     ; integ + d
+        move.w  X:(R2),Y1               ; kp
+        mpy     Y0,Y1,A                 ; 2 kp e
+        move.w  X:(R2+4),X0             ; sh
+        tst.w   X0
+        beq     pid_p_done
+pid_p_shift:
+        asl     A
+        dec.w   X0
+        bne     pid_p_shift
+pid_p_done:
+        add     B,A                     ; u
+        move.w  X:(R2+5),B
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+6),B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        rts
+
+; void mc_pmeas_asm(mc_pmeas_t *m, frac16 v, frac16 i)
+; mc_pmeas_t, word offsets: 0 vv, 2 ii, 4 vi, 6 sh. Each average:
+; x = a b in Q30 (MPY, then ASR: exact), acc += (x - acc) >> sh with the
+; 36-bit difference shifted one bit at a time (it can need 33 bits).
+mc_pmeas_asm:
+        lsra    R2
+        tfra    R2,R3
+        adda    #6,R3                   ; &m->sh
+        mpy     Y0,Y0,B                 ; v^2
+        jsr     pmeas_avg
+        adda    #2,R2
+        mpy     Y1,Y1,B                 ; i^2
+        jsr     pmeas_avg
+        adda    #2,R2
+        mpy     Y0,Y1,B                 ; v i
+        jsr     pmeas_avg
+        rts
+; B = 2 x; R2 points at the accumulator (vv, ii or vi), R3 at sh.
+pmeas_avg:
+        asr     B                       ; x, Q30
+        move.l  X:(R2),A                ; acc
+        sub     A,B                     ; x - acc
+        move.w  X:(R3),X0               ; sh (R3 = &m->sh, set below)
+        tst.w   X0
+        beq     pmeas_add
+pmeas_shift:
+        asr     B
+        dec.w   X0
+        bne     pmeas_shift
+pmeas_add:
+        add     B,A
+        move.l  A10,X:(R2)
+        rts
+
+; void mc_pmeas_get_asm(const mc_pmeas_t *m, mc_power_t *out)
+; rms = mc_sqrt_asm(2 ms): the 36-bit 2 ms (up to 2^31) gives the same
+; result as the saturated Q31 value would; P = vi in Q15 (saturating move).
+mc_pmeas_get_asm:
+        lsra    R2
+        lsra    R3
+        move.l  X:(R2),A                ; vv
+        asl     A
+        jsr     mc_sqrt_asm
+        move.w  Y0,X:(R3)               ; vrms
+        move.l  X:(R2+2),A              ; ii
+        asl     A
+        jsr     mc_sqrt_asm
+        move.w  Y0,X:(R3+1)             ; irms
+        move.l  X:(R2+4),A              ; vi, Q30
+        asl     A
+        move.w  A,Y0                    ; Q15, saturated
+        move.w  Y0,X:(R3+2)             ; p
+        rts
+
+; frac16 mc_mppt_po_asm(mc_mppt_t *m, frac16 v, frac16 i)
+; mc_mppt_t, word offsets: 0 vref, 1 step, 2 vmin, 3 vmax, 4 pprev, 5 vprev.
+mc_mppt_po_asm:
+        lsra    R2
+        mpy     Y0,Y1,A                 ; 2 v i
+        move.w  A,X0                    ; p, saturated
+        move.w  X0,A
+        move.w  X:(R2+4),B              ; pprev
+        move.w  X0,X:(R2+4)             ; pprev = p
+        cmp     B,A
+        beq     po_clamp                ; same power: no step
+        move.w  X:(R2+1),B              ; step (moves leave the flags)
+        bgt     po_rose
+        neg     B
+po_rose:
+        move.w  Y0,A                    ; v
+        move.w  X:(R2+5),X0             ; vprev
+        cmp     X0,A
+        bgt     po_vup
+        neg     B
+po_vup:
+        move.w  X:(R2),A                ; vref
+        add     B,A
+        bra     po_limit
+po_clamp:
+        move.w  X:(R2),A
+po_limit:
+        move.w  X:(R2+3),B              ; vmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+2),B              ; vmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y1
+        move.w  Y1,X:(R2)
+        move.w  Y0,X:(R2+5)             ; vprev = v
+        move.w  Y1,Y0
+        rts
+
+; frac16 mc_mppt_ic_asm(mc_mppt_t *m, frac16 v, frac16 i)
+; Word offsets: 0 vref, 1 step, 2 vmin, 3 vmax, 4 iprev, 5 vprev.
+; A = 2 S = 4 i v - 2 iprev v - 2 i vprev (at most 2^33: fits 36 bits).
+mc_mppt_ic_asm:
+        lsra    R2
+        move.w  X:(R2+5),X0             ; vprev
+        move.w  Y0,A
+        cmp     X0,A
+        bne     ic_dv
+        move.w  Y1,A                    ; dV = 0: follow dI
+        move.w  X:(R2+4),X0             ; iprev
+        cmp     X0,A
+        beq     ic_hold
+        move.w  X:(R2+1),B              ; step
+        bgt     ic_step
+        neg     B
+        bra     ic_step
+ic_dv:
+        mpy     Y0,Y1,A                 ; 2 v i
+        asl     A                       ; 4 v i
+        move.w  X:(R2+4),X0             ; iprev
+        mac     -X0,Y0,A                ; - 2 iprev v
+        move.w  X:(R2+5),X0             ; vprev
+        mac     -X0,Y1,A                ; - 2 i vprev
+        move.w  Y0,B
+        cmp     X0,B                    ; sign of dV
+        bgt     ic_sign
+        neg     A
+ic_sign:
+        tst     A
+        beq     ic_hold
+        move.w  X:(R2+1),B              ; step (moves leave the flags)
+        bgt     ic_step
+        neg     B
+ic_step:
+        move.w  X:(R2),A                ; vref
+        add     B,A
+        bra     ic_limit
+ic_hold:
+        move.w  X:(R2),A
+ic_limit:
+        move.w  X:(R2+3),B              ; vmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+2),B              ; vmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,X0
+        move.w  X0,X:(R2)
+        move.w  Y1,X:(R2+4)             ; iprev = i
+        move.w  Y0,X:(R2+5)             ; vprev = v
+        move.w  X0,Y0
+        rts
+
+; frac16 mc_spll3_asm(mc_spll3_t *s, frac16 alpha, frac16 beta)
+; Word offsets: 0 pi (mc_pi_t), 8 theta, 9 wff, 10 w, 11 sin, 12 cos.
+; The struct's byte address stays in R4 (saved) across mc_sincos_asm and
+; mc_pi_asm; alpha and beta wait on the stack.
+mc_spll3_asm:
+        adda    #4,SP
+        move.l  R4,X:(SP)
+        move.w  Y0,X:(SP-2)             ; alpha
+        move.w  Y1,X:(SP-3)             ; beta
+        tfra    R2,R4
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+8),Y0             ; theta
+        adda    #22,R4,R2               ; &s->sc, bytes
+        jsr     mc_sincos_asm
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+11),X0            ; sin
+        move.w  X:(SP-2),Y0             ; alpha
+        mpy     -Y0,X0,A                ; -alpha sin
+        move.w  X:(R0+12),X0            ; cos
+        move.w  X:(SP-3),Y1             ; beta
+        mac     X0,Y1,A                 ; q = beta cos - alpha sin
+        move.w  A,Y0                    ; saturated, as mc_park
+        tfra    R4,R2                   ; &s->pi
+        jsr     mc_pi_asm               ; Y0 = PI output
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+9),A              ; wff
+        move.w  Y0,B
+        add     B,A
+        move.w  A,Y0                    ; w, saturated
+        move.w  Y0,X:(R0+10)
+        move.w  X:(R0+8),B              ; theta
+        move.w  Y0,A
+        add     A,B
+        move.w  B1,Y0                   ; theta + w, wrapped
+        move.w  Y0,X:(R0+8)
+        move.l  X:(SP),R4
+        suba    #4,SP
+        rts
+
+; void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u)
+; mc_decoup_t, word offsets: 0 ld, 1 lq, 2 psi, 3 w, 4 id, 5 iq.
+mc_decouple_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+3),Y0             ; w
+        move.w  X:(R2+1),X0             ; lq
+        mpy     X0,Y0,A
+        move.w  A1,X0                   ; w lq / 2^15
+        move.w  X:(R2+5),Y1             ; iq
+        mpy     X0,Y1,B
+        move.w  X:(R3),A                ; ud
+        sub     B,A
+        move.w  A,X:(R3)                ; ud, saturated
+        move.w  X:(R2),X0               ; ld
+        mpy     X0,Y0,A
+        move.w  A1,X0                   ; w ld / 2^15
+        move.w  X:(R2+4),Y1             ; id
+        move.w  X:(R3+1),A              ; uq
+        mac     X0,Y1,A
+        move.w  X:(R2+2),X0             ; psi
+        mac     X0,Y0,A
+        move.w  A,X:(R3+1)              ; uq, saturated
+        rts
+
+; frac16 mc_atan2_asm(frac16 y, frac16 x)
+; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
+; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.
+mc_atan2_asm:
+        adda    #6,SP
+        move.l  C10,X:(SP-2)
+        move.l  D10,X:(SP-4)
+        move.w  Y1,A
+        asr     A
+        asr     A                       ; x << 14
+        move.w  Y0,B
+        asr     B
+        asr     B                       ; y << 14
+        move.l  #0,C
+        tst     A
+        bge     at_start
+        neg     A
+        neg     B
+        move.l  #-2147483648,C          ; pi
+at_start:
+        move.l  #mc_atan_tab*2,R0
+        lsra    R0
+        move.w  #0,Y0                   ; i
+at_loop:
+        move.l  A10,X:(SP)
+        tfr     B,D
+        asrr.l  Y0,D                    ; y >> i
+        tst     B
+        blt     at_neg
+        add     D,A                     ; x += y >> i
+        move.l  X:(SP),D
+        asrr.l  Y0,D
+        sub     D,B                     ; y -= x >> i
+        move.l  X:(R0),D
+        add     D,C                     ; z += atan(2^-i)
+        bra     at_next
+at_neg:
+        sub     D,A
+        move.l  X:(SP),D
+        asrr.l  Y0,D
+        add     D,B
+        move.l  X:(R0),D
+        sub     D,C
+at_next:
+        adda    #2,R0
+        add.w   #1,Y0
+        cmp.w   #16,Y0
+        bne     at_loop
+        move.l  #32768,D
+        add     D,C                     ; round
+        move.w  C1,Y0
+        move.l  X:(SP-2),C
+        move.l  X:(SP-4),D
+        suba    #6,SP
+        rts

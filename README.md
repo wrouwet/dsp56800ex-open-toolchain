@@ -23,6 +23,17 @@ Built and tested with the open toolchain
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_ema` | exponential moving average, Q31 accumulator |
+| `mc_mavg` | moving average over a 2^n-sample ring buffer |
+| `mc_atan2` | four-quadrant arctangent, CORDIC (16 rotations) |
+| `mc_df22`, `mc_df23` | 2-pole/2-zero and 3-pole/3-zero compensators (direct form I) with output clamp |
+| `mc_pid` | PID with filtered derivative and clamped integrator |
+| `mc_sqrt` | square root of a Q31 value |
+| `mc_dqlimit` | dq voltage limit to a circle, d axis first |
+| `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
+| `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
+| `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
+| `mc_spll3` | three-phase grid PLL, synchronous reference frame |
 
 Formats are in [include/mclib.h](include/mclib.h): frac16 is Q15, frac32
 Q31; products are exact and sums saturate like the 56800EX's MAC followed
@@ -38,14 +49,28 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 |---|---:|---:|
 | clarke | 42 | 34 |
 | clarke_inv | 59 | 39 |
-| park | 66 | 54 |
+| park | 67 | 54 |
 | park_inv | 74 | 54 |
-| sincos | 212 | 147 |
-| svm | 431 | 108 |
-| pi | 507 | 88 |
+| sincos | 184 | 147 |
+| svm | 415 | 108 |
+| pi | 495 | 88 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
 | ema (sh 4) | 111 | 61 |
+| mavg (16 samples) | 60 | 57 |
+| atan2 | 792 | 501 |
+| df22 | 415 | 65 |
+| df23 | 487 | 79 |
+| pid | 587 | 93 |
+| sqrt | 149 | 145 |
+| dqlimit | 297 | 222 |
+| decouple | 276 | 57 |
+| ripple | 783 | 186 |
+| pmeas (sh 5) | 308 | 201 |
+| pmeas_get | 660 | 561 |
+| mppt_po | 108 | 74 |
+| mppt_ic | 270 | 83 |
+| spll3 | 895 | 413 |
 
 All functions: 0 mismatches between C and assembly, and the board's checksum
 of the C outputs equals the host build's.
@@ -64,6 +89,14 @@ host):
 | svm | 1.87 LSB |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | iir1, ema | within the expected truncation of the fixed-point recursion |
+| mavg | exact (floor of the window mean) |
+| atan2 | 0.82 LSB |
+| df22, df23 | 1 LSB against the same recursion in double |
+| sqrt, ripple | exact (floor), every input tried |
+| decouple | 1.24 LSB |
+| pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
+| mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
+| spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |
 
 ## Building and testing
 

@@ -1,0 +1,37 @@
+/* 2P2Z and 3P3Z compensators (see mclib.h). The sum is kept in 64 bits:
+ * on the 56800EX it fits the 36-bit accumulator (up to 7 terms of 2^30). */
+#include "mc_internal.h"
+
+static frac16 finish(int64_t s, frac16 upper, frac16 lower)
+{
+    s >>= 14;                                   /* Q29 -> Q15 */
+    frac16 y = s > 32767 ? 32767 : s < -32768 ? -32768 : (frac16)s;
+    return y > upper ? upper : y < lower ? lower : y;
+}
+
+frac16 mc_df22(mc_df22_t *f, frac16 x)
+{
+    int64_t s = (int64_t)f->b0 * x + (int64_t)f->b1 * f->x1 + (int64_t)f->b2 * f->x2 +
+                (int64_t)f->a1 * f->y1 + (int64_t)f->a2 * f->y2;
+    frac16 y = finish(s, f->upper, f->lower);
+    f->x2 = f->x1;
+    f->x1 = x;
+    f->y2 = f->y1;
+    f->y1 = y;
+    return y;
+}
+
+frac16 mc_df23(mc_df23_t *f, frac16 x)
+{
+    int64_t s = (int64_t)f->b0 * x + (int64_t)f->b1 * f->x1 + (int64_t)f->b2 * f->x2 +
+                (int64_t)f->b3 * f->x3 + (int64_t)f->a1 * f->y1 + (int64_t)f->a2 * f->y2 +
+                (int64_t)f->a3 * f->y3;
+    frac16 y = finish(s, f->upper, f->lower);
+    f->x3 = f->x2;
+    f->x2 = f->x1;
+    f->x1 = x;
+    f->y3 = f->y2;
+    f->y2 = f->y1;
+    f->y1 = y;
+    return y;
+}

@@ -1,0 +1,43 @@
+/* Square root, dq vector limit and dq decoupling (see mclib.h). */
+#include "mc_internal.h"
+
+frac16 mc_sqrt(frac32 x)
+{
+    /* sqrt of a Q31 value in Q15 is floor(sqrt(x * 2^-31) * 2^15)
+     * = floor(sqrt(x / 2)): restoring square root, one bit per step. */
+    if (x <= 0)
+        return 0;
+    uint32_t v = (uint32_t)x >> 1, r = 0;
+    for (int16_t b = 14; b >= 0; b--) {
+        uint32_t t = r | (1UL << b);
+        if (t * t <= v)
+            r = t;
+    }
+    return (frac16)r;
+}
+
+void mc_dqlimit(mc_dq_t *v, frac16 max)
+{
+    frac16 d = v->d > max ? max : v->d < -max ? (frac16)-max : v->d;
+    /* q limit = sqrt(max^2 - d^2): both products Q30, the difference >= 0 */
+    int32_t room = mc_mul(max, max) - mc_mul(d, d);
+    frac16 qmax = mc_sqrt(room * 2);            /* Q30 -> Q31 */
+    v->d = d;
+    v->q = v->q > qmax ? qmax : v->q < -qmax ? (frac16)-qmax : v->q;
+}
+
+static frac16 sat_q30(int64_t s)
+{
+    s >>= 15;
+    return s > 32767 ? 32767 : s < -32768 ? -32768 : (frac16)s;
+}
+
+void mc_decouple(const mc_decoup_t *k, mc_dq_t *u)
+{
+    /* the upper word of the fractional product (wraps for -1 * -1) */
+    frac16 wlq = (frac16)(mc_mul(k->w, k->lq) >> 15);
+    frac16 wld = (frac16)(mc_mul(k->w, k->ld) >> 15);
+    /* sums in the 36-bit accumulator: up to three Q30 terms */
+    u->d = sat_q30((int64_t)u->d * 32768 - mc_mul(wlq, k->i.q));
+    u->q = sat_q30((int64_t)u->q * 32768 + mc_mul(wld, k->i.d) + mc_mul(k->w, k->psi));
+}

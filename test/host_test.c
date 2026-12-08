@@ -3,6 +3,7 @@
  * fails if a function exceeds its bound. Build: make host-test */
 #define _DEFAULT_SOURCE
 #include <math.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "mclib.h"
@@ -189,6 +190,284 @@ int main(void)
         printf("%-14s sh 4: worst deviation from double %.2f LSB\n", "ema", we);
         if (we > 2.0)
             fail = 1;
+    }
+    /* DF22 / DF23: against the same difference equation in double (with
+     * the output clamp), on a noisy square wave. Coefficients: a 2P2Z and
+     * a 3P3Z compensator with poles inside the unit circle. */
+    {
+        mc_df22_t f = {FRAC16(0.30 / 2), FRAC16(-0.25 / 2), FRAC16(0.05 / 2), FRAC16(1.2 / 2),
+                       FRAC16(-0.36 / 2), FRAC16(0.9), FRAC16(-0.9), 0, 0, 0, 0};
+        double x1 = 0, x2 = 0, y1 = 0, y2 = 0, w = 0;
+        for (int k = 0; k < 4000; k++) {
+            frac16 x = (frac16)((k / 400) % 2 ? 9000 : -7000) + (frac16)(rand() % 3001 - 1500);
+            frac16 y = mc_df22(&f, x);
+            double c[5] = {f.b0 / 16384.0, f.b1 / 16384.0, f.b2 / 16384.0, f.a1 / 16384.0, f.a2 / 16384.0};
+            double yd = c[0] * q(x) + c[1] * x1 + c[2] * x2 + c[3] * y1 + c[4] * y2;
+            yd = fmin(fmax(yd, q(f.lower)), q(f.upper));
+            w = fmax(w, fabs(q(y) - yd) * 32768);
+            x2 = x1; x1 = q(x); y2 = y1; y1 = q(y);     /* same state as the fixed point */
+        }
+        report("df22", w, 1.0);
+        mc_df23_t g = {FRAC16(0.20 / 2), FRAC16(-0.10 / 2), FRAC16(0.04 / 2), FRAC16(-0.01 / 2),
+                       FRAC16(1.5 / 2), FRAC16(-0.74 / 2), FRAC16(0.12 / 2), FRAC16(0.9), FRAC16(-0.9),
+                       0, 0, 0, 0, 0, 0};
+        double u1 = 0, u2 = 0, u3 = 0, v1 = 0, v2 = 0, v3 = 0;
+        w = 0;
+        for (int k = 0; k < 4000; k++) {
+            frac16 x = (frac16)((k / 400) % 2 ? 9000 : -7000) + (frac16)(rand() % 3001 - 1500);
+            frac16 y = mc_df23(&g, x);
+            double yd = g.b0 / 16384.0 * q(x) + g.b1 / 16384.0 * u1 + g.b2 / 16384.0 * u2 +
+                        g.b3 / 16384.0 * u3 + g.a1 / 16384.0 * v1 + g.a2 / 16384.0 * v2 +
+                        g.a3 / 16384.0 * v3;
+            yd = fmin(fmax(yd, q(g.lower)), q(g.upper));
+            w = fmax(w, fabs(q(y) - yd) * 32768);
+            u3 = u2; u2 = u1; u1 = q(x); v3 = v2; v2 = v1; v1 = q(y);
+        }
+        report("df23", w, 1.0);
+    }
+
+    /* sqrt: exactly floor(sqrt(x / 2)) on edge cases and random inputs. */
+    {
+        int bad = 0;
+        frac32 edge[] = {0, 1, 2, 3, 4, 2147483647, 2147483646, 1073741824, 536870912, -5};
+        for (int k = 0; k < 200010; k++) {
+            frac32 x = k < 10 ? edge[k] : (frac32)(((uint32_t)rand() << 16 ^ (uint32_t)rand()) & 0x7FFFFFFF);
+            int want = x <= 0 ? 0 : (int)floor(sqrt(x / 2.0));
+            while ((long long)want * want > (x > 0 ? x / 2 : 0)) want--;   /* guard rounding */
+            while ((long long)(want + 1) * (want + 1) <= (x > 0 ? x / 2 : 0)) want++;
+            if (mc_sqrt(x) != want)
+                bad++;
+        }
+        printf("%-14s %d mismatches against floor(sqrt(x / 2))  %s\n", "sqrt", bad, bad ? "FAIL" : "ok");
+        if (bad)
+            fail = 1;
+    }
+
+    /* dq limit: the result lies in the circle (within 1 LSB of rounding),
+     * d is kept when |d| <= max, and vectors inside are untouched. */
+    {
+        double wo = 0;
+        int bad = 0;
+        for (int k = 0; k < 100000; k++) {
+            mc_dq_t v = {(frac16)(rand() - RAND_MAX / 2), (frac16)(rand() - RAND_MAX / 2)}, o = v;
+            frac16 max = (frac16)(rand() % 32768);
+            mc_dqlimit(&v, max);
+            double r = hypot(q(v.d), q(v.q)) * 32768;
+            wo = fmax(wo, r - max);
+            if (abs(o.d) <= max && v.d != o.d)
+                bad++;
+            if (hypot(o.d, o.q) <= max - 1 && (v.d != o.d || v.q != o.q))
+                bad++;
+        }
+        printf("%-14s worst excess over max %.2f LSB, %d priority/inside violations\n", "dqlimit", wo, bad);
+        if (wo > 1.0 || bad)
+            fail = 1;
+    }
+    /* ripple: exactly trunc(|in * mod| / udc) with its sign, saturated. */
+    {
+        int bad = 0;
+        for (int k = 0; k < 300000; k++) {
+            mc_2ph_t in = {(frac16)(rand() - RAND_MAX / 2), (frac16)(rand() - RAND_MAX / 2)}, out;
+            frac16 mod = (frac16)(rand() - RAND_MAX / 2);
+            frac16 udc = (frac16)(k < 1000 ? k % 4 : rand() % 32768);
+            mc_ripple(&in, mod, udc, &out);
+            frac16 got[2] = {out.alpha, out.beta}, x[2] = {in.alpha, in.beta};
+            for (int c = 0; c < 2; c++) {
+                long long p = (long long)x[c] * mod;
+                long long q = p == 0 ? 0 : udc < 2 ? (p > 0 ? 32768 : -32768) : p / udc;
+                long long want = q > 32767 ? 32767 : q < -32768 ? -32768 : q;
+                if (got[c] != want)
+                    bad++;
+            }
+        }
+        printf("%-14s %d mismatches against trunc(in * mod / udc), saturated  %s\n", "ripple", bad,
+               bad ? "FAIL" : "ok");
+        if (bad)
+            fail = 1;
+    }
+    /* PID: closed loop settles; pure D term (kp = ki = c = 0) is exactly
+     * sat(kd (e - e1)); the filtered D follows its recursion in double. */
+    {
+        mc_pid_t p = {FRAC16(0.5), FRAC16(0.05), FRAC16(0.2), FRAC16(0.5), 1, FRAC16(0.8), FRAC16(-0.8),
+                      0, 0, 0, 0};
+        double y = 0;
+        for (int k = 0; k < 3000; k++) {
+            frac16 u = mc_pid(&p, FRAC16(0.3 - y));
+            y += 0.02 * (q(u) - y);
+        }
+        int bad = fabs(y - 0.3) > 0.001;
+        mc_pid_t d = {0, 0, FRAC16(0.7), 0, 0, 32767, -32768, 0, 0, 0, 0};
+        frac16 e1 = 0;
+        for (int k = 0; k < 20000; k++) {
+            frac16 e = (frac16)(rand() - RAND_MAX / 2);
+            long long want = ((long long)d.kd * e - (long long)d.kd * e1) >> 15;
+            want = want > 32767 ? 32767 : want < -32768 ? -32768 : want;
+            if (mc_pid(&d, e) != want)
+                bad++;
+            e1 = e;
+        }
+        mc_pid_t f = {0, 0, FRAC16(0.3), FRAC16(0.6), 0, 32767, -32768, 0, 0, 0, 0};
+        double df = 0, ep = 0, w = 0;
+        for (int k = 0; k < 4000; k++) {
+            frac16 e = (frac16)((k / 200) % 2 ? 8000 : -8000) + (frac16)(rand() % 801 - 400);
+            frac16 u = mc_pid(&f, e);
+            df = q(f.c) * df + q(f.kd) * (q(e) - ep);
+            ep = q(e);
+            w = fmax(w, fabs(q(u) - df) * 32768);
+            df = q(f.d1);                                 /* same state as the fixed point */
+        }
+        printf("%-14s settles at %.4f, %d D-term mismatches, filtered D worst %.2f LSB\n", "pid", y, bad, w);
+        if (bad || w > 1.0)
+            fail = 1;
+    }
+    /* power: a 50-period sine pair with a phase shift; after settling,
+     * Vrms, Irms and P against the exact values (EMA ripple included). */
+    {
+        mc_pmeas_t m = {0, 0, 0, 12};
+        mc_power_t o;
+        double va = 0.8, ia = 0.5, ph = 0.6;
+        double wv = 0, wi = 0, wp = 0;
+        for (int k = 0; k < 100000; k++) {
+            double t = 2 * M_PI * k / 200.0;
+            mc_pmeas(&m, FRAC16(va * sin(t)), FRAC16(ia * sin(t - ph)));
+            if (k > 60000) {
+                mc_pmeas_get(&m, &o);
+                wv = fmax(wv, fabs(q(o.vrms) - va / sqrt(2)));
+                wi = fmax(wi, fabs(q(o.irms) - ia / sqrt(2)));
+                wp = fmax(wp, fabs(q(o.p) - va * ia / 2 * cos(ph)));
+            }
+        }
+        printf("%-14s sh 12, 200 samples/period: Vrms %.4f Irms %.4f P %.4f off at most\n", "pmeas",
+               wv, wi, wp);
+        if (wv > 0.005 || wi > 0.005 || wp > 0.005)
+            fail = 1;
+        mc_pmeas_t f = {0, 0, 0, 0};                    /* sh 0: last sample, full scale */
+        mc_pmeas(&f, -32768, -32768);
+        mc_pmeas_get(&f, &o);
+        if (o.vrms != 32767 || o.irms != 32767 || o.p != 32767) {
+            printf("pmeas full scale: %d %d %d  FAIL\n", o.vrms, o.irms, o.p);
+            fail = 1;
+        }
+    }
+    /* MPPT P&O on a single-diode PV curve (V, I per unit, Isc 0.9, open
+     * circuit near 0.85): Vref must end up oscillating around the maximum
+     * power voltage, within a few steps. */
+    {
+        mc_mppt_t m = {FRAC16(0.3), 64, FRAC16(0.05), FRAC16(0.95), 0, 0};
+        double bestv = 0, bestp = 0;
+        for (double v = 0; v < 0.9; v += 1e-5) {
+            double i = 0.9 - 1e-9 * (exp(v / 0.035) - 1);
+            if (i > 0 && v * i > bestp) { bestp = v * i; bestv = v; }
+        }
+        double lo = 1, hi = 0;
+        for (int k = 0; k < 3000; k++) {
+            double v = q(m.vref), i = 0.9 - 1e-9 * (exp(v / 0.035) - 1);
+            mc_mppt_po(&m, FRAC16(v), FRAC16(i > 0 ? i : 0));
+            if (k > 2000) { lo = fmin(lo, q(m.vref)); hi = fmax(hi, q(m.vref)); }
+        }
+        printf("%-14s MPP at %.4f; Vref settles in [%.4f, %.4f]\n", "mppt_po", bestv, lo, hi);
+        if (lo > bestv + 0.01 || hi < bestv - 0.01 || hi - lo > 6 * 64 / 32768.0)
+            fail = 1;
+    }
+    /* MPPT IncCond on the same PV curve. */
+    {
+        mc_mppt_t m = {FRAC16(0.3), 64, FRAC16(0.05), FRAC16(0.95), 0, 0};
+        double lo = 1, hi = 0, bestv = 0.6191;
+        for (int k = 0; k < 3000; k++) {
+            double v = q(m.vref), i = 0.9 - 1e-9 * (exp(v / 0.035) - 1);
+            mc_mppt_ic(&m, FRAC16(v), FRAC16(i > 0 ? i : 0));
+            if (k > 2000) { lo = fmin(lo, q(m.vref)); hi = fmax(hi, q(m.vref)); }
+        }
+        printf("%-14s Vref settles in [%.4f, %.4f] (MPP %.4f)\n", "mppt_ic", lo, hi, bestv);
+        if (lo > bestv + 0.01 || hi < bestv - 0.01 || hi - lo > 6 * 64 / 32768.0)
+            fail = 1;
+    }
+    /* SRF-PLL: (alpha, beta) of a 0.8 amplitude grid at 1.04 times the
+     * feed-forward frequency (200 samples per period nominal), with a
+     * 60 degree phase jump halfway: after settling, phase error and
+     * frequency against the truth. */
+    {
+        mc_spll3_t p = {{FRAC16(0.5), FRAC16(0.02), 0, 4000, -4000, 0, 0}, 0, 328, 0, {0, 0}};
+        double step = 2.0 / 200 * 1.04, ang = 0.3, werr = 0, perr = 0;
+        for (int k = 0; k < 20000; k++) {
+            if (k == 10000) ang += 1.0 / 3;                      /* +60 degrees (1.0 = pi) */
+            mc_spll3(&p, FRAC16(0.8 * cos(M_PI * ang)), FRAC16(0.8 * sin(M_PI * ang)));
+            ang += step;
+            if (ang >= 1) ang -= 2;
+            if ((k > 6000 && k < 10000) || k > 16000) {
+                double e = ang - q(p.theta);                    /* theta is already one step on */
+                e -= 2 * floor((e + 1) / 2);
+                perr = fmax(perr, fabs(e) * 180);
+                werr = fmax(werr, fabs(p.w - step * 32768));
+            }
+        }
+        printf("%-14s locked: phase error %.3f deg, w within %.1f LSB of the true step\n", "spll3", perr, werr);
+        if (perr > 0.5 || werr > 3)
+            fail = 1;
+    }
+    /* dq decoupling: against the formula in double, away from saturation */
+    {
+        double w = 0;
+        for (int k = 0; k < 200000; k++) {
+            mc_decoup_t c = {(frac16)(rand() % 65536 - 32768), (frac16)(rand() % 65536 - 32768),
+                             (frac16)(rand() % 65536 - 32768), (frac16)(rand() % 65536 - 32768),
+                             {(frac16)(rand() % 16384 - 8192), (frac16)(rand() % 16384 - 8192)}};
+            mc_dq_t u = {(frac16)(rand() % 16384 - 8192), (frac16)(rand() % 16384 - 8192)}, u0 = u;
+            mc_decouple(&c, &u);
+            double ud = q(u0.d) - q(c.w) * q(c.lq) * q(c.i.q);
+            double uq = q(u0.q) + q(c.w) * q(c.ld) * q(c.i.d) + q(c.w) * q(c.psi);
+            if (fabs(ud) < 0.99)
+                w = fmax(w, fabs(q(u.d) - ud) * 32768);
+            if (fabs(uq) < 0.99)
+                w = fmax(w, fabs(q(u.q) - uq) * 32768);
+            if ((ud >= 1 && u.d != 32767) || (uq >= 1 && u.q != 32767) ||
+                (ud < -1 && u.d != -32768) || (uq < -1 && u.q != -32768))
+                fail = 1;
+        }
+        report("decouple", w, 1.5);
+    }
+    /* atan2: against double, over a grid that covers every quadrant */
+    {
+        double w = 0;
+        for (int y = -32768; y < 32768; y += 97)
+            for (int x = -32768; x < 32768; x += 89) {
+                if (abs(x) < 256 && abs(y) < 256)
+                    continue;                   /* coarse near the origin */
+                double a = atan2(y, x) / M_PI, e = q(mc_atan2((frac16)y, (frac16)x)) - a;
+                e -= 2 * floor((e + 1) / 2);
+                w = fmax(w, fabs(e) * 32768);
+            }
+        report("atan2", w, 1.0);
+    }
+    /* moving average: against the exact floor of the window mean */
+    {
+        for (int sh = 0; sh <= 15; sh += 5) {
+            static frac16 buf[1 << 15], hist[1 << 15];
+            memset(buf, 0, sizeof buf);
+            memset(hist, 0, sizeof hist);
+            mc_mavg_t f = {0, buf, (int16_t)sh, 0};
+            long bad = 0;
+            int n = 1 << sh;
+            for (int k = 0; k < 3 * n + 5000; k++) {
+                frac16 x = (frac16)(k & 1 ? 32767 - rand() % 9 : rand() % 65536 - 32768);
+                hist[k % n] = x;
+                long long s = 0;
+                if (k < 5000 || k % 97 == 0) {
+                    for (int j = 0; j < n; j++)
+                        s += hist[j];
+                    frac16 y = mc_mavg(&f, x);
+                    if (y != (frac16)(s >> sh))      /* arithmetic shift = floor */
+                        bad++;
+                } else {
+                    mc_mavg(&f, x);
+                }
+            }
+            if (bad) {
+                printf("mavg sh %d: %ld mismatches\n", sh, bad);
+                fail = 1;
+            }
+        }
+        printf("%-14s exact (floor of the window mean), sh 0..15\n", "mavg");
     }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;

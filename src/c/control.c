@@ -27,3 +27,20 @@ frac16 mc_iir1(mc_iir1_t *f, frac16 x)
     f->y1 = y;
     return y;
 }
+
+frac16 mc_pid(mc_pid_t *p, frac16 err)
+{
+    int64_t lo = (int64_t)p->lower * 65536, hi = (int64_t)p->upper * 65536;
+    int64_t prop = (int64_t)(2 * (int32_t)p->kp * err) * (1 << p->sh);  /* Q31 */
+    int64_t in = (int64_t)(2 * (int32_t)p->ki * err) * (1 << p->sh);
+    int64_t i = clamp64((int64_t)p->integ + in, lo, hi);
+    p->integ = (frac32)i;
+    /* derivative: Q30 sum, then shift and saturate like a saturating move */
+    int64_t ds = (int64_t)p->c * p->d1 + (int64_t)p->kd * err - (int64_t)p->kd * p->e1;
+    ds >>= 15;
+    frac16 d = ds > 32767 ? 32767 : ds < -32768 ? -32768 : (frac16)ds;
+    p->e1 = err;
+    p->d1 = d;
+    int64_t u = clamp64(prop + i + (int64_t)d * 65536, lo, hi);
+    return (frac16)(u >> 16);
+}

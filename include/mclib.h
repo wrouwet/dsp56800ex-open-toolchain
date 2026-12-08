@@ -44,6 +44,11 @@ void mc_park_inv_asm(const mc_dq_t *in, const mc_sincos_t *sc, mc_2ph_t *out);
 void mc_sincos(frac16 angle, mc_sincos_t *out);
 void mc_sincos_asm(frac16 angle, mc_sincos_t *out);
 
+/* atan2(y, x) as a Q15 angle (1.0 = pi), CORDIC with 16 rotations, error
+ * <= 1 LSB for inputs away from 0. atan2(0, 0) returns some angle. */
+frac16 mc_atan2(frac16 y, frac16 x);
+frac16 mc_atan2_asm(frac16 y, frac16 x);
+
 /* ---- space-vector modulation (GMCLIB_SvmStd / TI SVGEN / ST) ---- */
 /* alpha, beta: Q15 of Udc/sqrt3 (the inscribed circle has radius 1);
  * duty cycles 0 .. 32767 = 0 .. 100 %, min-max (third harmonic)
@@ -92,4 +97,136 @@ typedef struct {
 } mc_ema_t;
 frac16 mc_ema(mc_ema_t *f, frac16 x);
 frac16 mc_ema_asm(mc_ema_t *f, frac16 x);
+
+/* Moving average over the last 2^sh samples (sh 0..15), ring buffer of
+ * 2^sh words supplied by the caller (start with buffer and sum zero, idx 0).
+ * Returns floor(sum / 2^sh). Word offsets: 0 sum (long), 2 buf (long),
+ * 4 sh, 5 idx. */
+typedef struct {
+    frac32 sum;
+    frac16 *buf;
+    int16_t sh;
+    uint16_t idx;
+} mc_mavg_t;
+frac16 mc_mavg(mc_mavg_t *f, frac16 x);
+frac16 mc_mavg_asm(mc_mavg_t *f, frac16 x);
+
+/* ---- compensators (TI DCL_DF22 / DF23, CNTL_2P2Z / 3P3Z, NXP PCLIB) ---- */
+/* Direct form I: y = b0 x + b1 x1 + b2 x2 [+ b3 x3] + a1 y1 + a2 y2 [+ a3 y3],
+ * coefficients Q14 (|c| < 2; a1..a3 stored with the sign that is added, i.e.
+ * the negated denominator), result saturated to Q15, then clamped to
+ * [lower, upper]; the clamped value is what goes into y1 (anti-windup). */
+typedef struct {
+    frac16 b0, b1, b2, a1, a2;
+    frac16 upper, lower;
+    frac16 x1, x2, y1, y2;
+} mc_df22_t;
+frac16 mc_df22(mc_df22_t *f, frac16 x);
+frac16 mc_df22_asm(mc_df22_t *f, frac16 x);
+typedef struct {
+    frac16 b0, b1, b2, b3, a1, a2, a3;
+    frac16 upper, lower;
+    frac16 x1, x2, x3, y1, y2, y3;
+} mc_df23_t;
+frac16 mc_df23(mc_df23_t *f, frac16 x);
+frac16 mc_df23_asm(mc_df23_t *f, frac16 x);
+
+/* ---- square root and vector limit (GFLIB_Sqrt, GFLIB_VectorLimit) ---- */
+/* floor(sqrt(x)) of a non-negative Q31 value, as Q15 (x < 0 gives 0). */
+frac16 mc_sqrt(frac32 x);
+frac16 mc_sqrt_asm(frac32 x);
+/* Limit a dq vector to the circle of radius max (Q15, >= 0) with d-axis
+ * priority: d is clamped to [-max, max], then q to +/- sqrt(max^2 - d^2). */
+void mc_dqlimit(mc_dq_t *v, frac16 max);
+void mc_dqlimit_asm(mc_dq_t *v, frac16 max);
+
+/* PMSM dq decoupling (cross-coupling feed-forward, as in TI's and NXP's
+ * FOC): with wL = floor(w L / 2^15),
+ *   ud = sat(ud - wLq iq),  uq = sat(uq + wLd id + w psi).
+ * u holds the current controllers' outputs and is replaced. Scale ld, lq
+ * and psi so that w L i and w psi are in voltage units (Q15). Word offsets:
+ * 0 ld, 1 lq, 2 psi, 3 w, 4 id, 5 iq (the caller updates w and i). */
+typedef struct {
+    frac16 ld, lq, psi, w;
+    mc_dq_t i;
+} mc_decoup_t;
+void mc_decouple(const mc_decoup_t *k, mc_dq_t *u);
+void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u);
+
+/* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
+ * compensation) ---- */
+/* out = in * mod / udc per component (mod, udc Q15, udc > 0): the voltage
+ * command scaled by the measured DC bus so the output voltage doesn't
+ * follow its ripple. |in * mod| / udc is truncated toward zero; results at
+ * or beyond full scale saturate (to 32767 or -32768), as does any non-zero
+ * result for udc < 2. */
+void mc_ripple(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out);
+void mc_ripple_asm(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out);
+
+/* ---- PID with filtered derivative (GFLIB_CtrlPIDpAW, TI DCL_PID) ---- */
+/* u = kp e 2^sh + I + D with I as in mc_pi (I += ki e 2^sh, clamped) and
+ * D = sat(c D1 + kd (e - e1)) in Q15 (c: derivative filter pole, 0..1);
+ * u saturated to [lower, upper]. Word offsets for the assembly: 0 kp, 1 ki,
+ * 2 kd, 3 c, 4 sh, 5 upper, 6 lower, 7 e1, 8 d1, 10 integ. */
+typedef struct {
+    frac16 kp, ki, kd, c;
+    int16_t sh;
+    frac16 upper, lower;
+    frac16 e1, d1;
+    int16_t pad;
+    frac32 integ;
+} mc_pid_t;
+frac16 mc_pid(mc_pid_t *p, frac16 err);
+frac16 mc_pid_asm(mc_pid_t *p, frac16 err);
+
+/* ---- power measurement (TI POWER_MEAS_SINE_ANALYZER) ---- */
+/* Exponential averages (time constant about 2^sh samples, sh 0..15) of
+ * v^2, i^2 and v i in Q30: acc += (x - acc) / 2^sh, rounded toward minus
+ * infinity. mc_pmeas_get gives Vrms and Irms (sqrt of the mean square, Q15)
+ * and the active power P (mean of v i, Q15). Word offsets: 0 vv, 2 ii,
+ * 4 vi, 6 sh. */
+typedef struct {
+    frac32 vv, ii, vi;
+    int16_t sh;
+} mc_pmeas_t;
+typedef struct {
+    frac16 vrms, irms, p;
+} mc_power_t;
+void mc_pmeas(mc_pmeas_t *m, frac16 v, frac16 i);
+void mc_pmeas_asm(mc_pmeas_t *m, frac16 v, frac16 i);
+void mc_pmeas_get(const mc_pmeas_t *m, mc_power_t *out);
+void mc_pmeas_get_asm(const mc_pmeas_t *m, mc_power_t *out);
+
+/* ---- MPPT, perturb and observe (TI MPPT_PNO) ---- */
+/* P = V I (Q15, saturated). If P rose, Vref steps the same way V moved,
+ * if it fell, the other way (V not above the previous V counts as moving
+ * down); equal P leaves Vref. Vref is clamped to [vmin, vmax]. Returns
+ * Vref. Word offsets: 0 vref, 1 step, 2 vmin, 3 vmax, 4 pprev, 5 vprev. */
+typedef struct {
+    frac16 vref, step, vmin, vmax;
+    frac16 pprev, vprev;
+} mc_mppt_t;
+frac16 mc_mppt_po(mc_mppt_t *m, frac16 v, frac16 i);
+frac16 mc_mppt_po_asm(mc_mppt_t *m, frac16 v, frac16 i);
+
+/* MPPT, incremental conductance (TI MPPT_INCC): dP/dV has the sign of
+ * S = dI V + I dV = 2 I V - Iprev V - I Vprev, taken with the sign of dV
+ * (V > 0). S > 0: Vref += step, S < 0: Vref -= step. With dV = 0 the step
+ * follows the sign of dI. Vref clamped to [vmin, vmax]; returns Vref. Same
+ * struct as mc_mppt_po, with iprev in the place of pprev. */
+frac16 mc_mppt_ic(mc_mppt_t *m, frac16 v, frac16 i);
+frac16 mc_mppt_ic_asm(mc_mppt_t *m, frac16 v, frac16 i);
+
+/* ---- three-phase grid PLL, synchronous reference frame (TI SPLL_3PH_SRF) ---- */
+/* One step: Park of (alpha, beta) with the estimated angle, PI on q,
+ * w = sat(wff + PI) (angle step per sample, Q15 of pi), theta += w with
+ * wrap-around. Returns theta. Word offsets: 0 pi (mc_pi_t), 8 theta,
+ * 9 wff, 10 w, 11 sin, 12 cos. */
+typedef struct {
+    mc_pi_t pi;
+    frac16 theta, wff, w;
+    mc_sincos_t sc;
+} mc_spll3_t;
+frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta);
+frac16 mc_spll3_asm(mc_spll3_t *s, frac16 alpha, frac16 beta);
 #endif

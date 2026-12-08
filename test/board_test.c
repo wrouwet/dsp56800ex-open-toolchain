@@ -222,6 +222,223 @@ int main(void)
         TIME(sink = ASM(mc_ema)(&fa, err[i_]), ca);
     }
     row("ema (sh 4)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_df22_t fc = {2458, -2048, 410, 9830, -2949, 29491, -29491, 0, 0, 0, 0}, fa = fc;
+        mc_df22_t gc = {16000, 16000, 16000, 32000, -16000, 32767, -32768, 0, 0, 0, 0}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_df22(&fc, err[i]), ASM(mc_df22)(&fa, err[i]));
+            cmp16(mc_df22(&gc, err[i]), ASM(mc_df22)(&ga, err[i]));   /* saturates */
+            if (fc.y2 != fa.y2 || fc.x2 != fa.x2)
+                bad++;
+        }
+        TIME(sink = mc_df22(&fc, err[i_]), cc);
+        TIME(sink = ASM(mc_df22)(&fa, err[i_]), ca);
+    }
+    row("df22", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        mc_df23_t fc = {1638, -819, 328, -82, 12288, -6062, 983, 29491, -29491, 0, 0, 0, 0, 0, 0}, fa = fc;
+        mc_df23_t gc = {16000, 16000, 16000, 16000, 32000, 32000, -32000, 32767, -32768,
+                        0, 0, 0, 0, 0, 0}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_df23(&fc, err[i]), ASM(mc_df23)(&fa, err[i]));
+            cmp16(mc_df23(&gc, err[i]), ASM(mc_df23)(&ga, err[i]));
+            if (fc.y3 != fa.y3 || fc.x3 != fa.x3)
+                bad++;
+        }
+        TIME(sink = mc_df23(&fc, err[i_]), cc);
+        TIME(sink = ASM(mc_df23)(&fa, err[i_]), ca);
+    }
+    row("df23", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        static const frac32 edge[] = {0, 1, 2, 3, 2147483647L, 2147483646L, 1073741824L, -1, -2147483647L - 1};
+        for (int16_t i = 0; i < 9; i++)
+            cmp16(mc_sqrt(edge[i]), ASM(mc_sqrt)(edge[i]));
+        for (int16_t i = 0; i < N; i++) {
+            frac32 x = (frac32)((uint32_t)(uint16_t)in3[i].a << 16 | (uint16_t)in3[i].b);
+            cmp16(mc_sqrt(x), ASM(mc_sqrt)(x));
+        }
+        TIME(sink = mc_sqrt((frac32)in3[i_].a << 15), cc);
+        TIME(sink = ASM(mc_sqrt)((frac32)in3[i_].a << 15), ca);
+    }
+    row("sqrt", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++) {
+            mc_dq_t vc = dq[i], va = dq[i];
+            frac16 max = (frac16)(in3[i].c & 0x7FFF);
+            mc_dqlimit(&vc, max);
+            ASM(mc_dqlimit)(&va, max);
+            cmp16(vc.d, va.d);
+            cmp16(vc.q, va.q);
+        }
+        mc_dq_t v = dq[0];
+        TIME((v = dq[i_], mc_dqlimit(&v, 20000)), cc);
+        TIME((v = dq[i_], ASM(mc_dqlimit)(&v, 20000)), ca);
+        sink = v.q;
+    }
+    row("dqlimit", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        static const frac16 ud[] = {0, 1, 2, 3, 100, 16384, 32767, -5};
+        mc_2ph_t oc, oa;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 udc = i < 64 ? ud[i & 7] : (frac16)(in3[i].c & 0x7FFF);
+            frac16 mod = i & 1 ? (frac16)-32768 : in3[i].b;
+            mc_ripple(&in2[i], mod, udc, &oc);
+            ASM(mc_ripple)(&in2[i], mod, udc, &oa);
+            cmp16(oc.alpha, oa.alpha);
+            cmp16(oc.beta, oa.beta);
+        }
+        TIME(mc_ripple(&in2[i_], 26000, 30000, &oc), cc);
+        TIME(ASM(mc_ripple)(&in2[i_], 26000, 30000, &oa), ca);
+    }
+    row("ripple", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_pid_t pc = {16384, 1638, 6554, 19661, 1, 26214, -26214, 0, 0, 0, 0}, pa = pc;
+        mc_pid_t sc = {32767, 32767, 32767, 32767, 3, 32767, -32768, 0, 0, 0, 0}, sa = sc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_pid(&pc, err[i]), ASM(mc_pid)(&pa, err[i]));
+            cmp16(mc_pid(&sc, err[i]), ASM(mc_pid)(&sa, err[i]));   /* saturates */
+            if (pc.integ != pa.integ || pc.d1 != pa.d1 || sc.integ != sa.integ || sc.d1 != sa.d1)
+                bad++;
+        }
+        TIME(sink = mc_pid(&pc, err[i_]), cc);
+        TIME(sink = ASM(mc_pid)(&pa, err[i_]), ca);
+    }
+    row("pid", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_pmeas_t mc = {0, 0, 0, 5}, ma = mc;
+        mc_pmeas_t fc = {0, 0, 0, 0}, fa = fc;
+        mc_power_t oc, oa;
+        for (int16_t i = 0; i < N; i++) {
+            mc_pmeas(&mc, in3[i].a, in3[i].b);
+            ASM(mc_pmeas)(&ma, in3[i].a, in3[i].b);
+            frac16 v = i & 1 ? (frac16)-32768 : in3[i].c;
+            mc_pmeas(&fc, v, (frac16)-32768);
+            ASM(mc_pmeas)(&fa, v, (frac16)-32768);
+            mc_pmeas_get(&mc, &oc);
+            ASM(mc_pmeas_get)(&ma, &oa);
+            cmp16(oc.vrms, oa.vrms);
+            cmp16(oc.irms, oa.irms);
+            cmp16(oc.p, oa.p);
+            mc_pmeas_get(&fc, &oc);
+            ASM(mc_pmeas_get)(&fa, &oa);
+            cmp16(oc.vrms, oa.vrms);
+            cmp16(oc.p, oa.p);
+            if (mc.vv != ma.vv || mc.ii != ma.ii || mc.vi != ma.vi || fc.vi != fa.vi)
+                bad++;
+        }
+        TIME(mc_pmeas(&mc, in3[i_].a, in3[i_].b), cc);
+        TIME(ASM(mc_pmeas)(&ma, in3[i_].a, in3[i_].b), ca);
+        row("pmeas (sh 5)", cc, ca, loop, bad - b0);
+        b0 = bad;
+        TIME(mc_pmeas_get(&mc, &oc), cc);
+        TIME(ASM(mc_pmeas_get)(&ma, &oa), ca);
+        cmp16(oc.vrms, oa.vrms);
+    }
+    row("pmeas_get", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_mppt_t mc = {0, 300, -20000, 30000, 0, 0}, ma = mc;
+        mc_mppt_t ec = {32700, 32767, -32768, 32767, 0, 0}, ea = ec;     /* steps past int16 */
+        for (int16_t i = 0; i < N; i++) {
+            frac16 v = in3[i].a, c = i & 3 ? in3[i].b : (frac16)-32768;
+            cmp16(mc_mppt_po(&mc, v, c), ASM(mc_mppt_po)(&ma, v, c));
+            cmp16(mc_mppt_po(&ec, v, v), ASM(mc_mppt_po)(&ea, v, v));
+            if (mc.pprev != ma.pprev || mc.vprev != ma.vprev)
+                bad++;
+        }
+        TIME(sink = mc_mppt_po(&mc, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_mppt_po)(&ma, in3[i_].a, in3[i_].b), ca);
+    }
+    row("mppt_po", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_mppt_t mc = {0, 300, -20000, 30000, 0, 0}, ma = mc;
+        mc_mppt_t ec = {32700, 32767, -32768, 32767, 0, 0}, ea = ec;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 v = i & 7 ? in3[i].a : in3[i > 0 ? i - 1 : 0].a;      /* some dV = 0 */
+            frac16 c = i & 3 ? in3[i].b : (frac16)-32768;
+            cmp16(mc_mppt_ic(&mc, v, c), ASM(mc_mppt_ic)(&ma, v, c));
+            cmp16(mc_mppt_ic(&ec, (frac16)-32768, c), ASM(mc_mppt_ic)(&ea, (frac16)-32768, c));
+            if (mc.pprev != ma.pprev || mc.vprev != ma.vprev)
+                bad++;
+        }
+        TIME(sink = mc_mppt_ic(&mc, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_mppt_ic)(&ma, in3[i_].a, in3[i_].b), ca);
+    }
+    row("mppt_ic", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_spll3_t pc = {{16384, 655, 0, 4000, -4000, 0, 0}, 0, 328, 0, {0, 0}}, pa = pc;
+        mc_spll3_t sc2 = {{32767, 32767, 3, 32767, -32768, 0, 0}, 1000, 32000, 0, {0, 0}}, sa = sc2;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_spll3(&pc, in2[i].alpha, in2[i].beta), ASM(mc_spll3)(&pa, in2[i].alpha, in2[i].beta));
+            cmp16(mc_spll3(&sc2, in3[i].a, in3[i].b), ASM(mc_spll3)(&sa, in3[i].a, in3[i].b));
+            if (pc.w != pa.w || pc.pi.integ != pa.pi.integ || sc2.w != sa.w)
+                bad++;
+        }
+        TIME(sink = mc_spll3(&pc, in2[i_].alpha, in2[i_].beta), cc);
+        TIME(sink = ASM(mc_spll3)(&pa, in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("spll3", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        static frac16 bc[16], ba[16], gc[1], ga[1];
+        mc_mavg_t fc = {0, bc, 4, 0}, fa = {0, ba, 4, 0};
+        mc_mavg_t hc = {0, gc, 0, 0}, ha = {0, ga, 0, 0};
+        for (int16_t i = 0; i < N; i++) {
+            frac16 x = i & 32 ? (frac16)-32768 : err[i];
+            cmp16(mc_mavg(&fc, x), ASM(mc_mavg)(&fa, x));
+            cmp16(mc_mavg(&hc, x), ASM(mc_mavg)(&ha, x));
+            if (fc.sum != fa.sum || fc.idx != fa.idx)
+                bad++;
+        }
+        TIME(sink = mc_mavg(&fc, err[i_]), cc);
+        TIME(sink = ASM(mc_mavg)(&fa, err[i_]), ca);
+    }
+    row("mavg (16)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_decoup_t kc = {0, 0, 0, 0, {0, 0}};
+        mc_dq_t uc = {0, 0}, ua = uc;
+        for (int16_t i = 0; i < N; i++) {
+            kc.ld = err[i]; kc.lq = in2[i].alpha; kc.psi = in3[i].a; kc.w = in2[i].beta;
+            kc.i.d = in3[i].b; kc.i.q = err[(i + 7) & (N - 1)];
+            if (i & 16)
+                kc.w = kc.lq = (frac16)-32768;
+            uc.d = ua.d = in2[(i + 3) & (N - 1)].alpha;
+            uc.q = ua.q = err[(i + 5) & (N - 1)];
+            mc_decouple(&kc, &uc);
+            ASM(mc_decouple)(&kc, &ua);
+            cmp16(uc.d, ua.d);
+            cmp16(uc.q, ua.q);
+        }
+        TIME(mc_decouple(&kc, &uc), cc);
+        TIME(ASM(mc_decouple)(&kc, &ua), ca);
+    }
+    row("decouple", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++) {
+            frac16 y = in2[i].alpha, x = in2[i].beta;
+            cmp16(mc_atan2(y, x), ASM(mc_atan2)(y, x));
+            cmp16(mc_atan2(err[i], (frac16)-32768), ASM(mc_atan2)(err[i], (frac16)-32768));
+            cmp16(mc_atan2((frac16)-32768, err[i]), ASM(mc_atan2)((frac16)-32768, err[i]));
+        }
+        cmp16(mc_atan2(0, 0), ASM(mc_atan2)(0, 0));
+        TIME(sink = mc_atan2(in2[i_].alpha, in2[i_].beta), cc);
+        TIME(sink = ASM(mc_atan2)(in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("atan2", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
