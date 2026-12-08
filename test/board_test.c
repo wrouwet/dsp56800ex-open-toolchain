@@ -461,6 +461,44 @@ int main(void)
         TIME(sink = ASM(mc_bemfdq)(&oa), ca);
     }
     row("bemfdq", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_ato_t oc = {{16384, 655, 0, 32767, -32768, 0, 0}, 0, 0, 32767, {0, 0}}, oa = oc;
+        mc_ato_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, 1000, 0, -32768, {0, 0}}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_ato(&oc, in2[i].alpha, in2[i].beta), ASM(mc_ato)(&oa, in2[i].alpha, in2[i].beta));
+            frac16 s = i & 8 ? (frac16)-32768 : in3[i].a, c = i & 4 ? (frac16)-32768 : in3[i].b;
+            cmp16(mc_ato(&gc, s, c), ASM(mc_ato)(&ga, s, c));
+            if (oc.w != oa.w || oc.pi.integ != oa.pi.integ || gc.w != ga.w)
+                bad++;
+        }
+        TIME(sink = mc_ato(&oc, in2[i_].alpha, in2[i_].beta), cc);
+        TIME(sink = ASM(mc_ato)(&oa, in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("ato", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_df22_t fc, fa;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 r = (frac16)(in3[i].a & 0x7fff);
+            if (i == 0)
+                r = 32767;
+            mc_notch(err[i], r, &fc);
+            ASM(mc_notch)(err[i], r, &fa);
+            cmp16(fc.b0, fa.b0);
+            cmp16(fc.b1, fa.b1);
+            cmp16(fc.b2, fa.b2);
+            cmp16(fc.a1, fa.a1);
+            cmp16(fc.a2, fa.a2);
+        }
+        mc_notch((frac16)-32768, 32767, &fc);
+        ASM(mc_notch)((frac16)-32768, 32767, &fa);
+        cmp16(fc.b1, fa.b1);
+        cmp16(fc.a1, fa.a1);
+        TIME(mc_notch(err[i_], 31000, &fc), cc);
+        TIME(ASM(mc_notch)(err[i_], 31000, &fa), ca);
+    }
+    row("notch", cc, ca, loop, bad - b0);
     for (int16_t m = 0; m < 4; m++) {
         static const char *const names[] = {"dpwm_min", "dpwm_max", "dpwm_60", "spwm"};
         b0 = bad;

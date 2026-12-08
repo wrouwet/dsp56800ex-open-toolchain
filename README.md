@@ -36,6 +36,8 @@ Built and tested with the open toolchain
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
+| `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
+| `mc_notch` | notch-filter coefficients for `mc_df22` |
 
 Formats are in [include/mclib.h](include/mclib.h): frac16 is Q15, frac32
 Q31; products are exact and sums saturate like the 56800EX's MAC followed
@@ -75,6 +77,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | mppt_po | 108 | 74 |
 | mppt_ic | 270 | 83 |
 | spll3 | 895 | 413 |
+| ato | 835 | 406 |
+| notch (design) | 324 | 218 |
 
 All functions: 0 mismatches between C and assembly, and the board's checksum
 of the C outputs equals the host build's.
@@ -102,6 +106,8 @@ host):
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
+| ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
+| notch | coefficients within 3.04 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |
 
 ## Building and testing

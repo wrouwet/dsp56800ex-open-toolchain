@@ -1004,3 +1004,73 @@ dp_c:   move.w  A,X:(R3+2)
         move.l  X:(SP),C
         suba    #4,SP
         rts
+
+; frac16 mc_ato_asm(mc_ato_t *o, frac16 sin_m, frac16 cos_m)
+; Word offsets: 0 pi, 8 theta, 9 w, 10 kth, 11 sin, 12 cos. R4 keeps o
+; (bytes); sin_m and cos_m at X:(SP-2), X:(SP-3).
+mc_ato_asm:
+        adda    #4,SP
+        move.l  R4,X:(SP)
+        move.w  Y0,X:(SP-2)             ; sin_m
+        move.w  Y1,X:(SP-3)             ; cos_m
+        tfra    R2,R4
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+8),Y0             ; theta
+        adda    #22,R4,R2               ; &o->sc, bytes
+        jsr     mc_sincos_asm
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+12),X0            ; cos
+        move.w  X:(SP-2),Y0             ; sin_m
+        mpy     X0,Y0,A
+        move.w  X:(R0+11),X0            ; sin
+        move.w  X:(SP-3),Y1             ; cos_m
+        mac     -X0,Y1,A
+        move.w  A,Y0                    ; e, saturated
+        tfra    R4,R2                   ; &o->pi
+        jsr     mc_pi_asm
+        tfra    R4,R0
+        lsra    R0
+        move.w  Y0,X:(R0+9)             ; w
+        move.w  X:(R0+10),X0            ; kth
+        mpy     X0,Y0,A
+        move.w  X:(R0+8),B              ; theta
+        move.w  A1,A                    ; step = w kth / 2^15
+        add     A,B
+        move.w  B1,Y0                   ; theta + step, wrapped
+        move.w  Y0,X:(R0+8)
+        move.l  X:(SP),R4
+        suba    #4,SP
+        rts
+
+; void mc_notch_asm(frac16 w0, frac16 r, mc_df22_t *f)
+; mc_sincos_asm writes sin and cos to f->b1 and f->b2 first.
+mc_notch_asm:
+        adda    #4,SP
+        move.l  R4,X:(SP)
+        move.w  Y1,X:(SP-2)             ; r
+        tfra    R2,R4
+        adda    #2,R4,R2                ; &f->b1, bytes
+        jsr     mc_sincos_asm           ; Y0 = w0
+        tfra    R4,R0
+        lsra    R0
+        move.w  X:(R0+2),Y0             ; cos
+        move.w  Y0,A
+        neg     A
+        move.w  A,X:(R0+1)              ; b1 = -cos, saturated
+        move.w  #16384,X0
+        move.w  X0,X:(R0)               ; b0
+        move.w  X0,X:(R0+2)             ; b2
+        move.w  X:(SP-2),Y1             ; r
+        mpy     Y0,Y1,A
+        move.w  A1,X:(R0+3)             ; a1 = r cos / 2^15
+        move.w  Y1,X0
+        mpy     X0,Y1,A
+        asr     A
+        move.w  A1,B
+        neg     B
+        move.w  B1,X:(R0+4)             ; a2 = -(r^2 / 2^16)
+        move.l  X:(SP),R4
+        suba    #4,SP
+        rts

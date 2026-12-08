@@ -141,6 +141,14 @@ typedef struct {
 frac16 mc_df23(mc_df23_t *f, frac16 x);
 frac16 mc_df23_asm(mc_df23_t *f, frac16 x);
 
+/* Notch filter coefficients for mc_df22: zeros on the unit circle at w0,
+ * poles at radius r (0 <= r < 1, Q15) on the same angle:
+ *   b0 = b2 = 1, b1 = -2 cos w0, a1 = 2 r cos w0, a2 = -r^2   (Q14)
+ * w0 is a Q15 angle (1.0 = pi, i.e. half the sample rate). Sets only the
+ * five coefficients; the gain away from w0 is about 1 for r near 1. */
+void mc_notch(frac16 w0, frac16 r, mc_df22_t *f);
+void mc_notch_asm(frac16 w0, frac16 r, mc_df22_t *f);
+
 /* ---- square root and vector limit (GFLIB_Sqrt, GFLIB_VectorLimit) ---- */
 /* floor(sqrt(x)) of a non-negative Q31 value, as Q15 (x < 0 gives 0). */
 frac16 mc_sqrt(frac32 x);
@@ -261,4 +269,18 @@ typedef struct {
 } mc_spll3_t;
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta);
 frac16 mc_spll3_asm(mc_spll3_t *s, frac16 alpha, frac16 beta);
+
+/* ---- angle tracking observer (AMCLIB_TrackObsrv; resolver / sin-cos
+ * encoder) ---- */
+/* e = sin_m cos(theta) - cos_m sin(theta) (Q15, saturated), w = PI(e),
+ * theta += floor(w kth / 2^15) with wrap-around. w is the speed (angle per
+ * sample times 2^15 / kth). Returns theta. Word offsets: 0 pi (mc_pi_t),
+ * 8 theta, 9 w, 10 kth, 11 sin, 12 cos. */
+typedef struct {
+    mc_pi_t pi;
+    frac16 theta, w, kth;
+    mc_sincos_t sc;
+} mc_ato_t;
+frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
+frac16 mc_ato_asm(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
 #endif

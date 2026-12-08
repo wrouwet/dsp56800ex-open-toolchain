@@ -35,3 +35,14 @@ frac16 mc_df23(mc_df23_t *f, frac16 x)
     f->y1 = y;
     return y;
 }
+
+void mc_notch(frac16 w0, frac16 r, mc_df22_t *f)
+{
+    mc_sincos_t sc;
+    mc_sincos(w0, &sc);
+    f->b0 = 16384;
+    f->b1 = sc.cos == -32768 ? 32767 : (frac16)-sc.cos;     /* -2 cos in Q14 */
+    f->b2 = 16384;
+    f->a1 = (frac16)(mc_mul(r, sc.cos) >> 15);              /* 2 r cos in Q14 */
+    f->a2 = (frac16)-(mc_mul(r, r) >> 16);                  /* -r^2 in Q14 */
+}

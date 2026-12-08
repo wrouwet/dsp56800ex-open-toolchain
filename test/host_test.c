@@ -509,6 +509,62 @@ int main(void)
         if (worst > 0.3)
             fail = 1;
     }
+    /* angle tracking observer: sin/cos of an angle turning at a constant
+     * speed; after lock, theta must follow and w match the speed */
+    {
+        mc_ato_t o = {{16384, 655, 0, 32767, -32768, 0, 0}, 0, 0, 32767, {0, 0}};
+        double ang = 0.3, step = 0.01, perr = 0, werr = 0;
+        for (int k = 0; k < 20000; k++) {
+            if (k == 10000)
+                step = -0.004;                          /* reversal */
+            mc_ato(&o, FRAC16(sin(M_PI * ang)), FRAC16(cos(M_PI * ang)));
+            ang += step;
+            if (ang >= 1) ang -= 2;
+            if (ang < -1) ang += 2;
+            if ((k > 4000 && k < 10000) || k > 14000) {
+                double e = ang - q(o.theta);
+                e -= 2 * floor((e + 1) / 2);
+                perr = fmax(perr, fabs(e) * 180);
+                werr = fmax(werr, fabs(o.w * (32767 / 32768.0) - step * 32768));
+            }
+        }
+        /* w is the raw PI output: theta moves in whole LSBs, so w jitters */
+        printf("%-14s locked: angle error %.3f deg, speed within %.1f LSB\n", "ato", perr, werr);
+        if (perr > 0.1 || werr > 5)
+            fail = 1;
+    }
+    /* notch: coefficients against double, and the filter's gain at w0 and
+     * well away from it */
+    {
+        double wc = 0;
+        for (int k = 0; k < 2000; k++) {
+            frac16 w0 = (frac16)(rand() % 65536 - 32768), r = (frac16)(rand() % 32768);
+            mc_df22_t f;
+            mc_notch(w0, r, &f);
+            double c = cos(M_PI * q(w0)), rr = q(r);
+            double ex[5] = {1, -2 * c, 1, 2 * rr * c, -rr * rr};
+            short got[5] = {f.b0, f.b1, f.b2, f.a1, f.a2};
+            for (int j = 0; j < 5; j++)
+                wc = fmax(wc, fabs(got[j] / 16384.0 - fmin(ex[j], 32767 / 16384.0)) * 16384);
+        }
+        report("notch coefs", wc, 4.0);                 /* cos from mc_sincos: <= 3.5 LSB */
+        mc_df22_t f = {0, 0, 0, 0, 0, 32767, -32768, 0, 0, 0, 0};
+        mc_notch(FRAC16(0.1), FRAC16(0.95), &f);
+        double g[2];
+        for (int t = 0; t < 2; t++) {
+            double wt = t ? 0.5 : 0.1, amp = 0;
+            f.x1 = f.x2 = f.y1 = f.y2 = 0;
+            for (int k = 0; k < 4000; k++) {
+                frac16 y = mc_df22(&f, FRAC16(0.4 * sin(M_PI * wt * k)));
+                if (k > 2000)
+                    amp = fmax(amp, fabs(q(y)));
+            }
+            g[t] = amp / 0.4;
+        }
+        printf("%-14s w0 0.1, r 0.95: gain %.4f at w0, %.3f at 0.5\n", "notch", g[0], g[1]);
+        if (g[0] > 0.01 || g[1] < 0.9 || g[1] > 1.1)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {
