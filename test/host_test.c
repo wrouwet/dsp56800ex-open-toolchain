@@ -191,6 +191,33 @@ int main(void)
             fail = 1;
     }
 
+    /* Phase voltages: against (2da - db - dc)/3 udc, (db - dc)/sqrt3 udc in
+     * double for random duties and bus voltages; and the round trip
+     * through mc_svm_ovm (inside the hexagon, udc = 1) gives alpha-beta back. */
+    {
+        uint32_t g = 31337;
+#define R16() (g = g * 1664525u + 1013904223u, (int16_t)(g >> 16))
+        double w = 0, wr = 0;
+        for (int k = 0; k < 300000; k++) {
+            mc_3ph_t d = {(frac16)(R16() & 0x7fff), (frac16)(R16() & 0x7fff), (frac16)(R16() & 0x7fff)};
+            frac16 udc = R16();
+            mc_2ph_t o;
+            mc_phvolt(&d, udc, &o);
+            double ea = (2.0 * d.a - d.b - d.c) / 3 * udc / 32768, eb = (d.b - d.c) / sqrt(3) * udc / 32768;
+            w = fmax(w, fmax(fabs(o.alpha - ea), fabs(o.beta - eb)));
+            mc_2ph_t x = {(frac16)(R16() / 2), (frac16)(R16() / 2)}, y;
+            if (mc_svm_ovm(&x, &d) == 32767) {
+                mc_phvolt(&d, 32767, &y);
+                wr = fmax(wr, fmax(abs(y.alpha - x.alpha), abs(y.beta - x.beta)));
+            }
+        }
+#undef R16
+        printf("%-14s within %.2f LSB of the formula in double; svm_ovm round trip within %.0f LSB\n",
+               "phvolt", w, wr);
+        if (w > 3 || wr > 4)        /* coefficient rounding ~1 LSB, two floors */
+            fail = 1;
+    }
+
     /* PI: closed loop on a first-order plant must settle on the setpoint,
      * and the output and integrator must stay within the limits. */
     {

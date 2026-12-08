@@ -82,3 +82,11 @@ frac16 mc_svm_ovm(const mc_2ph_t *in, mc_3ph_t *duty)
     duty->c = clip_duty(16384 + ((nc * g) >> 15));
     return (frac16)g;
 }
+
+void mc_phvolt(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out)
+{
+    frac16 u = mc_q30_to_q15(21845L * duty->a - 10923L * duty->b - 10923L * duty->c);
+    frac16 v = mc_q30_to_q15(18919L * duty->b - 18919L * duty->c);
+    out->alpha = (frac16)(mc_mul(u, udc) >> 15);
+    out->beta = (frac16)(mc_mul(v, udc) >> 15);
+}

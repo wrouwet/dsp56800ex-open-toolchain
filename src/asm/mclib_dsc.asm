@@ -203,6 +203,31 @@ svm_c:  move.w  A,X:(R3+2)
         suba    #2,SP
         rts
 
+; void mc_phvolt_asm(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out)
+mc_phvolt_asm:
+        lsra    R2
+        lsra    R3
+        move.w  #21845,Y1               ; 2/3
+        move.w  X:(R2),X0
+        mpy     X0,Y1,A
+        move.w  #-10923,Y1              ; -1/3
+        move.w  X:(R2+1),X0
+        mac     X0,Y1,A
+        move.w  X:(R2+2),X0
+        mac     X0,Y1,A
+        move.w  A,X0                    ; u (saturating)
+        mpy     X0,Y0,A
+        move.w  A1,X:(R3)               ; alpha = (u udc) >> 15
+        move.w  #18919,Y1               ; 1/sqrt3
+        move.w  X:(R2+1),X0
+        mpy     X0,Y1,A
+        move.w  X:(R2+2),X0
+        mac     -X0,Y1,A
+        move.w  A,X0                    ; v
+        mpy     X0,Y0,A
+        move.w  A1,X:(R3+1)             ; beta
+        rts
+
 ; frac16 mc_svm_ovm_asm(const mc_2ph_t *in, mc_3ph_t *duty)
 mc_svm_ovm_asm:
         lsra    R2

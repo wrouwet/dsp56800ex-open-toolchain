@@ -119,6 +119,16 @@ void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 frac16 mc_svm_ovm(const mc_2ph_t *in, mc_3ph_t *duty);
 frac16 mc_svm_ovm_asm(const mc_2ph_t *in, mc_3ph_t *duty);
 
+/* Phase voltages from the duty cycles (TI PHASE_VOLTAGE_CALC, NXP/ST
+ * observers' voltage input): duties 0 .. 32767, udc Q15; out alpha-beta
+ * in the scale of udc:
+ *   u = sat((21845 da - 10923 db - 10923 dc) >> 15)     (2 da - db - dc) / 3
+ *   v = sat((18919 db - 18919 dc) >> 15)                 (db - dc) / sqrt3
+ *   alpha = (u udc) >> 15, beta = (v udc) >> 15
+ * The inverse of mc_svm_ovm (its alpha-beta are in units of Udc). */
+void mc_phvolt(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out);
+void mc_phvolt_asm(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out);
+
 /* ---- three-shunt current reconstruction (ST MC SDK, NXP 3-shunt) ---- */
 /* The phase with the highest duty has the shortest low-side on-time, so
  * its shunt sample is the least reliable: rebuild it from the other two

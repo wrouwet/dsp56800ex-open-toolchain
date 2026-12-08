@@ -175,6 +175,26 @@ int main(void)
     TIME(mc_svm_ovm(&in2[i_], &o3c), cc);
     TIME(ASM(mc_svm_ovm)(&in2[i_], &o3a), ca);
     row("ovm (out)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        static mc_3ph_t dt[N];
+        for (int16_t i = 0; i < N; i++) {
+            dt[i].a = in3[i].a & 0x7fff;
+            dt[i].b = i & 8 ? 0 : in3[i].b & 0x7fff;
+            dt[i].c = i & 16 ? 32767 : in3[i].c & 0x7fff;
+            mc_phvolt(&dt[i], err[i], &o2c);
+            ASM(mc_phvolt)(&dt[i], err[i], &o2a);
+            cmp16(o2c.alpha, o2a.alpha);
+            cmp16(o2c.beta, o2a.beta);
+            mc_phvolt(&dt[i], (frac16)-32768, &o2c);
+            ASM(mc_phvolt)(&dt[i], (frac16)-32768, &o2a);
+            cmp16(o2c.alpha, o2a.alpha);
+            cmp16(o2c.beta, o2a.beta);
+        }
+        TIME(mc_phvolt(&dt[i_], 30000, &o2c), cc);
+        TIME(ASM(mc_phvolt)(&dt[i_], 30000, &o2a), ca);
+    }
+    row("phvolt", cc, ca, loop, bad - b0);
     {
         static mc_2ph_t small[N];
         for (int16_t i = 0; i < N; i++) {

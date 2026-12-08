@@ -24,6 +24,7 @@ Built and tested with the open toolchain
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_svm_ovm` | space-vector modulation with overmodulation (minimum phase error): alpha-beta in units of Udc, the vector is shortened to the hexagon, its angle kept; returns the gain applied |
+| `mc_phvolt` | phase voltages (alpha-beta) from the duty cycles and the bus voltage, the voltage input of observers |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
@@ -85,6 +86,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sincos | 184 | 147 |
 | svm | 415 | 108 |
 | svm_ovm (outside, inside the hexagon) | 542, 535 | 154, 144 |
+| phvolt | 77 | 55 |
 | cur3sh | 132 | 69 |
 | 1sh_pwm | 482 | 305 |
 | 1sh_cur | 79 | 60 |
@@ -151,6 +153,7 @@ host):
 | sincos | 3.48 LSB |
 | svm | 1.87 LSB |
 | svm_ovm | within 1.44 LSB of the definition inside the hexagon, 2.24 LSB outside; outside, the duties span the full bus and the produced vector keeps the angle within 0.004 degrees |
+| phvolt | within 2.65 LSB of the formula in double (rounded 2/3, 1/3, 1/sqrt3 and two floors); duties from svm_ovm give alpha-beta back within 3 LSB |
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
