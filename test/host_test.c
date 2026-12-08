@@ -148,6 +148,49 @@ int main(void)
         }
     }
 
+    /* SVM with overmodulation: against the definition in double (exact
+     * phase voltages, scaling by 1 / span); outside the hexagon the duties
+     * must span the full bus and keep the angle of the line voltages. */
+    {
+        uint32_t g = 777;
+        double wl = 0, ws = 0, wang = 0;
+        int spanbad = 0;
+#define URND() (g = g * 1664525u + 1013904223u, (g >> 8) / 16777216.0)
+        for (int i = 0; i < 200000; i++) {
+            double r = URND() * 0.99, th = URND() * 2 * M_PI;
+            mc_2ph_t x = {FRAC16(r * cos(th)), FRAC16(r * sin(th))};
+            mc_3ph_t d;
+            frac16 gn = mc_svm_ovm(&x, &d);
+            double va = q(x.alpha), vb = -q(x.alpha) / 2 + q(x.beta) * sqrt(3) / 2,
+                   vc = -q(x.alpha) / 2 - q(x.beta) * sqrt(3) / 2;
+            double mx = fmax(va, fmax(vb, vc)), mn = fmin(va, fmin(vb, vc));
+            double off = (mx + mn) / 2, sp = mx - mn, k = sp > 1 ? 1 / sp : 1;
+            double e = fmax(err(d.a, fmin(0.5 + (va - off) * k, 32767 / 32768.0)),
+                            fmax(err(d.b, fmin(0.5 + (vb - off) * k, 32767 / 32768.0)),
+                                 err(d.c, fmin(0.5 + (vc - off) * k, 32767 / 32768.0))));
+            if (gn == 32767)
+                wl = fmax(wl, e);
+            else {
+                ws = fmax(ws, e);
+                int dm = d.a > d.b ? d.a : d.b, dn = d.a < d.b ? d.a : d.b;
+                dm = d.c > dm ? d.c : dm;
+                dn = d.c < dn ? d.c : dn;
+                if (dm - dn < 32765)
+                    spanbad++;
+                /* angle of the produced vector (Clarke of the duties) */
+                double pa = (2 * d.a - d.b - d.c) / 3.0, pb = (d.b - d.c) / sqrt(3);
+                double da = remainder(atan2(pb, pa) - atan2(q(x.beta), q(x.alpha)), 2 * M_PI);
+                if (r > 0.05)
+                    wang = fmax(wang, fabs(da) * 180 / M_PI);
+            }
+        }
+#undef URND
+        printf("%-14s linear within %.2f LSB, overmodulated within %.2f LSB of the definition; "
+               "full bus span, angle kept within %.4f deg\n", "svm_ovm", wl, ws, wang);
+        if (wl > 2.0 || ws > 3.0 || spanbad || wang > 0.01)
+            fail = 1;
+    }
+
     /* PI: closed loop on a first-order plant must settle on the setpoint,
      * and the output and integrator must stay within the limits. */
     {

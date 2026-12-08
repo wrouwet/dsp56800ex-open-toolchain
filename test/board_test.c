@@ -151,6 +151,40 @@ int main(void)
     TIME(mc_svm(&in2[i_], &o3c), cc);
     TIME(ASM(mc_svm)(&in2[i_], &o3a), ca);
     row("svm", cc, ca, loop, bad - b0);
+    b0 = bad;
+    for (int16_t i = 0; i < N; i++) {
+        mc_2ph_t x = in2[i];
+        if (i & 1) {
+            x.alpha >>= 1 + (i & 2);                    /* linear and overmodulated */
+            x.beta >>= 1 + (i & 2);
+        }
+        cmp16(mc_svm_ovm(&x, &o3c), ASM(mc_svm_ovm)(&x, &o3a));
+        cmp16(o3c.a, o3a.a);
+        cmp16(o3c.b, o3a.b);
+        cmp16(o3c.c, o3a.c);
+    }
+    {
+        mc_2ph_t ext[4] = {{32767, 0}, {-32768, -32768}, {0, 32767}, {-32768, 32767}};
+        for (int16_t i = 0; i < 4; i++) {
+            cmp16(mc_svm_ovm(&ext[i], &o3c), ASM(mc_svm_ovm)(&ext[i], &o3a));
+            cmp16(o3c.a, o3a.a);
+            cmp16(o3c.b, o3a.b);
+            cmp16(o3c.c, o3a.c);
+        }
+    }
+    TIME(mc_svm_ovm(&in2[i_], &o3c), cc);
+    TIME(ASM(mc_svm_ovm)(&in2[i_], &o3a), ca);
+    row("ovm (out)", cc, ca, loop, bad - b0);
+    {
+        static mc_2ph_t small[N];
+        for (int16_t i = 0; i < N; i++) {
+            small[i].alpha = in2[i].alpha >> 3;
+            small[i].beta = in2[i].beta >> 3;
+        }
+        TIME(mc_svm_ovm(&small[i_], &o3c), cc);
+        TIME(ASM(mc_svm_ovm)(&small[i_], &o3a), ca);
+        row("ovm (in)", cc, ca, loop, 0);
+    }
 
     b0 = bad;
     {

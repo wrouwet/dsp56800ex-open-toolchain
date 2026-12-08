@@ -56,3 +56,29 @@ void mc_svm_dpwm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty)
     duty->b = clip_duty(16384 + ((sat16(b - off) * 18919) >> 15));
     duty->c = clip_duty(16384 + ((sat16(c - off) * 18919) >> 15));
 }
+
+frac16 mc_svm_ovm(const mc_2ph_t *in, mc_3ph_t *duty)
+{
+    int32_t a = in->alpha;
+    int32_t h = -(int32_t)in->alpha * 16384;
+    int32_t k = (int32_t)in->beta * 28378;
+    int32_t b = sat16((h + k) >> 15), c = sat16((h - k) >> 15);
+    int32_t mx = a > b ? a : b, mn = a < b ? a : b;
+    if (c > mx)
+        mx = c;
+    if (c < mn)
+        mn = c;
+    int32_t off = (mx + mn) >> 1, span = mx - mn;
+    int32_t na = sat16(a - off), nb = sat16(b - off), nc = sat16(c - off);
+    if (span <= 32767) {
+        duty->a = clip_duty(16384 + na);
+        duty->b = clip_duty(16384 + nb);
+        duty->c = clip_duty(16384 + nc);
+        return 32767;
+    }
+    int32_t g = ((1L << 29) - 1) / (span >> 1);       /* 16384 .. 32767 */
+    duty->a = clip_duty(16384 + ((na * g) >> 15));
+    duty->b = clip_duty(16384 + ((nb * g) >> 15));
+    duty->c = clip_duty(16384 + ((nc * g) >> 15));
+    return (frac16)g;
+}

@@ -203,6 +203,125 @@ svm_c:  move.w  A,X:(R3+2)
         suba    #2,SP
         rts
 
+; frac16 mc_svm_ovm_asm(const mc_2ph_t *in, mc_3ph_t *duty)
+mc_svm_ovm_asm:
+        lsra    R2
+        lsra    R3
+        adda    #4,SP
+        move.l  C10,X:(SP)
+        move.l  D10,X:(SP-2)
+        move.w  X:(R2),Y0               ; va = alpha
+        move.w  X:(R2+1),Y1             ; beta
+        move.w  #-16384,X0
+        mpy     X0,Y0,A                 ; -alpha / 2
+        tfr     A,B
+        move.w  #28378,X0
+        mac     X0,Y1,A
+        mac     -X0,Y1,B
+        move.w  A,Y1                    ; vb (saturated)
+        move.w  B,X0                    ; vc
+        move.w  Y0,A                    ; max of va, vb, vc in A
+        move.w  Y1,B
+        cmp     B,A
+        tlt     B,A
+        move.w  X0,B
+        cmp     B,A
+        tlt     B,A
+        tfr     A,C                     ; C = max
+        move.w  Y0,A                    ; min in A
+        move.w  Y1,B
+        cmp     B,A
+        tgt     B,A
+        move.w  X0,B
+        cmp     B,A
+        tgt     B,A
+        tfr     C,B
+        sub     A,B                     ; span in B1 (up to 65535)
+        add     C,A
+        asr     A
+        move.w  A1,D                    ; D = off
+        move.w  #32767,A
+        cmp     A,B
+        bgt     ovm_scale
+        move.w  Y0,A                    ; duty a = 16384 + sat(va - off)
+        sub     D,A
+        move.w  A,Y0
+        move.w  #16384,A
+        add     Y0,A
+        tst     A
+        bge     ovm_la
+        clr     A
+ovm_la: move.w  A,X:(R3)
+        move.w  Y1,A                    ; duty b
+        sub     D,A
+        move.w  A,Y0
+        move.w  #16384,A
+        add     Y0,A
+        tst     A
+        bge     ovm_lb
+        clr     A
+ovm_lb: move.w  A,X:(R3+1)
+        move.w  X0,A                    ; duty c
+        sub     D,A
+        move.w  A,Y0
+        move.w  #16384,A
+        add     Y0,A
+        tst     A
+        bge     ovm_lc
+        clr     A
+ovm_lc: move.w  A,X:(R3+2)
+        move.w  #32767,Y0
+        bra     ovm_done
+ovm_scale:
+        move.w  X0,C                    ; vc
+        asr     B
+        move.w  B1,X0                   ; span >> 1, 16384 .. 32767
+        move.l  #$1FFFFFFF,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     X0,B
+        move.w  B0,X0                   ; g
+        move.w  Y0,A                    ; duty a = 16384 + (sat(va - off) g >> 15)
+        sub     D,A
+        move.w  A,Y0
+        mpy     Y0,X0,A
+        move.w  #16384,Y0
+        clr.w   A0
+        add     Y0,A
+        tst     A
+        bge     ovm_sa
+        clr     A
+ovm_sa: move.w  A,X:(R3)
+        move.w  Y1,A                    ; duty b
+        sub     D,A
+        move.w  A,Y0
+        mpy     Y0,X0,A
+        move.w  #16384,Y0
+        clr.w   A0
+        add     Y0,A
+        tst     A
+        bge     ovm_sb
+        clr     A
+ovm_sb: move.w  A,X:(R3+1)
+        tfr     C,A                     ; duty c
+        sub     D,A
+        move.w  A,Y0
+        mpy     Y0,X0,A
+        move.w  #16384,Y0
+        clr.w   A0
+        add     Y0,A
+        tst     A
+        bge     ovm_sc
+        clr     A
+ovm_sc: move.w  A,X:(R3+2)
+        move.w  X0,Y0
+ovm_done:
+        move.l  X:(SP-2),D
+        move.l  X:(SP),C
+        suba    #4,SP
+        rts
+
 ; frac16 mc_pi_asm(mc_pi_t *p, frac16 err)
 ; mc_pi_t, word offsets: 0 kp, 1 ki, 2 sh, 3 upper, 4 lower, 6 integ.
 mc_pi_asm:

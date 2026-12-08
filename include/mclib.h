@@ -90,6 +90,20 @@ enum { MC_DPWM_MIN, MC_DPWM_MAX, MC_DPWM_60, MC_SPWM };
 void mc_svm_dpwm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 
+/* Space-vector modulation with overmodulation (minimum phase error, TI /
+ * Infineon region I): alpha, beta here are Q15 of Udc (inscribed circle
+ * 0.577, hexagon corners 0.667, the scale of mc_svm cannot reach them).
+ * Phase voltages v as in mc_svm, off = (max + min) >> 1, span = max - min,
+ * n = sat(v - off):
+ *   span <= 32767 (inside the hexagon):  duty = clip(16384 + n), g = 32767
+ *   outside:  g = trunc((2^29 - 1) / (span >> 1)) (Udc / span, Q15),
+ *             duty = clip(16384 + ((n g) >> 15))
+ * i.e. the vector is shortened to the hexagon boundary, its angle kept.
+ * Returns g (the gain applied, for the current controller's anti-windup).
+ * |alpha|, |beta| up to about 1 keep the phase voltages unsaturated. */
+frac16 mc_svm_ovm(const mc_2ph_t *in, mc_3ph_t *duty);
+frac16 mc_svm_ovm_asm(const mc_2ph_t *in, mc_3ph_t *duty);
+
 /* ---- three-shunt current reconstruction (ST MC SDK, NXP 3-shunt) ---- */
 /* The phase with the highest duty has the shortest low-side on-time, so
  * its shunt sample is the least reliable: rebuild it from the other two

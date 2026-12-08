@@ -23,6 +23,7 @@ Built and tested with the open toolchain
 | `mc_1sh_pwm`, `mc_1sh_cur` | single-shunt sensing: measurement windows from the duties, pulse shifting to a minimum window, ADC trigger times, validity flag; currents from the two samples |
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
+| `mc_svm_ovm` | space-vector modulation with overmodulation (minimum phase error): alpha-beta in units of Udc, the vector is shortened to the hexagon, its angle kept; returns the gain applied |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
@@ -80,6 +81,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | park_inv | 74 | 54 |
 | sincos | 184 | 147 |
 | svm | 415 | 108 |
+| svm_ovm (outside, inside the hexagon) | 542, 535 | 154, 144 |
 | cur3sh | 132 | 69 |
 | 1sh_pwm | 482 | 305 |
 | 1sh_cur | 79 | 60 |
@@ -142,6 +144,7 @@ host):
 | park, park_inv | 1.00 LSB |
 | sincos | 3.48 LSB |
 | svm | 1.87 LSB |
+| svm_ovm | within 1.44 LSB of the definition inside the hexagon, 2.24 LSB outside; outside, the duties span the full bus and the produced vector keeps the angle within 0.004 degrees |
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
