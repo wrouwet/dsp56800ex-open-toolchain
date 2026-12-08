@@ -40,6 +40,7 @@ used; the listing gives addresses, words and source.
 """
 import argparse
 import ast
+import collections
 import hashlib
 import json
 import operator
@@ -480,6 +481,9 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
         symbols_prev = dict(symbols)
         symbols = dict(defines)
         symbols.update(layout.symbols())
+        # Lookups see this pass's definitions first, then the last pass's
+        # (one view per pass: merging per expression is quadratic).
+        lookup = collections.ChainMap(symbols, symbols_prev)
         weak = set()                    # (file, name) declared .weak
         strong = set()                  # names with a normal definition
 
@@ -510,7 +514,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
 
             def ev(expr, here=pc):
                 try:
-                    return evaluate(expr, {**symbols_prev, **symbols}, final)
+                    return evaluate(expr, lookup, final)
                 except Undefined:
                     # Not known yet (first pass): assume it's near, so
                     # branches start short and only grow.
@@ -754,9 +758,8 @@ def assemble_debug(lines, symbols):
                     continue
                 low = text.split(None, 1)[0].lower()
             args = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
-            env = dict(symbols)
-            env.update(labels)
-            env.update({sec: off for (path, sec), off in starts.items() if path == ln.path})
+            env = collections.ChainMap(
+                {sec: off for (path, sec), off in starts.items() if path == ln.path}, labels, symbols)
 
             def ev(x):
                 try:

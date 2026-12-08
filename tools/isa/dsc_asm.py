@@ -210,7 +210,34 @@ def encode(text, addr, evaluate, decoder, prefer=None):
     """Encode one instruction. evaluate(expr) -> int. With prefer, an
     encoding of exactly that many words is taken when one exists (dsc-as
     asks for the size it reserved in an earlier pass instead of padding a
-    shorter form with NOPs)."""
+    shorter form with NOPs).
+
+    The result depends only on text, addr, prefer and what the expressions
+    evaluate to, so it is cached with the expressions it evaluated; a hit is
+    used when they still give the same values (dsc-as encodes every line on
+    every pass)."""
+    cache = decoder.__dict__.setdefault("_enc_cache", {})
+    key = (text, addr, prefer)
+    hit = cache.get(key)
+    if hit is not None:
+        deps, words = hit
+        try:
+            if all(evaluate(x) == v for x, v in deps):
+                return list(words)
+        except Exception:
+            pass                        # encode again; it raises if it must
+    deps = []
+
+    def ev(x):
+        v = evaluate(x)
+        deps.append((x, v))
+        return v
+    words = _encode_uncached(text, addr, ev, decoder, prefer)
+    cache[key] = (tuple(deps), tuple(words))
+    return words
+
+
+def _encode_uncached(text, addr, evaluate, decoder, prefer):
     text = text.strip()
     plain = re.sub(r"\+0\)", ")", text)
     if plain != text:
@@ -245,17 +272,13 @@ def _encode(text, addr, evaluate, decoder, prefer=None):
                 pmove.upper().startswith("X:"):
             core, pmove = "", rest      # MOVE.W dual parallel read
     best = exact = None
-    for e in decoder.entries:
-        cond = _mnemonic_matches(e.mnemonic, mnem)
-        if cond is False:
-            continue
+    for e, cond in _candidates(decoder, mnem):
         try:
             fl = _match(e, core, pmove, addr, evaluate, cond)
             words = fl.words()
         except NoMatch:
             continue
-        insn = decoder.decode(addr, words + [0, 0, 0])
-        if insn is None or insn.entry is not e:
+        if _decodes_as(decoder, addr, words) is not e:
             continue
         if best is None or len(words) < len(best):
             best = words
@@ -266,6 +289,31 @@ def _encode(text, addr, evaluate, decoder, prefer=None):
     if best is None:
         raise AsmError(f"can't encode: {text}")
     return best
+
+
+def _candidates(decoder, mnem):
+    """The table entries (and cc conditions) for a mnemonic, in table
+    order; cached on the decoder."""
+    cache = decoder.__dict__.setdefault("_enc_candidates", {})
+    c = cache.get(mnem)
+    if c is None:
+        c = [(e, cond) for e in decoder.entries
+             for cond in [_mnemonic_matches(e.mnemonic, mnem)] if cond is not False]
+        cache[mnem] = c
+    return c
+
+
+def _decodes_as(decoder, addr, words):
+    """The entry these words decode as (None if none); cached, as the
+    assembler encodes the same lines on every pass. The address only goes
+    into the rendered text (PC-relative targets), never into which entry
+    matches, so the words alone are the key."""
+    cache = decoder.__dict__.setdefault("_enc_decoded", {})
+    key = tuple(words)
+    if key not in cache:
+        insn = decoder.decode(addr, words + [0, 0, 0])
+        cache[key] = insn.entry if insn else None
+    return cache[key]
 
 
 def _operand_groups(rest):
