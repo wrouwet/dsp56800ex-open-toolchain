@@ -287,6 +287,33 @@ ramp_done:
         move.w  Y0,X:(R2)
         rts
 
+; frac16 mc_foldback_asm(const mc_foldback_t *f, frac16 x)
+; mc_foldback_t, word offsets: 0 x0, 1 g, 2 sh, 3 lim, 4 omin.
+mc_foldback_asm:
+        lsra    R2
+        move.w  X:(R2),X0               ; x0
+        cmp.w   X0,Y0
+        ble     fb_flat
+        sub     X0,Y0                   ; d = x - x0, 1 .. 65535 (unsigned)
+        move.w  Y0,Y1
+        move.w  X:(R2+1),Y0             ; g
+        mpysu   Y0,Y1,A                 ; 2 g d
+        asr     A                       ; g d (< 2^31)
+        move.w  X:(R2+2),Y1             ; sh
+        asrr.l  Y1,A                    ; q
+        move.w  X:(R2+3),B
+        asr16   B,B                     ; lim
+        sub     A,B                     ; lim - q
+        move.w  X:(R2+4),A
+        asr16   A,A                     ; omin
+        cmp     A,B
+        tlt     A,B
+        move.w  B0,Y0
+        rts
+fb_flat:
+        move.w  X:(R2+3),Y0             ; lim
+        rts
+
 ; frac16 mc_ema_asm(mc_ema_t *f, frac16 x)
 ; mc_ema_t, word offsets: 0 acc (long), 2 sh.
 mc_ema_asm:

@@ -27,6 +27,7 @@ Built and tested with the open toolchain
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
+| `mc_foldback` | foldback: a limit derated linearly above a threshold (temperature, speed, bus voltage), with a floor |
 | `mc_revup` | open-loop start-up: speed ramp (Q31) and integrated angle |
 | `mc_amerge` | angle merging from the open-loop angle to an observer's, the short way round |
 | `mc_ema` | exponential moving average, Q31 accumulator |
@@ -88,6 +89,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pr | 655 | 82 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
+| foldback | 39 | 39 |
 | revup | 200 | 53 |
 | amerge | 25 | 25 (the compiler finds the same three instructions) |
 | ema (sh 4) | 111 | 61 |
@@ -172,6 +174,7 @@ host):
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |
 | enc | theta within 1.01 LSB of pp 2^16 (count mod cpr) / cpr (truncation and the rounding of kth), w within 0.95 LSB of d pp 2^16 / cpr; 5 line counts (1000 .. 32767 counts), both directions, through the counter wrap |
 | i2t | within 0.57 LSB of a double first-order model (3 time constants, random currents and steps); trip at 1.5x nominal after 879 samples (analytic 880), clears after 120 (120) |
+| foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |

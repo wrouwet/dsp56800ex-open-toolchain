@@ -40,6 +40,15 @@ frac16 mc_ramp(mc_ramp_t *r, frac16 target)
     return (frac16)s;
 }
 
+frac16 mc_foldback(const mc_foldback_t *f, frac16 x)
+{
+    if (x <= f->x0)
+        return f->lim;
+    uint32_t q = ((uint32_t)(uint16_t)(x - f->x0) * (uint16_t)f->g) >> f->sh;   /* < 2^31 */
+    int32_t r = f->lim - (int32_t)q;
+    return r < f->omin ? f->omin : (frac16)r;
+}
+
 frac16 mc_ema(mc_ema_t *f, frac16 x)
 {
     /* (x - acc) needs 33 bits; floor division by 2^sh, as repeated

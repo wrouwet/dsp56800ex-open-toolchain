@@ -198,6 +198,23 @@ typedef struct {
 frac16 mc_ramp(mc_ramp_t *r, frac16 target);
 frac16 mc_ramp_asm(mc_ramp_t *r, frac16 target);
 
+/* Foldback (ST MC SDK, NXP): a limit derated linearly with temperature,
+ * speed or bus voltage:
+ *   x <= x0:  lim
+ *   x >  x0:  max(omin, lim - ((x - x0) g >> sh))
+ * g 0 .. 32767 and sh 0 .. 15 give the slope g / 2^sh per LSB of x (to
+ * reach omin at x1: g = round((lim - omin) 2^sh / (x1 - x0))). omin <= lim.
+ * Word offsets: 0 x0, 1 g, 2 sh, 3 lim, 4 omin. */
+typedef struct {
+    frac16 x0;
+    int16_t g;
+    int16_t sh;
+    frac16 lim;
+    frac16 omin;
+} mc_foldback_t;
+frac16 mc_foldback(const mc_foldback_t *f, frac16 x);
+frac16 mc_foldback_asm(const mc_foldback_t *f, frac16 x);
+
 /* Open-loop start-up (ST MC SDK RevUp, NXP open-loop start, TI RMPCNTL +
  * RAMPGEN): the speed ramps toward wtarget by acc per sample, the angle
  * integrates it. Q31 speed and angle (upper words: Q15 angle per sample,

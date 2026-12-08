@@ -484,6 +484,28 @@ int main(void)
             fail = 1;
     }
 
+    /* Foldback: every x against the definition in double, several slopes;
+     * a 32767 -> 0 derating over 20000 .. 26000. */
+    {
+        static const mc_foldback_t fs[4] = {
+            {20000, 22369, 12, 32767, 0}, {-32768, 32767, 0, 32767, -32768},
+            {0, 1, 15, 16000, -16000}, {-1000, 32767, 15, -5000, -20000}};
+        long bad = 0;
+        for (int n = 0; n < 4; n++)
+            for (int x = -32768; x < 32768; x++) {
+                const mc_foldback_t *f = &fs[n];
+                double w = x <= f->x0 ? f->lim : f->lim - floor((double)(x - f->x0) * f->g / ldexp(1, f->sh));
+                if (w < f->omin)
+                    w = f->omin;
+                bad += mc_foldback(f, (frac16)x) != w;
+            }
+        frac16 at1 = mc_foldback(&fs[0], 26000), before = mc_foldback(&fs[0], 25999);
+        printf("%-14s %ld mismatches against the definition (all x, 4 slopes); 32767 at 20000 "
+               "derated to %d at 25999, %d at 26000\n", "foldback", bad, before, at1);
+        if (bad || at1 != 0 || before > 6)
+            fail = 1;
+    }
+
     /* EMA: against the same recursion in double, and its step response. */
     {
         mc_ema_t f = {0, 4};

@@ -205,6 +205,23 @@ int main(void)
     row("ramp", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_foldback_t fc[3] = {{20000, 22369, 12, 32767, 0}, {-32768, 32767, 0, 32767, -32768},
+                               {-1000, 32767, 15, -5000, -20000}};
+        for (int16_t i = 0; i < N; i++) {
+            mc_foldback_t r = {in3[i].a, in3[i].b & 0x7fff, in3[i].c & 15, 0, 0};
+            r.lim = err[i] > r.x0 ? err[i] : r.x0;      /* any omin <= lim */
+            r.omin = err[i] > r.x0 ? r.x0 : err[i];
+            cmp16(mc_foldback(&r, in2[i].alpha), ASM(mc_foldback)(&r, in2[i].alpha));
+            for (int16_t n = 0; n < 3; n++)
+                cmp16(mc_foldback(&fc[n], err[i]), ASM(mc_foldback)(&fc[n], err[i]));
+        }
+        cmp16(mc_foldback(&fc[1], 32767), ASM(mc_foldback)(&fc[1], 32767));
+        TIME(sink = mc_foldback(&fc[0], err[i_] | 0x4000), cc);
+        TIME(sink = ASM(mc_foldback)(&fc[0], err[i_] | 0x4000), ca);
+    }
+    row("foldback", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_revup_t rc = {0, 0, 300000, 3000}, ra = rc;
         mc_revup_t ec = {2147483647, -5, 2147483647, -32768}, ea = ec;      /* extremes */
         for (int16_t i = 0; i < N; i++) {
