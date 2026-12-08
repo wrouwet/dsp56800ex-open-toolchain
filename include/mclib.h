@@ -49,6 +49,24 @@ void mc_sincos_asm(frac16 angle, mc_sincos_t *out);
 frac16 mc_atan2(frac16 y, frac16 x);
 frac16 mc_atan2_asm(frac16 y, frac16 x);
 
+/* 1-D lookup table with linear interpolation (GFLIB_Lut1D): 2^n + 1
+ * entries spaced evenly over x = -1 .. 1 (n 0..15). With u = x + 1 as an
+ * unsigned 16-bit value, i = u >> (16 - n) and f = (u << n) mod 2^16:
+ *   y = t[i] + floor((t[i+1] - t[i]) f / 2^16). */
+frac16 mc_lut1d(const frac16 *tab, frac16 x, int16_t n);
+frac16 mc_lut1d_asm(const frac16 *tab, frac16 x, int16_t n);
+
+/* Trapezoidal integrator (GFLIB_IntegratorTR): acc += k x + k x1 (Q31,
+ * i.e. k (x + x1) / 2 per sample), wrapping, so it also integrates a speed
+ * into an angle; returns the upper word of acc. Word offsets: 0 acc
+ * (long), 2 x1, 3 k. */
+typedef struct {
+    frac32 acc;
+    frac16 x1, k;
+} mc_integ_t;
+frac16 mc_integ(mc_integ_t *g, frac16 x);
+frac16 mc_integ_asm(mc_integ_t *g, frac16 x);
+
 /* ---- space-vector modulation (GMCLIB_SvmStd / TI SVGEN / ST) ---- */
 /* alpha, beta: Q15 of Udc/sqrt3 (the inscribed circle has radius 1);
  * duty cycles 0 .. 32767 = 0 .. 100 %, min-max (third harmonic)

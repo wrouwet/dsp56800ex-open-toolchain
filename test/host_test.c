@@ -833,6 +833,52 @@ int main(void)
         if (ccerr > 0.002 || cverr > 0.002 || vmax > vset + 0.005 || ilast > 0.2)
             fail = 1;
     }
+    /* LUT: exact against the integer definition for random tables, and a
+     * sine table interpolated against sin() */
+    {
+        static frac16 t[(1 << 8) + 1];
+        long bad = 0;
+        for (int n = 0; n <= 8; n++) {
+            for (int j = 0; j <= (1 << n); j++)
+                t[j] = (frac16)(j & 1 ? (rand() & 1 ? 32767 : -32768) : rand() % 65536 - 32768);
+            for (int x = -32768; x < 32768; x += 3) {
+                unsigned u = (unsigned)(x + 32768), i = u >> (16 - n), f = (u << n) & 0xffff;
+                long long ex = t[i] + (((long long)(t[i + 1] - t[i]) * f) >> 16);
+                if (mc_lut1d(t, (frac16)x, (int16_t)n) != ex)
+                    bad++;
+            }
+        }
+        for (int j = 0; j <= 256; j++)
+            t[j] = FRAC16(0.9 * sin(M_PI * (j / 128.0 - 1)));
+        double w = 0;
+        for (int x = -32768; x < 32768; x++)
+            w = fmax(w, fabs(q(mc_lut1d(t, (frac16)x, 8)) - 0.9 * sin(M_PI * q(x))) * 32768);
+        printf("%-14s %ld mismatches against the definition; 257-point sine within %.2f LSB\n", "lut1d", bad, w);
+        if (bad || w > 6)
+            fail = 1;
+    }
+    /* integrator: a constant input ramps by k x per sample; a sine gives
+     * -cos / w; a speed integrates into a wrapping angle */
+    {
+        mc_integ_t g = {0, 0, FRAC16(0.01)};
+        double w = 0, wv = 0.02 * M_PI, ref = 0, xp = 0;
+        for (int k = 1; k <= 20000; k++) {
+            frac16 xq = FRAC16(0.5 * sin(wv * k));
+            frac16 y = mc_integ(&g, xq);
+            ref += q(g.k) * (q(xq) + xp) / 2;                  /* same quantized k and x */
+            xp = q(xq);
+            w = fmax(w, fabs(q(y) - ref) * 32768);
+        }
+        mc_integ_t a = {0, 0, 32767};
+        for (int k = 0; k < 1000; k++)
+            mc_integ(&a, 1000);
+        /* 1000 * 32767 * 2 per sample minus the first half step: wraps */
+        long long ex = ((long long)1000 * 32767 * 2 * 1000 - 1000LL * 32767) & 0xffffffffLL;
+        int ok = (uint32_t)a.acc == (uint32_t)ex;
+        printf("%-14s sine within %.2f LSB of the trapezoid in double; angle wrap %s\n", "integ", w, ok ? "ok" : "WRONG");
+        if (w > 2 || !ok)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

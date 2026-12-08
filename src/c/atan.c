@@ -1,4 +1,4 @@
-/* Arctangent of y / x over four quadrants (see mclib.h). */
+/* Arctangent, table lookup and integrator (see mclib.h). */
 #include "mc_internal.h"
 
 /* atan(2^-i) / pi in Q31, rounded */
@@ -32,4 +32,21 @@ frac16 mc_atan2(frac16 y, frac16 x)
         }
     }
     return (frac16)((z + 0x8000u) >> 16);
+}
+
+frac16 mc_lut1d(const frac16 *tab, frac16 x, int16_t n)
+{
+    uint16_t u = (uint16_t)x ^ 0x8000u;
+    uint16_t i = (uint16_t)((uint32_t)u >> (16 - n));      /* n = 0: shift by 16 */
+    uint16_t f = (uint16_t)(u << n);
+    int32_t d = (int32_t)tab[i + 1] - tab[i];
+    return (frac16)(tab[i] + (int32_t)(((int64_t)d * f) >> 16));
+}
+
+frac16 mc_integ(mc_integ_t *g, frac16 x)
+{
+    int64_t a = (int64_t)g->acc + mc_mul(g->k, x) + mc_mul(g->k, g->x1);
+    g->acc = (frac32)(uint32_t)a;                           /* wraps */
+    g->x1 = x;
+    return (frac16)(g->acc >> 16);
 }

@@ -1455,3 +1455,52 @@ cv_done:
         move.l  X:(SP),R4
         suba    #4,SP
         rts
+
+; frac16 mc_lut1d_asm(const frac16 *tab, frac16 x, int16_t n)
+; tab in R2, x in Y0, n in Y1. (t1 - t0) f is computed as
+; (t1 - t0) fs + (t1 - t0) 2^15 with fs = f - 2^15 signed.
+mc_lut1d_asm:
+        move.w  #16,A
+        sub     Y1,A                    ; 16 - n
+        bfchg   #$8000,Y0               ; u = x + 1, unsigned
+        move.w  Y0,B
+        lsrr.w  A,B                     ; i
+        tst.w   Y1
+        bne     lut_i
+        clr     B                       ; n = 0: i = 0 (a shift by 16 isn't)
+lut_i:
+        asll.w  Y1,Y0                   ; f
+        lsra    R2
+        move.w  B1,A0
+        clr.w   A1
+        move.l  A10,R1
+        adda    R1,R2                   ; &t[i], words
+        move.w  X:(R2),Y1               ; t0
+        move.w  X:(R2+1),X0             ; t1
+        bfchg   #$8000,Y0               ; fs
+        mpy     X0,Y0,A                 ; 2 t1 fs
+        mac     -Y1,Y0,A                ; - 2 t0 fs
+        move.w  X0,B
+        add     B,A                     ; + t1 2^16
+        move.w  Y1,B
+        sub     B,A                     ; - t0 2^16: A = 2 (t1 - t0) f
+        asr     A
+        add     B,A                     ; + t0 << 16
+        move.w  A1,Y0
+        rts
+
+; frac16 mc_integ_asm(mc_integ_t *g, frac16 x)
+; Word offsets: 0 acc, 2 x1, 3 k.
+mc_integ_asm:
+        lsra    R2
+        move.w  X:(R2+3),X0             ; k
+        mpy     X0,Y0,B                 ; 2 k x
+        move.w  X:(R2+2),Y1             ; x1
+        mac     X0,Y1,B                 ; + 2 k x1
+        asr     B                       ; k x + k x1, exact
+        move.w  Y0,X:(R2+2)             ; x1 = x
+        move.l  X:(R2),A
+        add     B,A
+        move.l  A10,X:(R2)              ; wraps
+        move.w  A1,Y0
+        rts

@@ -441,6 +441,34 @@ int main(void)
     row("atan2", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 t[(1 << 6) + 1];
+        for (int16_t j = 0; j <= 64; j++)
+            t[j] = j & 3 ? err[j] : (j & 4 ? 32767 : (frac16)-32768);
+        for (int16_t i = 0; i < N; i++)
+            for (int16_t n = 0; n <= 6; n += 2)
+                cmp16(mc_lut1d(t, err[i], n), ASM(mc_lut1d)(t, err[i], n));
+        cmp16(mc_lut1d(t, 32767, 6), ASM(mc_lut1d)(t, 32767, 6));
+        cmp16(mc_lut1d(t, (frac16)-32768, 6), ASM(mc_lut1d)(t, (frac16)-32768, 6));
+        TIME(sink = mc_lut1d(t, err[i_], 6), cc);
+        TIME(sink = ASM(mc_lut1d)(t, err[i_], 6), ca);
+    }
+    row("lut1d (65)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_integ_t gc = {0, 0, 3277}, ga = gc, hc = {0, 0, -32768}, ha = hc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_integ(&gc, err[i]), ASM(mc_integ)(&ga, err[i]));
+            frac16 x = i & 1 ? (frac16)-32768 : in3[i].a;
+            cmp16(mc_integ(&hc, x), ASM(mc_integ)(&ha, x));
+            if (gc.acc != ga.acc || hc.acc != ha.acc)
+                bad++;
+        }
+        TIME(sink = mc_integ(&gc, err[i_]), cc);
+        TIME(sink = ASM(mc_integ)(&ga, err[i_]), ca);
+    }
+    row("integ", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_bemfdq_t oc = {{16384, 1638, 0, 32767, -32768, 0, 0}, {16384, 1638, 0, 32767, -32768, 0, 0},
                           32113, 6554, 3277, 16384, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, oa = oc;
         mc_bemfdq_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, {32767, 32767, 3, 20000, -20000, 0, 0},

@@ -29,6 +29,8 @@ Built and tested with the open toolchain
 | `mc_mavg` | moving average over a 2^n-sample ring buffer |
 | `mc_speed` | speed from an angle: wrapped difference, averaged and scaled |
 | `mc_atan2` | four-quadrant arctangent, CORDIC (16 rotations) |
+| `mc_lut1d` | 1-D lookup table with linear interpolation (2^n + 1 points) |
+| `mc_integ` | trapezoidal integrator, Q31, wrapping (also speed to angle) |
 | `mc_df22`, `mc_df23` | 2-pole/2-zero and 3-pole/3-zero compensators (direct form I) with output clamp |
 | `mc_pid` | PID with filtered derivative and clamped integrator |
 | `mc_sqrt` | square root of a Q31 value |
@@ -78,6 +80,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | mavg (16 samples) | 60 | 57 |
 | speed (sh 4) | 383 | 87 |
 | atan2 | 792 | 501 |
+| lut1d (65 points) | 76 | 55 |
+| integ | 46 | 36 |
 | df22 | 415 | 65 |
 | df23 | 487 | 79 |
 | pid | 587 | 93 |
@@ -129,6 +133,8 @@ host):
 | mtpa | 1.00 LSB against the closed form; 0.89 LSB against a brute-force torque-per-ampere search |
 | fw | id stays 0 with voltage margin; at the limit settles on the id that puts the voltage at ulim (-0.1673 vs -0.1673) |
 | atan2 | 0.82 LSB |
+| lut1d | exact against the definition (n 0..8, random tables); a 257-point sine table within 3.44 LSB of sin() |
+| integ | within 0.98 LSB of the trapezoid in double; wraps as an angle integrator |
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
