@@ -35,6 +35,7 @@ Built and tested with the open toolchain
 | `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
+| `mc_flux` | rotor-flux observer, voltage model with a leaky integrator |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
@@ -81,6 +82,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | mtpa | 380 | 294 |
 | bemfdq | 2253 | 849 |
 | smo | 2055 | 778 |
+| flux | 1340 | 801 |
 | ripple | 783 | 186 |
 | pfc_iref | 310 | 104 |
 | dab_phase | 384 | 308 |
@@ -107,6 +109,7 @@ host):
 | park, park_inv | 1.00 LSB |
 | sincos | 3.48 LSB |
 | svm | 1.87 LSB |
+| flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |

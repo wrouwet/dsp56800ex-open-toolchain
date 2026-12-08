@@ -707,6 +707,47 @@ int main(void)
         if (w > 1.5 || wb > 3)
             fail = 1;
     }
+    /* flux observer: a PMSM in alpha-beta (rotor flux 0.5 turning at w,
+     * L 0.2, R 0.1, a rotating current); the voltage is what the motor
+     * needs. The angle must match the same leaky integrator in double
+     * (sh 12), and stay within 1.5 x atan(wc / w) of the rotor flux. */
+    {
+        double worst = 0, wtrue = 0;
+        const double ws[] = {0.01, -0.03};
+        for (int n = 0; n < 2; n++) {
+            double w = ws[n], psi = 0.5, L = 0.2, R = 0.1, ts = 0.05, th = 0.4, la = 0, lb = 0;
+            mc_flux_t o = {FRAC16(R), FRAC16(L), FRAC16(ts), 12, {0, 0}, {0, 0}, 0, 0, {0, 0}};
+            double lead = atan((1.0 / 4096) / fabs(w));
+            for (int k = 0; k < 60000; k++) {
+                double ia = 0.3 * cos(th + 1.2), ib = 0.3 * sin(th + 1.2);
+                double th2 = th + w, ia2 = 0.3 * cos(th2 + 1.2), ib2 = 0.3 * sin(th2 + 1.2);
+                /* v - R i = (lambda[k+1] - lambda[k]) / ts, lambda = L i + psi e^(j th) */
+                double va = R * ia + (L * (ia2 - ia) + psi * (cos(th2) - cos(th))) / ts;
+                double vb = R * ib + (L * (ib2 - ib) + psi * (sin(th2) - sin(th))) / ts;
+                o.v.alpha = FRAC16(va); o.v.beta = FRAC16(vb);
+                o.i.alpha = FRAC16(ia); o.i.beta = FRAC16(ib);
+                frac16 r = mc_flux(&o);
+                double qa = q(o.i.alpha), qb = q(o.i.beta);
+                la += -la / 4096 + q(o.kt) * (q(o.v.alpha) - q(o.r) * qa);
+                lb += -lb / 4096 + q(o.kt) * (q(o.v.beta) - q(o.r) * qb);
+                if (k > 50000) {
+                    double e = q(r) - atan2(lb - q(o.l) * qb, la - q(o.l) * qa) / M_PI;
+                    e -= 2 * floor((e + 1) / 2);
+                    worst = fmax(worst, fabs(e) * 180);
+                    double et = q(r) - th2 / M_PI;               /* lam already holds step k+1 */
+                    et -= 2 * floor((et + 1) / 2);
+                    wtrue = fmax(wtrue, fabs(et) * M_PI / lead);
+                }
+                th = th2;
+                if (th > M_PI) th -= 2 * M_PI;
+                if (th < -M_PI) th += 2 * M_PI;
+            }
+        }
+        printf("%-14s angle within %.3f deg of the double model; off the rotor flux by %.2f x atan(wc / w)\n",
+               "flux", worst, wtrue);
+        if (worst > 0.2 || wtrue > 1.5)
+            fail = 1;
+    }
     /* moving average: against the exact floor of the window mean */
     {
         for (int sh = 0; sh <= 15; sh += 5) {

@@ -1,4 +1,4 @@
-/* BEMF observer and sliding-mode observer (see mclib.h). */
+/* BEMF, sliding-mode and flux observers (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -42,4 +42,20 @@ frac16 mc_smo(mc_smo_t *o)
     smo_axis(o, o->i.alpha, o->v.alpha, &o->iest.alpha, &o->z.alpha, &o->e.alpha);
     smo_axis(o, o->i.beta, o->v.beta, &o->iest.beta, &o->z.beta, &o->e.beta);
     return mc_atan2(o->e.alpha == -32768 ? 32767 : (frac16)-o->e.alpha, o->e.beta);
+}
+
+static frac16 flux_axis(const mc_flux_t *o, frac16 v, frac16 i, frac32 *lam)
+{
+    frac16 u = sat_q30((int64_t)v * 32768 - mc_mul(o->r, i) + 16384);      /* rounded */
+    int64_t l = (int64_t)*lam - (*lam >> o->sh) + 2 * (int64_t)mc_mul(o->kt, u);
+    *lam = (frac32)(uint32_t)l;                             /* wraps */
+    int64_t p = ((int64_t)*lam - 2 * (int64_t)mc_mul(o->l, i)) >> 16;
+    return p > 32767 ? 32767 : p < -32768 ? -32768 : (frac16)p;
+}
+
+frac16 mc_flux(mc_flux_t *o)
+{
+    o->psi.alpha = flux_axis(o, o->v.alpha, o->i.alpha, &o->lam_alpha);
+    o->psi.beta = flux_axis(o, o->v.beta, o->i.beta, &o->lam_beta);
+    return mc_atan2(o->psi.beta, o->psi.alpha);
 }

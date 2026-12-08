@@ -1256,3 +1256,47 @@ mc_mtpa_asm:
         move.w  A,Y0                    ; k - r, saturated
         suba    #2,SP
         rts
+
+; frac16 mc_flux_asm(mc_flux_t *o)
+; Word offsets: 0 r, 1 l, 2 kt, 3 sh, 4 v, 6 i, 8 lam.alpha, 10 lam.beta,
+; 12 psi. flux_axis: R1 = o, R0 = o + axis, R3 = &lam (word addresses).
+mc_flux_asm:
+        lsra    R2
+        tfra    R2,R1
+        tfra    R1,R0
+        adda    #8,R1,R3
+        jsr     flux_axis
+        adda    #1,R1,R0
+        adda    #10,R1,R3
+        jsr     flux_axis
+        move.w  X:(R1+13),Y0            ; psi.beta
+        move.w  X:(R1+12),Y1            ; psi.alpha
+        jmp     mc_atan2_asm
+
+flux_axis:
+        move.w  X:(R0+4),A              ; v << 16
+        move.w  X:(R1),X0               ; r
+        move.w  X:(R0+6),Y0             ; i
+        mac     -Y0,X0,A
+        move.l  #32768,B
+        add     B,A                     ; round
+        move.w  A,Y1                    ; u = v - r i, saturated
+        move.l  X:(R3),B                ; lam
+        tfr     B,A
+        move.w  X:(R1+3),X0             ; sh
+        tst.w   X0
+        beq     flux_leak
+flux_shift:
+        asr     A
+        dec.w   X0
+        bne     flux_shift
+flux_leak:
+        sub     A,B                     ; lam - lam / 2^sh
+        move.w  X:(R1+2),X0             ; kt
+        mac     X0,Y1,B                 ; + 2 kt u
+        move.l  B10,X:(R3)              ; lam, wrapped to 32 bits
+        move.l  X:(R3),A
+        move.w  X:(R1+1),X0             ; l
+        mac     -Y0,X0,A                ; - 2 l i
+        move.w  A,X:(R0+12)             ; psi, saturated
+        rts

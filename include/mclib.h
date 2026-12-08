@@ -253,6 +253,29 @@ typedef struct {
 frac16 mc_smo(mc_smo_t *o);
 frac16 mc_smo_asm(mc_smo_t *o);
 
+/* ---- flux observer, voltage model (AMCLIB / TI flux estimators) ---- */
+/* Per axis (alpha, beta): the stator flux integrates v - R i, with a leak
+ * of 2^-sh per sample against drift and offsets; the rotor flux is that
+ * minus L i:
+ *   u   = sat(round(v - r i / 2^15))           (rounded, half up: a
+ *         truncation bias would be integrated 2^sh times)
+ *   lam = lam - floor(lam / 2^sh) + 2 kt u      (Q31, wraps; kt = Ts)
+ *   psi = sat(floor((lam - 2 l i) / 2^16))
+ * Returns atan2(psi.beta, psi.alpha), the rotor flux angle. The leak
+ * turns the integrator into a low pass at wc = 2^-sh rad per sample: at
+ * an electrical speed of w rad per sample the angle leads by atan(wc / w)
+ * (choose sh so wc << w). The caller sets v and i. Word offsets: 0 r,
+ * 1 l, 2 kt, 3 sh, 4 v, 6 i, 8 lam.alpha, 10 lam.beta (longs), 12 psi. */
+typedef struct {
+    frac16 r, l, kt;
+    int16_t sh;
+    mc_2ph_t v, i;
+    frac32 lam_alpha, lam_beta;
+    mc_2ph_t psi;
+} mc_flux_t;
+frac16 mc_flux(mc_flux_t *o);
+frac16 mc_flux_asm(mc_flux_t *o);
+
 /* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
  * compensation) ---- */
 /* out = in * mod / udc per component (mod, udc Q15, udc > 0): the voltage

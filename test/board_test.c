@@ -482,6 +482,25 @@ int main(void)
     row("smo", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_flux_t oc = {3277, 6554, 1638, 12, {0, 0}, {0, 0}, 0, 0, {0, 0}}, oa = oc;
+        mc_flux_t gc = {32767, -32768, 32767, 0, {0, 0}, {0, 0}, 0, 0, {0, 0}}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            oc.v = oa.v = gc.v = ga.v = in2[i];
+            oc.i.alpha = oa.i.alpha = gc.i.alpha = ga.i.alpha = in3[i].a;
+            oc.i.beta = oa.i.beta = gc.i.beta = ga.i.beta = i & 8 ? (frac16)-32768 : in3[i].b;
+            gc.sh = ga.sh = i & 7;
+            cmp16(mc_flux(&oc), ASM(mc_flux)(&oa));
+            cmp16(mc_flux(&gc), ASM(mc_flux)(&ga));             /* wraps, saturates */
+            if (oc.lam_alpha != oa.lam_alpha || oc.psi.beta != oa.psi.beta ||
+                gc.lam_beta != ga.lam_beta || gc.psi.alpha != ga.psi.alpha)
+                bad++;
+        }
+        TIME(sink = mc_flux(&oc), cc);
+        TIME(sink = ASM(mc_flux)(&oa), ca);
+    }
+    row("flux", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ato_t oc = {{16384, 655, 0, 32767, -32768, 0, 0}, 0, 0, 32767, {0, 0}}, oa = oc;
         mc_ato_t gc = {{32767, 32767, 3, 32767, -32768, 0, 0}, 1000, 0, -32768, {0, 0}}, ga = gc;
         for (int16_t i = 0; i < N; i++) {
