@@ -203,6 +203,37 @@ int main(void)
         TIME(sink = ASM(mc_ramp)(&ra, err[i_]), ca);
     }
     row("ramp", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_revup_t rc = {0, 0, 300000, 3000}, ra = rc;
+        mc_revup_t ec = {2147483647, -5, 2147483647, -32768}, ea = ec;      /* extremes */
+        for (int16_t i = 0; i < N; i++) {
+            if ((i & 63) == 0)
+                rc.wtarget = ra.wtarget = err[i];
+            cmp16(mc_revup(&rc), ASM(mc_revup)(&ra));
+            if ((i & 7) == 0)
+                ec.wtarget = ea.wtarget = i & 8 ? 32767 : -32768;
+            cmp16(mc_revup(&ec), ASM(mc_revup)(&ea));
+            if (rc.w != ra.w || rc.theta != ra.theta || ec.w != ea.w || ec.theta != ea.theta)
+                bad++;
+        }
+        TIME(sink = mc_revup(&rc), cc);
+        TIME(sink = ASM(mc_revup)(&ra), ca);
+    }
+    row("revup", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++) {
+            frac16 lam = in3[i].c & 0x7fff;
+            cmp16(mc_amerge(in3[i].a, in3[i].b, lam), ASM(mc_amerge)(in3[i].a, in3[i].b, lam));
+            cmp16(mc_amerge(in3[i].a, in3[i].b, 32767), ASM(mc_amerge)(in3[i].a, in3[i].b, 32767));
+        }
+        cmp16(mc_amerge(-32768, 32767, 32767), ASM(mc_amerge)(-32768, 32767, 32767));
+        cmp16(mc_amerge(32767, -32768, 16384), ASM(mc_amerge)(32767, -32768, 16384));
+        TIME(sink = mc_amerge(in3[i_].a, in3[i_].b, 16384), cc);
+        TIME(sink = ASM(mc_amerge)(in3[i_].a, in3[i_].b, 16384), ca);
+    }
+    row("amerge", cc, ca, loop, bad - b0);
 
     b0 = bad;
     {

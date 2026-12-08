@@ -244,6 +244,58 @@ int main(void)
             fail = 1;
     }
 
+    /* rev-up: the speed reaches the target after W / acc samples on a
+     * straight line, the angle follows the integral of the speed ramp,
+     * the same down to a negative target; merging: exact against the
+     * definition, lam 0 gives a, 32767 b within 1 LSB, the short way
+     * round across the wrap */
+    {
+        mc_revup_t r = {0, 0, 400000, 3277};                 /* 0.1 per sample */
+        int64_t W = 3277LL << 16, want = (W + 399999) / 400000, reach = -1;
+        double th = 0, worst = 0;
+        int64_t sum = 0;
+        for (int k = 1; k <= 1200; k++) {
+            mc_revup(&r);
+            int64_t wv = (int64_t)k * 400000 < W ? (int64_t)k * 400000 : W;
+            if (r.w != wv)
+                fail = 1;
+            if (reach < 0 && r.w == W)
+                reach = k;
+            sum += wv;
+            th += wv / 2147483648.0;
+            double e = (int32_t)(uint32_t)sum / 2147483648.0 - r.theta / 2147483648.0;
+            worst = fmax(worst, fabs(e));
+        }
+        double ang = th - 2 * floor((th + 1) / 2), e = ang - r.theta / 2147483648.0;
+        printf("%-14s target after %lld samples (W / acc %lld), angle exact (%g), against double %.2g\n",
+               "revup", (long long)reach, (long long)want, worst, fabs(e));
+        if (reach != want || worst != 0 || fabs(e) > 1e-9)
+            fail = 1;
+        r.wtarget = -3277;
+        for (int k = 0; k < 1100; k++)
+            mc_revup(&r);
+        printf("%-14s reversed to %ld (target %ld)\n", "revup down", (long)r.w, -(3277L << 16));
+        if (r.w != -(3277L << 16))
+            fail = 1;
+
+        int bad = 0;
+        double near = 0;
+        for (int k = 0; k < 300000; k++) {
+            frac16 a = rnd16(), b = rnd16(), lam = rnd16() & 0x7fff;
+            int d = (int16_t)(uint16_t)(b - a);
+            if (mc_amerge(a, b, lam) != (frac16)(uint16_t)(a + (int)floor(lam * (double)d / 32768)))
+                bad++;
+            if (mc_amerge(a, b, 0) != a)
+                bad++;
+            near = fmax(near, abs((int16_t)(uint16_t)(mc_amerge(a, b, 32767) - b)));
+        }
+        frac16 m = mc_amerge(32000, -32000, 16384);           /* 1536 apart through +-1 */
+        printf("%-14s %d mismatches against the definition; lam 32767 within %.0f LSB of b; "
+               "midpoint of 32000 and -32000: %d\n", "amerge", bad, near, m);
+        if (bad || near > 1 || m != -32768)
+            fail = 1;
+    }
+
     /* IIR1 as a low-pass: step response reaches the DC gain. */
     {
         double a = 0.9;                         /* y = (1-a)/2 (x + x1) + a y1, DC gain 1 */

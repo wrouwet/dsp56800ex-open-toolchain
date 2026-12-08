@@ -26,6 +26,8 @@ Built and tested with the open toolchain
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
+| `mc_revup` | open-loop start-up: speed ramp (Q31) and integrated angle |
+| `mc_amerge` | angle merging from the open-loop angle to an observer's, the short way round |
 | `mc_ema` | exponential moving average, Q31 accumulator |
 | `mc_mavg` | moving average over a 2^n-sample ring buffer |
 | `mc_speed` | speed from an angle: wrapped difference, averaged and scaled |
@@ -80,6 +82,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pr | 655 | 82 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
+| revup | 200 | 53 |
+| amerge | 25 | 25 (the compiler finds the same three instructions) |
 | ema (sh 4) | 111 | 61 |
 | mavg (16 samples) | 60 | 57 |
 | speed (sh 4) | 383 | 87 |
@@ -134,6 +138,8 @@ host):
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | pr | resonance at 200.10 samples per period for 200.08 expected (50 Hz at 10 kHz), amplitude x 1.0001 after 20 periods; closed loop with a first-order plant: steady error 0.0006 at 50 Hz and 0.0004 after a change to 60 Hz (P alone: 0.34); output and states stay within lim |
+| revup | exact: the speed reaches the target after ceil(W / acc) samples on the ramp, the angle is the exact sum (and the double integral, wrapped); reverses to a negative target |
+| amerge | exact against the definition (300k inputs); lam 0 gives a, 32767 b within 1 LSB; across the wrap it takes the short way |
 | iir1, ema | within the expected truncation of the fixed-point recursion |
 | mavg | exact (floor of the window mean) |
 | speed | settles within 1 LSB of step x 2^gsh, through the wrap-around, both directions |

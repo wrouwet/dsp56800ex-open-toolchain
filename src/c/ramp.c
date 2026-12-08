@@ -1,6 +1,29 @@
 /* Ramp, exponential and plain moving average (see mclib.h). */
 #include "mc_internal.h"
 
+frac16 mc_revup(mc_revup_t *r)
+{
+    int64_t w = r->w, W = (int64_t)r->wtarget * 65536;
+    if (w < W) {
+        w += r->acc;
+        if (w > W)
+            w = W;
+    } else {
+        w -= r->acc;
+        if (w < W)
+            w = W;
+    }
+    r->w = (frac32)w;
+    r->theta = (frac32)((uint32_t)r->theta + (uint32_t)r->w);             /* wraps */
+    return (frac16)(r->theta >> 16);
+}
+
+frac16 mc_amerge(frac16 a, frac16 b, frac16 lam)
+{
+    frac16 d = (frac16)(uint16_t)((uint16_t)b - (uint16_t)a);               /* wraps */
+    return (frac16)(uint16_t)((uint16_t)a + (uint16_t)(((int32_t)lam * d) >> 15));
+}
+
 frac16 mc_ramp(mc_ramp_t *r, frac16 target)
 {
     int32_t s = r->state;

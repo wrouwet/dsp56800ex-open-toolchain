@@ -159,6 +159,28 @@ typedef struct {
 frac16 mc_ramp(mc_ramp_t *r, frac16 target);
 frac16 mc_ramp_asm(mc_ramp_t *r, frac16 target);
 
+/* Open-loop start-up (ST MC SDK RevUp, NXP open-loop start, TI RMPCNTL +
+ * RAMPGEN): the speed ramps toward wtarget by acc per sample, the angle
+ * integrates it. Q31 speed and angle (upper words: Q15 angle per sample,
+ * Q15 angle), so slow ramps keep their resolution. With W = wtarget 2^16:
+ *   w < W: w = min(w + acc, W), else w = max(w - acc, W)
+ *   theta += w (wrapping); returns the upper word of theta.
+ * acc >= 0. Word offsets: 0 w (long), 2 theta (long), 4 acc (long),
+ * 6 wtarget. */
+typedef struct {
+    frac32 w, theta, acc;
+    frac16 wtarget;
+} mc_revup_t;
+frac16 mc_revup(mc_revup_t *r);
+frac16 mc_revup_asm(mc_revup_t *r);
+
+/* Angle merging from open loop to an observer (TI InstaSPIN / ST
+ * "transition", NXP blending): out = a + floor(lam d / 2^15), d = b - a
+ * wrapped to the shorter way round, lam 0..32767 ramped from 0 (a, the
+ * open-loop angle) up (b, the observer; 32767 stays within 1 LSB of b). */
+frac16 mc_amerge(frac16 a, frac16 b, frac16 lam);
+frac16 mc_amerge_asm(frac16 a, frac16 b, frac16 lam);
+
 /* Exponential moving average: acc += (x - acc) / 2^sh in Q31 (sh 0..15,
  * time constant about 2^sh samples); returns acc in Q15 (truncated). */
 typedef struct {

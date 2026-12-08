@@ -1625,6 +1625,41 @@ mc_pr_asm:
         move.w  A1,Y0
         rts
 
+; frac16 mc_revup_asm(mc_revup_t *r)
+; Word offsets: 0 w (long), 2 theta (long), 4 acc (long), 6 wtarget.
+mc_revup_asm:
+        lsra    R2
+        move.l  X:(R2),B                ; w
+        move.w  X:(R2+6),A              ; W
+        cmp     A,B
+        blt     revup_up
+        move.l  X:(R2+4),A
+        sub     A,B                     ; w - acc
+        move.w  X:(R2+6),A
+        cmp     A,B
+        tlt     A,B
+        bra     revup_w
+revup_up:
+        move.l  X:(R2+4),A
+        add     A,B                     ; w + acc
+        move.w  X:(R2+6),A
+        cmp     A,B
+        tgt     A,B
+revup_w:
+        move.l  B10,X:(R2)
+        move.l  X:(R2+2),A
+        add     B,A
+        move.l  A10,X:(R2+2)            ; theta, wraps
+        move.w  A1,Y0
+        rts
+
+; frac16 mc_amerge_asm(frac16 a, frac16 b, frac16 lam)
+mc_amerge_asm:
+        sub     Y0,Y1                   ; d, 16-bit wrap
+        mpy     A1,Y1,A                 ; 2 lam d
+        add     A,Y0                    ; a + A1, wraps
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.
