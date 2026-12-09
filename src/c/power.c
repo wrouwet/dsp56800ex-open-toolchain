@@ -1,4 +1,4 @@
-/* Power measurement (see mclib.h). */
+/* Power measurement, droop, CC/CV, I^2 t, brake chopper (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -63,4 +63,33 @@ int16_t mc_i2t(mc_i2t_t *p, frac16 i)
     else if (th < p->hys)
         p->trip = 0;
     return p->trip;
+}
+
+frac16 mc_brake(mc_brake_t *b, frac16 vdc)
+{
+    frac16 hh = (frac16)(b->heat >> 16);
+    if (b->hot && hh < b->thcool)
+        b->hot = 0;
+    else if (!b->hot && hh >= b->thmax)
+        b->hot = 1;
+    if (vdc > b->von)
+        b->on = 1;
+    else if (vdc < b->voff)
+        b->on = 0;
+    frac16 d = 0;
+    if (b->on && !b->hot) {
+        int32_t dd = (int32_t)vdc - b->voff;
+        dd = dd > 32767 ? 32767 : dd < -32768 ? -32768 : dd;
+        int64_t v = 2 * (int64_t)b->kp * dd;
+        for (int16_t k = 0; k < b->sh; k++) {
+            v *= 2;
+            v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+        }
+        int32_t x = (int32_t)(v >> 16);
+        d = (frac16)(x < 0 ? 0 : x > b->dmax ? b->dmax : x);
+    }
+    b->d = d;
+    frac16 p = mc_q30_to_q15(mc_mul(d, mc_q30_to_q15(mc_mul(vdc, vdc))));
+    b->heat = (frac32)((uint32_t)b->heat + (uint32_t)(2 * (int64_t)b->kth * (frac16)(p - hh)));
+    return d;
 }

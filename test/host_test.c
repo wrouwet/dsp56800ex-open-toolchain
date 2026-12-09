@@ -2498,6 +2498,67 @@ int main(void)
         if (bad || rms[1] * 40 > rms[0])
             fail = 1;
     }
+    /* brake: random inputs and states against the definition; then a DC
+     * bus (C dv = (ireg - d v / R) dt) fed by a regenerating drive: the
+     * chopper must hold the bus below von + 2 % while the resistor is
+     * cool; with a sustained regeneration the thermal image must reach
+     * thmax, block the chopper (the bus then rises, as it must) and
+     * release it after cooling below thcool. */
+    {
+        long bad = 0;
+        uint32_t s = 7250;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 200000; k++) {
+            mc_brake_t b = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), PLCG() & 7, (frac16)(PLCG() & 0x7fff),
+                            (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), PLCG() & 1, PLCG() & 1, 0, 0, 0};
+            b.heat = (int32_t)(((uint32_t)PLCG() << 16) | (uint32_t)(PLCG() & 0xffff));
+            frac16 v = (frac16)PLCG();
+            mc_brake_t o = b;
+            frac16 d = mc_brake(&b, v);
+            int hh = o.heat >> 16, hot = o.hot, on = o.on;
+            if (hot && hh < o.thcool)
+                hot = 0;
+            else if (!hot && hh >= o.thmax)
+                hot = 1;
+            if (v > o.von)
+                on = 1;
+            else if (v < o.voff)
+                on = 0;
+            double de = 0;
+            if (on && !hot) {
+                double x = 2.0 * o.kp * fmax(fmin((double)v - o.voff, 32767), -32768);
+                for (int j = 0; j < o.sh; j++)
+                    x = fmax(fmin(2 * x, 2147483647.0), -2147483648.0);
+                de = fmax(fmin(floor(x / 65536), o.dmax), 0);
+            }
+            double v2 = fmin(floor((double)v * v / 32768), 32767), p = fmin(floor(de * v2 / 32768), 32767);
+            int16_t df = (int16_t)((int)p - hh);
+            uint32_t he = (uint32_t)o.heat + (uint32_t)(int64_t)(2.0 * o.kth * df);
+            bad += d != de || b.d != de || b.on != on || b.hot != hot || (uint32_t)b.heat != he;
+        }
+#undef PLCG
+        double vmax_cool = 0, v = 0.8;
+        int trip = -1, rel = -1, rise = 0;
+        mc_brake_t b = {FRAC16(0.85), FRAC16(0.82), 16384, 4, FRAC16(0.95), 30, FRAC16(0.08), FRAC16(0.05), 0, 0, 0, 0, 0};
+        for (int n = 0; n < 400000; n++) {
+            double ireg = n < 50000 ? 0.05 : n < 200000 ? 0.25 : 0;
+            frac16 d = mc_brake(&b, (frac16)lround(v * 32768));
+            v += 0.002 * (ireg - q(d) * v / 0.5);
+            if (b.hot && trip < 0)
+                trip = n;
+            if (trip >= 0 && !b.hot && rel < 0)
+                rel = n;
+            if (trip < 0)
+                vmax_cool = fmax(vmax_cool, v);
+            if (b.hot && v > 0.9)
+                rise = 1;
+        }
+        printf("%-14s %ld mismatches (200k random); bus held below %.4f (von 0.85) while cool; "
+               "resistor hot after %d calls, bus rises while blocked: %s, released after %d\n",
+               "brake", bad, vmax_cool, trip, rise ? "yes" : "no", rel);
+        if (bad || vmax_cool > 0.85 * 1.02 || trip < 0 || !rise || rel < 0)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one

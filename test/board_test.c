@@ -1113,6 +1113,33 @@ int main(void)
     row("i2t", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_brake_t kc = {27853, 26870, 16384, 4, 31130, 30, 2621, 1638, 0, 0, 0, 0, 0}, ka = kc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 v = (i & 1) ? err[i] : (frac16)(26870 + (in3[i].a >> 4));
+            if ((i & 31) == 11)
+                v = (i & 32) ? 32767 : (frac16)-32768;
+            cmp16(mc_brake(&kc, v), ASM(mc_brake)(&ka, v));
+            cmp16(kc.on, ka.on);
+            cmp16(kc.hot, ka.hot);
+            cmp16((int16_t)kc.heat, (int16_t)ka.heat);
+            cmp16((int16_t)(kc.heat >> 16), (int16_t)(ka.heat >> 16));
+            if ((i & 15) == 15) {
+                kc.von = ka.von = in3[i].a;
+                kc.voff = ka.voff = in3[i].b;
+                kc.kp = ka.kp = in3[i].c;
+                kc.sh = ka.sh = err[i] & 7;
+                kc.dmax = ka.dmax = in3[i].a & 0x7fff;
+                kc.kth = ka.kth = (i & 64) ? (frac16)-32768 : in3[i].b;
+                kc.thmax = ka.thmax = in3[i].c >> 2;
+                kc.thcool = ka.thcool = err[i] >> 2;
+            }
+        }
+        TIME(sink = mc_brake(&kc, in3[i_].a), cc);
+        TIME(sink = ASM(mc_brake)(&ka, in3[i_].a), ca);
+    }
+    row("brake", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_jid_t jc = {0, 3277, 16, 3, 0, 0, 0, 0, 0, 0, 0, 0}, ja = jc;
         for (int16_t i = 0; i < N; i++) {
             frac16 w = err[i];

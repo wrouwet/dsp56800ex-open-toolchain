@@ -1261,6 +1261,34 @@ typedef struct {
 int16_t mc_i2t(mc_i2t_t *p, frac16 i);
 int16_t mc_i2t_asm(mc_i2t_t *p, frac16 i);
 
+/* Brake chopper for DC-bus overvoltage (regenerative braking into a
+ * resistor; ST MC SDK's and Microchip's OVP brake): enabled with
+ * hysteresis, proportional duty above voff, and a thermal image of the
+ * resistor that blocks it while hot. Per call, with hh = heat >> 16 from
+ * the previous call:
+ *   hot: 1 when hh >= thmax, 0 again when hh < thcool
+ *   on:  1 when vdc > von, 0 when vdc < voff
+ *   d = (on && !hot) ? clamp(v >> 16, 0, dmax) : 0,
+ *       v = 2 kp sat16(vdc - voff) doubled sh times (saturating),
+ *   p = sat(d sat(vdc vdc >> 15) >> 15)      resistor power, Q15,
+ *   heat += 2 kth (p - hh)                   (as mc_i2t: hh settles at the
+ *                                             mean power, time constant
+ *                                             about 32768 / kth calls).
+ * vdc >= 0. Load d into the brake switch's PWM. Returns d. Word offsets:
+ * 0 von, 1 voff, 2 kp, 3 sh, 4 dmax, 5 kth, 6 thmax, 7 thcool, 8 on,
+ * 9 hot, 10 d, 11 pad, 12 heat (long). */
+typedef struct {
+    frac16 von, voff, kp;
+    int16_t sh;
+    frac16 dmax, kth, thmax, thcool;
+    int16_t on, hot;
+    frac16 d;
+    int16_t pad;
+    frac32 heat;
+} mc_brake_t;
+frac16 mc_brake(mc_brake_t *b, frac16 vdc);
+frac16 mc_brake_asm(mc_brake_t *b, frac16 vdc);
+
 /* Inertia identification (as in TI InstaSPIN's and NXP MCAT's mechanical
  * parameter identification): with the speed loop open, the torque
  * reference alternates between tb + tq and tb - tq for n samples each; a

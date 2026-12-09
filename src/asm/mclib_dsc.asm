@@ -3411,6 +3411,84 @@ rc_inc:
 rc_ok:
         rts
 
+; frac16 mc_brake_asm(mc_brake_t *b, frac16 vdc)
+; mc_brake_t, word offsets: 0 von, 1 voff, 2 kp, 3 sh, 4 dmax, 5 kth,
+; 6 thmax, 7 thcool, 8 on, 9 hot, 10 d, 12 heat (long). vdc stays in Y0.
+mc_brake_asm:
+        lsra    R2
+        move.w  X:(R2+13),A             ; hh << 16
+        move.w  X:(R2+9),X0             ; hot
+        tst.w   X0
+        beq     bk_cold
+        move.w  X:(R2+7),B              ; thcool
+        cmp     B,A
+        bge     bk_onoff
+        move.w  #0,X:(R2+9)
+        bra     bk_onoff
+bk_cold:
+        move.w  X:(R2+6),B              ; thmax
+        cmp     B,A
+        blt     bk_onoff
+        move.w  #1,X:(R2+9)
+bk_onoff:
+        move.w  Y0,A
+        move.w  X:(R2),B                ; von
+        cmp     B,A
+        ble     bk_notover
+        move.w  #1,X:(R2+8)
+        bra     bk_duty
+bk_notover:
+        move.w  X:(R2+1),B              ; voff
+        cmp     B,A
+        bge     bk_duty
+        move.w  #0,X:(R2+8)
+bk_duty:
+        clr.w   Y1                      ; d = 0
+        move.w  X:(R2+8),X0
+        tst.w   X0
+        beq     bk_store
+        move.w  X:(R2+9),X0
+        tst.w   X0
+        bne     bk_store
+        move.w  X:(R2+1),X0             ; voff
+        sub     X0,A
+        sat     A,A
+        move.w  A1,Y1                   ; vdc - voff
+        move.w  X:(R2+2),X0             ; kp
+        mpy     X0,Y1,A
+        move.w  X:(R2+3),Y1             ; sh
+        tst.w   Y1
+        beq     bk_noshift
+bk_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     bk_shift
+bk_noshift:
+        move.w  A1,Y1
+        move.w  Y1,A                    ; v >> 16
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.w  X:(R2+4),B              ; dmax
+        cmp     B,A
+        tgt     B,A
+        move.w  A1,Y1                   ; d
+bk_store:
+        move.w  Y1,X:(R2+10)
+        mpy     Y0,Y0,A
+        move.w  A,X0                    ; sat(vdc^2 >> 15)
+        mpy     X0,Y1,A
+        move.w  A,Y0                    ; p
+        move.l  X:(R2+12),B             ; heat
+        move.w  B1,X0
+        sub     X0,Y0                   ; p - hh (wraps)
+        move.w  X:(R2+5),X0             ; kth
+        mac     X0,Y0,B
+        move.l  B10,X:(R2+12)
+        move.w  Y1,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
