@@ -254,6 +254,24 @@ typedef struct {
 frac16 mc_foldback(const mc_foldback_t *f, frac16 x);
 frac16 mc_foldback_asm(const mc_foldback_t *f, frac16 x);
 
+/* V/f profile for scalar (volts per hertz) control of an induction motor
+ * (TI's VHZ_PROF, Microchip's and NXP's ACIM scalar control): with
+ * af = |f| (saturated),
+ *   V = vmin                                    for af <= flo (boost),
+ *       min(vmax, vmin + floor((af - flo) slope 2^sh / 2^15))  between,
+ *       vmax                                    for af >= fhi,
+ * returned, and the stator angle advances by floor(kth f / 2^15) (wraps).
+ * Needs 0 <= flo < fhi; slope 2^sh = (vmax - vmin) / (fhi - flo) with sh
+ * 0..3. Word offsets: 0 flo, 1 fhi, 2 vmin, 3 vmax, 4 slope, 5 sh, 6 kth,
+ * 7 theta. */
+typedef struct {
+    frac16 flo, fhi, vmin, vmax, slope;
+    int16_t sh;
+    frac16 kth, theta;
+} mc_vhz_t;
+frac16 mc_vhz(mc_vhz_t *c, frac16 f);
+frac16 mc_vhz_asm(mc_vhz_t *c, frac16 f);
+
 /* Open-loop start-up (ST MC SDK RevUp, NXP open-loop start, TI RMPCNTL +
  * RAMPGEN): the speed ramps toward wtarget by acc per sample, the angle
  * integrates it. Q31 speed and angle (upper words: Q15 angle per sample,

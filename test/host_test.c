@@ -633,6 +633,36 @@ int main(void)
             fail = 1;
     }
 
+    /* V/f: every f against the definition in double, for a typical profile
+     * (boost 0.05 to 0.1 of rated frequency, rated voltage at 0.5), one with
+     * the full shift and a full-range one; the angle against the sum of the
+     * steps modulo 2^16. */
+    {
+        static const mc_vhz_t vs[3] = {
+            {3277, 16384, 1638, 29491, 17408, 2, 1000, 0},
+            {0, 4096, 0, 32767, 32760, 3, -32768, 0},
+            {100, 32767, -32768, 32767, 32767, 1, 32767, 0}};
+        long bad = 0, abad = 0;
+        for (int n = 0; n < 3; n++) {
+            mc_vhz_t c = vs[n];
+            long th = 0;
+            for (int f = -32768; f < 32768; f++) {
+                int af = f < 0 ? (f == -32768 ? 32767 : -f) : f;
+                double w = af <= c.flo ? c.vmin : af >= c.fhi ? c.vmax
+                         : fmin(c.vmax, c.vmin + floor((double)(af - c.flo) * c.slope * ldexp(1, c.sh) / 32768));
+                bad += mc_vhz(&c, (frac16)f) != w;
+                th += (long)floor((double)c.kth * f / 32768);
+                abad += c.theta != (frac16)(uint16_t)(th & 0xffff);
+            }
+        }
+        mc_vhz_t c = vs[0];
+        frac16 v0 = mc_vhz(&c, 0), vb = mc_vhz(&c, 3277), vm = mc_vhz(&c, 9830), vr = mc_vhz(&c, 16384);
+        printf("%-14s %ld mismatches against the definition (all f, 3 profiles), %ld in the angle; "
+               "V %d at 0, %d at 0.1, %d at 0.3, %d at 0.5\n", "vhz", bad, abad, v0, vb, vm, vr);
+        if (bad || abad || v0 != 1638 || vr != 29491 || abs(vm - (1638 + 29491) / 2) > 2)
+            fail = 1;
+    }
+
     /* EMA: against the same recursion in double, and its step response. */
     {
         mc_ema_t f = {0, 4};

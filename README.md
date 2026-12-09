@@ -30,6 +30,7 @@ Built and tested with the open toolchain
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_foldback` | foldback: a limit derated linearly above a threshold (temperature, speed, bus voltage), with a floor |
+| `mc_vhz` | V/f profile with low-speed boost and angle integration (induction motor scalar control) |
 | `mc_revup` | open-loop start-up: speed ramp (Q31) and integrated angle |
 | `mc_amerge` | angle merging from the open-loop angle to an observer's, the short way round |
 | `mc_ema` | exponential moving average, Q31 accumulator |
@@ -100,6 +101,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
 | foldback | 39 | 39 |
+| vhz | 351 | 76 |
 | revup | 200 | 53 |
 | amerge | 25 | 25 (the compiler finds the same three instructions) |
 | ema (sh 4) | 111 | 61 |
@@ -197,6 +199,7 @@ host):
 | speedpr | exact (trunc(k / period)) at every edge; between edges never above k / elapsed time; a train slowing to a stop: each of the 11 periods over 32767 ticks flags a stall and the next edge restarts from 0 |
 | i2t | within 0.57 LSB of a double first-order model (3 time constants, random currents and steps); trip at 1.5x nominal after 879 samples (analytic 880), clears after 120 (120) |
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
+| vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |

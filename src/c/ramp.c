@@ -1,4 +1,4 @@
-/* Ramp, exponential and plain moving average (see mclib.h). */
+/* Ramp, foldback, V/f profile, exponential and plain moving average (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_revup(mc_revup_t *r)
@@ -75,4 +75,16 @@ frac16 mc_speed(mc_speed_t *s, frac16 theta)
     s->acc += (frac32)(e >> s->sh);
     int64_t v = ((int64_t)s->acc << s->gsh) >> 16;
     return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+frac16 mc_vhz(mc_vhz_t *c, frac16 f)
+{
+    c->theta = (frac16)(c->theta + (mc_mul(c->kth, f) >> 15));
+    frac16 af = f >= 0 ? f : f == -32768 ? 32767 : (frac16)-f;
+    if (af <= c->flo)
+        return c->vmin;
+    if (af >= c->fhi)
+        return c->vmax;
+    int64_t v = ((int64_t)mc_mul(c->slope, (frac16)(af - c->flo)) << c->sh >> 15) + c->vmin;
+    return v > c->vmax ? c->vmax : (frac16)v;
 }

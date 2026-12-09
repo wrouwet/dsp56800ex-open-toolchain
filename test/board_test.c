@@ -276,6 +276,32 @@ int main(void)
     row("foldback", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        /* random profiles (flo < fhi, both >= 0), every shift */
+        mc_vhz_t vc = {0, 0, 0, 0, 0, 0, 0, 0}, va = vc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 p = err[i] & 0x7fff, q = in3[i].c & 0x7fff;
+            vc.flo = va.flo = p < q ? p : q;
+            vc.fhi = va.fhi = p < q ? q : p + 1 > 32767 ? 32767 : p + 1;
+            if (vc.flo == vc.fhi)
+                vc.flo = va.flo = vc.fhi - 1;
+            vc.vmin = va.vmin = in3[i].a;
+            vc.vmax = va.vmax = in3[i].b;
+            vc.slope = va.slope = in2[i].alpha;
+            vc.sh = va.sh = i & 3;
+            vc.kth = va.kth = err[(i + 11) & (N - 1)];
+            for (int16_t j = 0; j < 4; j++) {
+                frac16 f = j == 3 ? (frac16)-32768 : err[(i + 37 * j) & (N - 1)];
+                cmp16(mc_vhz(&vc, f), ASM(mc_vhz)(&va, f));
+            }
+            cmp16(vc.theta, va.theta);
+        }
+        vc.flo = va.flo = 3277; vc.fhi = va.fhi = 16384;
+        TIME(sink = mc_vhz(&vc, 9830), cc);
+        TIME(sink = ASM(mc_vhz)(&va, 9830), ca);
+    }
+    row("vhz", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_revup_t rc = {0, 0, 300000, 3000}, ra = rc;
         mc_revup_t ec = {2147483647, -5, 2147483647, -32768}, ea = ec;      /* extremes */
         for (int16_t i = 0; i < N; i++) {

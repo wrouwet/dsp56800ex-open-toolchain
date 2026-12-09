@@ -431,6 +431,44 @@ ramp_done:
         move.w  Y0,X:(R2)
         rts
 
+; frac16 mc_vhz_asm(mc_vhz_t *c, frac16 f)
+mc_vhz_asm:
+        lsra    R2
+        move.w  X:(R2+6),X0             ; kth
+        mpy     X0,Y0,A
+        move.w  A1,X0                   ; floor(kth f / 2^15)
+        move.w  X:(R2+7),Y1
+        add     X0,Y1                   ; wraps
+        move.w  Y1,X:(R2+7)             ; theta
+        move.w  Y0,A
+        abs     A
+        move.w  A,Y0                    ; |f|, saturated
+        move.w  X:(R2),X0               ; flo
+        cmp.w   X0,Y0
+        ble     vh_min
+        move.w  X:(R2+1),Y1             ; fhi
+        cmp.w   Y1,Y0
+        bge     vh_max
+        sub     X0,Y0                   ; af - flo, > 0
+        move.w  X:(R2+4),X0             ; slope
+        mpy     X0,Y0,A
+        move.w  X:(R2+5),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  X:(R2+2),B              ; vmin
+        add     B,A
+        move.w  X:(R2+3),B              ; vmax
+        cmp     B,A
+        tgt     B,A
+        move.w  A1,Y0
+        rts
+vh_min:
+        move.w  X:(R2+2),Y0
+        rts
+vh_max:
+        move.w  X:(R2+3),Y0
+        rts
+
 ; frac16 mc_foldback_asm(const mc_foldback_t *f, frac16 x)
 ; mc_foldback_t, word offsets: 0 x0, 1 g, 2 sh, 3 lim, 4 omin.
 mc_foldback_asm:
