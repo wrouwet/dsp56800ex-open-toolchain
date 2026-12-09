@@ -15,4 +15,6 @@ static inline int32_t mc_mul(frac16 a, frac16 b)
 {
     return (int32_t)a * b;                      /* exact, Q30 */
 }
+/* sin(pi x), Q15, as mc_sincos's sin (src/c/sincos.c) */
+frac16 mc_sin_q15(frac16 x);
 #endif

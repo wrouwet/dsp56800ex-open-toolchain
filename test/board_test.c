@@ -1321,6 +1321,25 @@ int main(void)
     row("pcmc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));
+            cmp16(mc_sms(&sc, th, f), ASM(mc_sms)(&sa, th, f));
+            cmp16(sc.x, sa.x);
+            cmp16(sc.dth, sa.dth);
+            if ((i & 15) == 15) {
+                sc.fg = sa.fg = in3[i].c;
+                sc.kf = sa.kf = err[i];
+                sc.sh = sa.sh = in3[i].a & 15;
+                sc.thm = sa.thm = (i & 32) ? (frac16)-32768 : in3[i].b & 0x7fff;
+            }
+        }
+        TIME(sink = mc_sms(&sc, in3[i_].a, err[i_]), cc);
+        TIME(sink = ASM(mc_sms)(&sa, in3[i_].a, err[i_]), ca);
+    }
+    row("sms", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;

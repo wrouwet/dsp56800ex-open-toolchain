@@ -2228,6 +2228,55 @@ int main(void)
         if (bad || wrong)
             fail = 1;
     }
+    /* sms: random inputs against the definition (x exact, dth within the
+     * sine's 3.5 LSB scaled by thm, plus 1 for the floor); then an island
+     * with a parallel RLC load tuned to fg = 50 Hz (f in units of 100 Hz,
+     * thm 10 deg, fm 51.5 Hz): each cycle the frequency moves to where the
+     * load's phase equals the offset. Qf 2.5 must run past 50.5 Hz (the OF
+     * window); Qf 5 is inside the non-detection zone and must stay at 50. */
+    {
+        long bad = 0;
+        double worst = 0;
+        uint32_t s = 1547;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 200000; k++) {
+            mc_sms_t m = {(frac16)PLCG(), (frac16)PLCG(), PLCG() & 15, (frac16)(PLCG() & 0x7fff), 0, 0};
+            frac16 th = (frac16)PLCG(), f = (frac16)PLCG();
+            if (k & 1)
+                f = (frac16)(m.fg + ((PLCG() & 0x3ff) - 512)), m.sh = (frac16)(m.sh & 7);
+            frac16 r = mc_sms(&m, th, f);
+            double v = 2.0 * m.kf * fmax(fmin((double)f - m.fg, 32767), -32768);
+            for (int j = 0; j < m.sh; j++)
+                v = fmax(fmin(2 * v, 2147483647.0), -2147483648.0);
+            double x = fmax(fmin(floor(v / 65536), 16384), -16384);
+            double e = fabs(m.dth - m.thm * sin(M_PI * x / 32768));
+            worst = fmax(worst, e - 3.5 * m.thm / 32768);
+            bad += m.x != x || e > 1 + 3.5 * m.thm / 32768 || r != (frac16)(th + m.dth);
+        }
+#undef PLCG
+        double fend[2];
+        int cyc = -1;
+        for (int run = 0; run < 2; run++) {
+            const double qf = run ? 5 : 2.5;
+            mc_sms_t m = {16384, 17067, 6, 1820, 0, 0};
+            double f = 50.01;
+            for (int n = 0; n < 50; n++) {
+                mc_sms(&m, 0, (frac16)lround(f * 32768 / 100));
+                double t = tan(m.dth * M_PI / 32768) / qf;
+                f = 50 * (t + sqrt(t * t + 4)) / 2;
+                if (!run && cyc < 0 && f > 50.5)
+                    cyc = n + 1;
+            }
+            fend[run] = f;
+        }
+        mc_sms_t g = {16384, 17067, 6, 1820, 0, 0};
+        mc_sms(&g, 0, 16384);
+        printf("%-14s %ld mismatches (200k random, dth within %.2f LSB of the bound); island Qf 2.5: "
+               "past 50.5 Hz after %d cycles, settles at %.2f Hz; Qf 5: %.3f Hz (NDZ); on fg dth %d\n",
+               "sms", bad, worst, cyc, fend[0], fend[1], g.dth);
+        if (bad || cyc < 0 || cyc > 20 || fabs(fend[1] - 50) > 0.01 || g.dth != 0)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one

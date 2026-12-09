@@ -3187,6 +3187,49 @@ pc_hi:
         move.w  A,X:(R2+7)              ; inext, saturating
         rts
 
+; frac16 mc_sms_asm(mc_sms_t *s, frac16 theta, frac16 f)
+; mc_sms_t, word offsets: 0 fg, 1 kf, 2 sh, 3 thm, 4 x, 5 dth (holds theta
+; across sin_poly).
+mc_sms_asm:
+        lsra    R2
+        move.w  Y0,X:(R2+5)             ; theta
+        move.w  Y1,A
+        move.w  X:(R2),X0               ; fg
+        sub     X0,A
+        sat     A,A                     ; e
+        move.w  A1,Y0
+        move.w  X:(R2+1),X0             ; kf
+        mpy     X0,Y0,A                 ; 2 kf e
+        move.w  X:(R2+2),Y1             ; sh
+        tst.w   Y1
+        beq     sm_out
+sm_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     sm_shift
+sm_out:
+        move.w  A1,Y0                   ; v >> 16
+        cmp.w   #16384,Y0
+        ble     sm_hi
+        move.w  #16384,Y0
+sm_hi:
+        cmp.w   #-16384,Y0
+        bge     sm_lo
+        move.w  #-16384,Y0
+sm_lo:
+        move.w  Y0,X:(R2+4)             ; x
+        jsr     sin_poly
+        sat     A,A
+        move.w  A1,Y0                   ; sin(pi x)
+        move.w  X:(R2+3),X0             ; thm
+        mpy     X0,Y0,A
+        move.w  A1,Y1                   ; dth
+        move.w  X:(R2+5),Y0             ; theta
+        move.w  Y1,X:(R2+5)
+        add     Y1,Y0                   ; wraps
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

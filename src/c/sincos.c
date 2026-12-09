@@ -34,3 +34,8 @@ void mc_sincos(frac16 angle, mc_sincos_t *out)
     out->sin = sin_q15(angle);
     out->cos = sin_q15((frac16)(angle + 16384));
 }
+
+frac16 mc_sin_q15(frac16 x)
+{
+    return sin_q15(x);
+}

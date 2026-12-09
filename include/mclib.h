@@ -1024,6 +1024,29 @@ typedef struct {
 int16_t mc_gprot(mc_gprot_t *p, frac16 v, frac16 f);
 int16_t mc_gprot_asm(mc_gprot_t *p, frac16 v, frac16 f);
 
+/* Slip-mode frequency shift anti-islanding (SMS, Lopes and Sun; used in
+ * TI's and Microchip's solar inverter references next to the trip windows
+ * of mc_gprot). The inverter current is given a phase offset that grows
+ * with the frequency deviation,
+ *   e   = sat16(f - fg),  v = sat32(2 kf e) doubled sh times (saturating),
+ *   x   = clamp(v >> 16, -16384, 16384),
+ *   dth = floor(2 thm sin(pi x) / 2^16)   (sin as mc_sincos),
+ *   th  = theta + dth (wraps)   angle for the current reference.
+ * Choose kf 2^sh = 2^15 / (2 (fm - fg)) (frequencies in the units of f):
+ * dth reaches thm at fm. On the grid the offset is ~0; in an island the
+ * load's phase follows the offset, the frequency walks away from fg and the
+ * frequency windows trip, as long as thm pi / (2 (fm - fg)) (rad per unit
+ * of f) is steeper than the load's phase slope 2 Qf / f0. theta and thm
+ * in Q15 angle units (1.0 = pi). Returns th. Word offsets: 0 fg, 1 kf,
+ * 2 sh, 3 thm, 4 x, 5 dth. */
+typedef struct {
+    frac16 fg, kf;
+    int16_t sh;
+    frac16 thm, x, dth;
+} mc_sms_t;
+frac16 mc_sms(mc_sms_t *s, frac16 theta, frac16 f);
+frac16 mc_sms_asm(mc_sms_t *s, frac16 theta, frac16 f);
+
 /* ---- angle tracking observer (AMCLIB_TrackObsrv; resolver / sin-cos
  * encoder) ---- */
 /* e = sin_m cos(theta) - cos_m sin(theta) (Q15, saturated), w = PI(e),

@@ -1,5 +1,6 @@
 /* Grid PLL, DSOGI sequence calculation, zero-crossing frequency meter, grid
- * protection and angle tracking observer (see mclib.h). */
+ * protection, slip-mode frequency shift and angle tracking observer (see
+ * mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
@@ -133,4 +134,19 @@ int16_t mc_gprot(mc_gprot_t *p, frac16 v, frac16 f)
         }
     }
     return p->trip;
+}
+
+frac16 mc_sms(mc_sms_t *s, frac16 theta, frac16 f)
+{
+    int32_t e = (int32_t)f - s->fg;
+    e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+    int64_t v = 2 * (int64_t)s->kf * e;
+    for (int16_t k = 0; k < s->sh; k++) {
+        v *= 2;
+        v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    }
+    int32_t x = (int32_t)(v >> 16);
+    s->x = (frac16)(x > 16384 ? 16384 : x < -16384 ? -16384 : x);
+    s->dth = (frac16)(mc_mul(s->thm, mc_sin_q15(s->x)) >> 15);
+    return (frac16)(theta + s->dth);
 }
