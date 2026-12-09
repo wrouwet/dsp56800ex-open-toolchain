@@ -1,5 +1,5 @@
-/* Three-shunt current reconstruction and dead-time compensation (see
- * mclib.h). */
+/* Three-shunt current reconstruction, dead-time compensation, single-shunt
+ * sensing, PWM frequency dithering (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 neg_sum(frac16 x, frac16 y)
@@ -84,4 +84,24 @@ void mc_1sh_cur(const mc_1sh_t *o, frac16 s1, frac16 s2, mc_3ph_t *i)
     p[o->imax] = s1;
     p[o->imin] = sat16(-(int32_t)s2);
     p[3 - o->imax - o->imin] = sat16((int32_t)s2 - s1);
+}
+
+int16_t mc_dither(mc_dither_t *d, frac16 duty)
+{
+    int32_t t = (int32_t)d->tri + d->step;
+    if (t > 32767) {
+        t = 65534 - t;
+        d->step = (frac16)-d->step;
+    } else if (t < -32767) {
+        t = -65534 - t;
+        d->step = (frac16)-d->step;
+    }
+    d->tri = (frac16)t;
+    uint16_t l = d->lfsr;
+    l = (uint16_t)((l >> 1) ^ (l & 1 ? 0xB400u : 0));
+    d->lfsr = l;
+    int64_t s = (int64_t)d->tri * d->tspan + (int64_t)(int16_t)l * d->rspan;
+    d->period = sat16(d->pnom + (int32_t)((s + 0x4000) >> 15));
+    d->cmp = (int16_t)(mc_mul(duty, d->period) >> 15);
+    return d->period;
 }

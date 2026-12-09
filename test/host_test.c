@@ -1353,6 +1353,78 @@ int main(void)
         if (bad || offs != 1 || ons != 1 || wrong)
             fail = 1;
     }
+    /* dither: the period and compare against the definition in double for
+     * 200k calls with random spans, steps and duties; the LFSR must run
+     * through all 65535 nonzero states; then the spectrum of a 50 % PWM
+     * waveform over 4096 periods (Fourier transform of the pulses, a scan
+     * of 0.8 .. 1.2 times the nominal frequency) must have its highest line
+     * at least 8 dB below that of the fixed-period PWM. */
+    {
+        uint32_t s = 4242;
+#define DLCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+        mc_dither_t d = {1000, 50, 30, 400, 0, 1, 0, 0};
+        long bad = 0;
+        for (long k = 0; k < 200000; k++) {
+            if ((k & 1023) == 0) {
+                d.pnom = DLCG();
+                d.tspan = DLCG();
+                d.rspan = DLCG();
+                d.step = (frac16)(DLCG() | 1);
+                if (d.step == -32768)
+                    d.step = 1;
+                if (d.lfsr == 0)
+                    d.lfsr = 1;
+            }
+            frac16 duty = DLCG();
+            double t = (double)d.tri + d.step;
+            double st = d.step;
+            if (t > 32767) { t = 65534 - t; st = -st; }
+            else if (t < -32767) { t = -65534 - t; st = -st; }
+            unsigned l = (d.lfsr >> 1) ^ (d.lfsr & 1 ? 0xB400u : 0);
+            double p = d.pnom + floor((t * d.tspan + (double)(int16_t)l * d.rspan) / 32768 + 0.5);
+            p = p > 32767 ? 32767 : p < -32768 ? -32768 : p;
+            double c = floor(duty * p / 32768);
+            int16_t r = mc_dither(&d, duty);
+            bad += r != p || d.period != p || (int16_t)c != d.cmp || d.tri != t || d.step != st || d.lfsr != l;
+        }
+        mc_dither_t g = {1000, 0, 0, 0, 0, 1, 0, 0};
+        long per = 0;
+        do {
+            mc_dither(&g, 0);
+            per++;
+        } while (g.lfsr != 1 && per < 70000);
+        /* spectra: fixed, and +-4 % triangle (period 200 PWM periods) with
+         * +-2 % random */
+        double peak[2];
+        for (int v = 0; v < 2; v++) {
+            mc_dither_t e = {1000, v ? 40 : 0, v ? 20 : 0, 655, 0, 0xACE1, 0, 0};
+            static double t0[4096], on[4096];
+            double t = 0;
+            for (int k = 0; k < 4096; k++) {
+                int16_t pp = mc_dither(&e, 16384);
+                t0[k] = t;
+                on[k] = e.cmp;
+                t += pp;
+            }
+            peak[v] = 0;
+            for (int f = 0; f <= 4000; f++) {
+                double w = 2 * M_PI * (0.8 + 0.4 * f / 4000) / 1000;
+                double re = 0, im = 0;
+                for (int k = 0; k < 4096; k++) {
+                    re += sin(w * (t0[k] + on[k])) - sin(w * t0[k]);
+                    im += cos(w * (t0[k] + on[k])) - cos(w * t0[k]);
+                }
+                double m = sqrt(re * re + im * im) / w;
+                peak[v] = fmax(peak[v], m);
+            }
+        }
+        double db = 20 * log10(peak[0] / peak[1]);
+        printf("%-14s %ld mismatches (200k calls); LFSR period %ld; highest line near the carrier "
+               "%.1f dB below fixed-period PWM\n", "dither", bad, per, db);
+        if (bad || per != 65535 || db < 8)
+            fail = 1;
+#undef DLCG
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

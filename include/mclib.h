@@ -184,6 +184,28 @@ typedef struct {
 void mc_deadtime(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty);
 void mc_deadtime_asm(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty);
 
+/* PWM frequency dithering (spread-spectrum PWM, as in Microchip's and TI's
+ * EMI application notes): each PWM period gets its own length so that the
+ * switching harmonics spread over a band instead of forming lines. Called
+ * once per period; the period is the nominal one plus a triangular part
+ * (tri moves by step per call and reflects at +-32767) and a pseudo-random
+ * part (16-bit Galois LFSR, polynomial 0xB400, maximal length 65535):
+ *   tri  += step, reflected; lfsr = (lfsr >> 1) ^ (lfsr & 1 ? 0xB400 : 0)
+ *   period = sat16(pnom + round((tri tspan + (int16_t)lfsr rspan) / 2^15))
+ *   cmp    = floor(duty period / 2^15)   (keeps the duty cycle)
+ * tspan and rspan are the peak deviations in timer ticks. Needs
+ * |step| <= 32767, |tri| <= 32767 and lfsr != 0. Returns period. Word
+ * offsets: 0 pnom, 1 tspan, 2 rspan, 3 step, 4 tri, 5 lfsr, 6 period,
+ * 7 cmp. */
+typedef struct {
+    int16_t pnom, tspan, rspan;
+    frac16 step, tri;
+    uint16_t lfsr;
+    int16_t period, cmp;
+} mc_dither_t;
+int16_t mc_dither(mc_dither_t *d, frac16 duty);
+int16_t mc_dither_asm(mc_dither_t *d, frac16 duty);
+
 /* ---- controllers (GFLIB_ControllerPIp / TI DCL_PI / ST PI) ---- */
 /* Parallel PI with anti-windup: u = kp e 2^sh + I, I += ki e 2^sh,
  * I clamped to [lower, upper], u saturated to the same limits.

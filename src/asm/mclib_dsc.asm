@@ -2764,6 +2764,55 @@ bl_step:
         move.w  #1,Y0
         rts
 
+; int16_t mc_dither_asm(mc_dither_t *d, frac16 duty)
+; duty kept in R3. A collects pnom 2^16 + 2^15 + 2 tri tspan + 2 lfsr rspan.
+mc_dither_asm:
+        lsra    R2
+        move.w  Y0,R3                   ; duty
+        move.w  X:(R2+4),A              ; tri
+        move.w  X:(R2+3),B              ; step
+        add     B,A                     ; t, 36 bits
+        move.w  #32767,X0
+        cmp     X0,A
+        ble     di_lo
+        neg     A
+        add     X0,A
+        add     X0,A                    ; 65534 - t
+        bra     di_flip
+di_lo:
+        move.w  #-32767,X0
+        cmp     X0,A
+        bge     di_tri
+        neg     A
+        add     X0,A
+        add     X0,A                    ; -65534 - t
+di_flip:
+        neg     B
+        move.w  B,X:(R2+3)              ; step = -step
+di_tri:
+        move.w  A1,Y1
+        move.w  Y1,X:(R2+4)             ; tri
+        move.w  X:(R2+5),X0             ; lfsr
+        move.w  X0,Y0
+        lsr.w   X0
+        brclr   #1,Y0,di_lf
+        bfchg   #$B400,X0               ; ^= polynomial
+di_lf:
+        move.w  X0,X:(R2+5)
+        move.w  X:(R2),A                ; pnom
+        move.w  #$8000,A0               ; rounding
+        move.w  X:(R2+1),Y0             ; tspan
+        mac     Y0,Y1,A
+        move.w  X:(R2+2),Y0             ; rspan
+        mac     X0,Y0,A
+        move.w  A,Y1                    ; period, saturated
+        move.w  Y1,X:(R2+6)
+        move.w  R3,Y0
+        mpy     Y0,Y1,A
+        move.w  A1,X:(R2+7)             ; cmp
+        move.w  Y1,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

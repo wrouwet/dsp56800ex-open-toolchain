@@ -22,6 +22,7 @@ Built and tested with the open toolchain
 | `mc_cur3sh` | three-shunt current reconstruction (rebuilds the phase with the highest duty) |
 | `mc_1sh_pwm`, `mc_1sh_cur` | single-shunt sensing: measurement windows from the duties, pulse shifting to a minimum window, ADC trigger times, validity flag; currents from the two samples |
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
+| `mc_dither` | PWM frequency dithering (spread spectrum): triangular plus pseudo-random (LFSR) period modulation, compare value that keeps the duty cycle |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_svm_ovm` | space-vector modulation with overmodulation (minimum phase error): alpha-beta in units of Udc, the vector is shortened to the hexagon, its angle kept; returns the gain applied |
 | `mc_phvolt` | phase voltages (alpha-beta) from the duty cycles and the bus voltage, the voltage input of observers |
@@ -102,6 +103,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | 1sh_pwm | 482 | 305 |
 | 1sh_cur | 79 | 60 |
 | deadtime | 824 | 215 |
+| dither | 145 | 80 |
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
 | pr | 655 | 82 |
@@ -182,6 +184,7 @@ host):
 | cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
 | 1sh_pwm, 1sh_cur | simulated DC-link current over the period (300k random duties and currents, with ties): every pulse keeps its width; where ok is set (94 %) both windows are >= tmin, the samples at t1 and t2 are i[imax] and -i[imin], and the three currents come back exactly |
 | deadtime | exact against the clamp definition over the whole current range |
+| dither | period, compare, triangle and LFSR exact against the definition (200k calls, random settings); LFSR runs through all 65535 states; +-4 % triangle plus +-2 % random lowers the highest spectral line near the carrier of a 50 % PWM by 9.6 dB |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | pr | resonance at 200.10 samples per period for 200.08 expected (50 Hz at 10 kHz), amplitude x 1.0001 after 20 periods; closed loop with a first-order plant: steady error 0.0006 at 50 Hz and 0.0004 after a change to 60 Hz (P alone: 0.34); output and states stay within lim |

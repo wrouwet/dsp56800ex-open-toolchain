@@ -1092,6 +1092,28 @@ int main(void)
     row("llc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_dither_t dc = {1000, 40, 20, 3000, 0, 0xACE1, 0, 0}, da = dc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_dither(&dc, err[i]), ASM(mc_dither)(&da, err[i]));
+            cmp16(dc.cmp, da.cmp);
+            cmp16(dc.tri, da.tri);
+            cmp16(dc.step, da.step);
+            cmp16((int16_t)dc.lfsr, (int16_t)da.lfsr);
+            if ((i & 31) == 31) {
+                dc.pnom = da.pnom = in3[i].a;
+                dc.tspan = da.tspan = in3[i].b;
+                dc.rspan = da.rspan = in3[i].c;
+                dc.step = da.step = (frac16)(err[i] | 1);
+                if (dc.step == -32768)
+                    dc.step = da.step = 32767;
+            }
+        }
+        TIME(sink = mc_dither(&dc, err[i_]), cc);
+        TIME(sink = ASM(mc_dither)(&da, err[i_]), ca);
+    }
+    row("dither", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;
