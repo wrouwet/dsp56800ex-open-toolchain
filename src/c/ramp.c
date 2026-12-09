@@ -1,4 +1,5 @@
-/* Ramp, foldback, V/f profile, exponential and plain moving average (see mclib.h). */
+/* Ramp, foldback, V/f profile, exponential and plain moving average, inertia
+ * identification (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_revup(mc_revup_t *r)
@@ -87,4 +88,40 @@ frac16 mc_vhz(mc_vhz_t *c, frac16 f)
         return c->vmax;
     int64_t v = ((int64_t)mc_mul(c->slope, (frac16)(af - c->flo)) << c->sh >> 15) + c->vmin;
     return v > c->vmax ? c->vmax : (frac16)v;
+}
+
+static int32_t jid_sat32(int64_t v)
+{
+    return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v;
+}
+
+frac16 mc_jid(mc_jid_t *j, frac16 w)
+{
+    int16_t wt = (int16_t)(2 * j->k - j->n + 1);
+    uint32_t p = (uint32_t)((int32_t)wt * w);
+    if (j->ph)
+        j->s1 = (int32_t)((uint32_t)j->s1 + p);
+    else
+        j->s0 = (int32_t)((uint32_t)j->s0 + p);
+    int16_t k = (int16_t)(j->k + 1);
+    if (k < j->n) {
+        j->k = k;
+    } else {
+        j->k = 0;
+        if (j->ph) {
+            int32_t d = jid_sat32((int64_t)j->s0 - j->s1);
+            for (int16_t i = 0; i < j->sh; i++)
+                d = jid_sat32(2 * (int64_t)d);
+            j->da = (frac16)(d >> 16);
+            j->jest = j->da > 0 ? mc_div(j->tq, j->da) : 32767;
+            j->s0 = j->s1 = 0;
+            j->cnt = (int16_t)(j->cnt + 1);
+            j->ph = 0;
+        } else {
+            j->ph = 1;
+        }
+    }
+    int32_t te = (int32_t)j->tb + (j->ph ? -(int32_t)j->tq : j->tq);
+    j->te = te > 32767 ? 32767 : te < -32768 ? -32768 : (frac16)te;
+    return j->te;
 }

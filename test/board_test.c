@@ -1067,6 +1067,35 @@ int main(void)
     row("i2t", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_jid_t jc = {0, 3277, 16, 3, 0, 0, 0, 0, 0, 0, 0, 0}, ja = jc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 w = err[i];
+            if ((i & 127) == 0) {
+                jc.tb = ja.tb = in3[i].a;
+                jc.tq = ja.tq = in3[i].b & 0x7fff;
+                jc.n = ja.n = 1 + (in3[i].c & 31);
+                jc.sh = ja.sh = (i >> 7) & 15;
+                jc.k = ja.k = 0;
+            }
+            if ((i & 63) == 33)
+                w = (i & 64) ? 32767 : (frac16)-32768;
+            cmp16(mc_jid(&jc, w), ASM(mc_jid)(&ja, w));
+            cmp16(jc.k, ja.k);
+            cmp16(jc.ph, ja.ph);
+            cmp16((int16_t)jc.s0, (int16_t)ja.s0);
+            cmp16((int16_t)(jc.s0 >> 16), (int16_t)(ja.s0 >> 16));
+            cmp16((int16_t)jc.s1, (int16_t)ja.s1);
+            cmp16((int16_t)(jc.s1 >> 16), (int16_t)(ja.s1 >> 16));
+            cmp16(jc.da, ja.da);
+            cmp16(jc.jest, ja.jest);
+            cmp16(jc.cnt, ja.cnt);
+        }
+        TIME(sink = mc_jid(&jc, err[i_]), cc);
+        TIME(sink = ASM(mc_jid)(&ja, err[i_]), ca);
+    }
+    row("jid", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_speed_t sc = {0, 0, 4, 2}, sa = sc, gc = {0, 0, 0, 4}, ga = gc, hc = {0, 0, 15, 0}, ha = hc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_speed(&sc, err[i]), ASM(mc_speed)(&sa, err[i]));

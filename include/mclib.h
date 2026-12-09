@@ -1097,4 +1097,30 @@ typedef struct {
 } mc_i2t_t;
 int16_t mc_i2t(mc_i2t_t *p, frac16 i);
 int16_t mc_i2t_asm(mc_i2t_t *p, frac16 i);
+
+/* Inertia identification (as in TI InstaSPIN's and NXP MCAT's mechanical
+ * parameter identification): with the speed loop open, the torque
+ * reference alternates between tb + tq and tb - tq for n samples each; a
+ * least-squares fit of the speed slope over each phase (weights
+ * 2k - (n - 1), k = 0 .. n - 1),
+ *   s0 or s1 += (2k - n + 1) w        (32 bits, wrapping; n <= 256)
+ * gives the accelerations a = 6 s / (n (n^2 - 1)) (w LSB per sample).
+ * Load torque and friction (at similar speeds) cancel in a0 - a1 =
+ * 2 tq / J. After each pair of phases:
+ *   d = sat32(s0 - s1), then sh times d = sat32(2 d)
+ *   da = d >> 16,  jest = da > 0 ? mc_div(tq, da) : 32767
+ *   s0 = s1 = 0, cnt++
+ * so J = jest n (n^2 - 1) 2^(sh - 31) / 3 in torque LSB per (w LSB per
+ * sample); choose sh so that da > tq. Returns te, the torque reference
+ * for the next sample. Needs tq >= 0. Word offsets: 0 tb, 1 tq, 2 n,
+ * 3 sh, 4 k, 5 ph, 6 s0, 8 s1 (longs), 10 da, 11 jest, 12 te, 13 cnt. */
+typedef struct {
+    frac16 tb, tq;
+    int16_t n, sh, k, ph;
+    int32_t s0, s1;
+    frac16 da, jest, te;
+    int16_t cnt;
+} mc_jid_t;
+frac16 mc_jid(mc_jid_t *j, frac16 w);
+frac16 mc_jid_asm(mc_jid_t *j, frac16 w);
 #endif

@@ -1245,6 +1245,76 @@ int main(void)
         if (g[0] > 0.01 || g[1] < 0.9 || g[1] > 1.1)
             fail = 1;
     }
+    /* jid: a simulated drive w += (te - load - b w) / J per sample (w and te
+     * in Q15 LSB, load 300, friction b 0.002 per LSB), speed measured with
+     * +-4 LSB noise; n 256, tq 3277, sh 6. J = 1000, 2000, 4000: the
+     * estimate (the mean of the last 8 of 16 pairs) against J; plus random
+     * states against the definition. */
+    {
+        double jw = 0, js[3];
+        double J[3] = {1000, 2000, 4000};
+        uint32_t s = 4711;
+#define JLCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+        for (int c = 0; c < 3; c++) {
+            mc_jid_t j = {0, 3277, 256, 6, 0, 0, 0, 0, 0, 0, 0, 0};
+            double w = 0, te = j.tb + j.tq, sum = 0;
+            int got = 0;
+            while (j.cnt < 16) {
+                w += (te - 300 - 0.002 * w) / J[c];
+                frac16 wm = (frac16)lrint(w + (JLCG() % 9));
+                int16_t c0 = j.cnt;
+                te = mc_jid(&j, wm);
+                if (j.cnt != c0 && j.cnt > 8) {
+                    sum += j.jest * 256.0 * (256.0 * 256 - 1) * ldexp(1, 6 - 31) / 3;
+                    got++;
+                }
+            }
+            js[c] = sum / got;
+            jw = fmax(jw, fabs(js[c] / J[c] - 1));
+        }
+        long bad = 0;
+        for (long k = 0; k < 200000; k++) {
+            mc_jid_t j = {JLCG(), (frac16)(JLCG() & 0x7fff), (int16_t)(1 + (JLCG() & 255)), (int16_t)(JLCG() & 15), 0,
+                          JLCG() & 1, (int32_t)((uint32_t)JLCG() << 16 | (uint16_t)JLCG()),
+                          (int32_t)((uint32_t)JLCG() << 16 | (uint16_t)JLCG()), 0, 0, 0, JLCG()};
+            j.k = (int16_t)((JLCG() & 255) % j.n);
+            if ((k & 7) == 0)
+                j.k = (int16_t)(j.n - 1);           /* phase ends */
+            frac16 w = JLCG();
+            double wt = 2 * j.k - j.n + 1;
+            double s0 = j.s0, s1 = j.s1;
+            int ph = j.ph, kk = j.k + 1, cnt = j.cnt;
+            double da = 0, je = 0;
+            int est = 0;
+            if (ph) s1 += wt * w; else s0 += wt * w;
+            s0 = (double)(int32_t)(uint32_t)(int64_t)s0;
+            s1 = (double)(int32_t)(uint32_t)(int64_t)s1;
+            if (kk >= j.n) {
+                kk = 0;
+                if (ph) {
+                    double d = fmax(-2147483648.0, fmin(2147483647.0, s0 - s1));
+                    for (int i = 0; i < j.sh; i++)
+                        d = fmax(-2147483648.0, fmin(2147483647.0, 2 * d));
+                    da = floor(d / 65536);
+                    je = da > 0 ? mc_div(j.tq, (frac16)da) : 32767;
+                    s0 = s1 = 0;
+                    cnt = (int16_t)(cnt + 1);
+                    ph = 0;
+                    est = 1;
+                } else
+                    ph = 1;
+            }
+            double te = fmax(-32768, fmin(32767, j.tb + (ph ? -j.tq : j.tq)));
+            frac16 r = mc_jid(&j, w);
+            bad += r != te || j.te != te || j.k != kk || j.ph != ph || j.s0 != s0 || j.s1 != s1 || j.cnt != cnt
+                || (est && (j.da != da || j.jest != je));
+        }
+#undef JLCG
+        printf("%-14s %ld mismatches (200k random); J 1000 / 2000 / 4000 estimated as %.0f / %.0f / %.0f "
+               "(worst %.2f %%)\n", "jid", bad, js[0], js[1], js[2], 100 * jw);
+        if (bad || jw > 0.03)
+            fail = 1;
+    }
     /* speed from angle: constant steps through the wrap-around, forward
      * and backward; the output must settle on step * 2^gsh */
     {

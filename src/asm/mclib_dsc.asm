@@ -3134,6 +3134,94 @@ enc_ok:
         move.w  B1,Y0                   ; theta
         rts
 
+; frac16 mc_jid_asm(mc_jid_t *j, frac16 w)
+; Y0 holds ph from the counter update on; mc_div_asm leaves R2 alone.
+mc_jid_asm:
+        lsra    R2
+        move.w  Y0,Y1                   ; w
+        move.w  X:(R2+4),A              ; k
+        asl     A
+        move.w  X:(R2+2),B              ; n
+        sub     B,A
+        move.w  #1,B
+        add     B,A
+        move.w  A1,X0                   ; 2k - n + 1 (wraps)
+        impy.l  X0,Y1,A                 ; weight w
+        move.w  X:(R2+5),Y0             ; ph
+        tst.w   Y0
+        bne     jd_p1
+        move.l  X:(R2+6),B
+        add     B,A
+        move.l  A10,X:(R2+6)            ; s0
+        bra     jd_cnt
+jd_p1:
+        move.l  X:(R2+8),B
+        add     B,A
+        move.l  A10,X:(R2+8)            ; s1
+jd_cnt:
+        move.w  X:(R2+4),A
+        move.w  #1,B
+        add     B,A
+        move.w  A1,X0                   ; k + 1
+        move.w  X:(R2+2),Y1             ; n
+        cmp.w   Y1,X0
+        blt     jd_keep
+        move.w  #0,X0
+        move.w  X0,X:(R2+4)
+        tst.w   Y0
+        beq     jd_flip
+        move.l  X:(R2+6),A
+        move.l  X:(R2+8),B
+        sub     B,A
+        sat     A,A                     ; d
+        move.w  X:(R2+3),Y1             ; sh
+        tst.w   Y1
+        beq     jd_ns
+jd_sh:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     jd_sh
+jd_ns:
+        move.w  A1,Y1                   ; da
+        move.w  Y1,X:(R2+10)
+        tst.w   Y1
+        ble     jd_inv
+        move.w  X:(R2+1),Y0             ; tq
+        jsr     mc_div_asm
+        bra     jd_j
+jd_inv:
+        move.w  #32767,Y0
+jd_j:
+        move.w  Y0,X:(R2+11)            ; jest
+        clr     A
+        move.l  A10,X:(R2+6)
+        move.l  A10,X:(R2+8)
+        move.w  X:(R2+13),A
+        move.w  #1,B
+        add     B,A
+        move.w  A1,X:(R2+13)            ; cnt
+        move.w  #0,Y0
+        bra     jd_ph
+jd_flip:
+        move.w  #1,Y0
+jd_ph:
+        move.w  Y0,X:(R2+5)
+        bra     jd_te
+jd_keep:
+        move.w  X0,X:(R2+4)
+jd_te:
+        move.w  X:(R2),A                ; tb
+        move.w  X:(R2+1),B              ; tq
+        tst.w   Y0
+        beq     jd_add
+        neg     B
+jd_add:
+        add     B,A
+        move.w  A,Y0                    ; te, saturated
+        move.w  Y0,X:(R2+12)
+        rts
+
 ; int16_t mc_i2t_asm(mc_i2t_t *p, frac16 i)
 ; mc_i2t_t, word offsets: 0 t (long), 2 k, 3 lim, 4 hys, 5 trip.
 mc_i2t_asm:
