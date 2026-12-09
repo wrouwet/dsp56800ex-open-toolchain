@@ -3147,6 +3147,46 @@ gp_out:
 gp_ret:
         rts
 
+; frac16 mc_pcmc_asm(mc_pcmc_t *c, frac16 iref, frac16 i0)
+; mc_pcmc_t, word offsets: 0 m1, 1 m2, 2 ka, 3 dmin, 4 dmax, 5 d, 6 ipk,
+; 7 inext (holds i0 across the division).
+mc_pcmc_asm:
+        lsra    R2
+        move.w  Y1,X:(R2+7)             ; i0
+        move.w  Y0,A
+        sub     Y1,A
+        sat     A,A                     ; iref - i0
+        move.w  X:(R2+2),X0             ; ka
+        move.w  X:(R2+1),Y1             ; m2
+        mpy     X0,Y1,B
+        move.w  B1,B                    ; ma
+        move.w  X:(R2),X0               ; m1
+        add     X0,B
+        sat     B,B                     ; m1 + ma
+        move.w  A1,Y0
+        move.w  B1,Y1
+        jsr     mc_div_asm
+        move.w  X:(R2+3),X0             ; dmin
+        cmp.w   X0,Y0
+        bge     pc_lo
+        move.w  X0,Y0
+pc_lo:
+        move.w  X:(R2+4),X0             ; dmax
+        cmp.w   X0,Y0
+        ble     pc_hi
+        move.w  X0,Y0
+pc_hi:
+        move.w  Y0,X:(R2+5)             ; d
+        move.w  X:(R2+7),A              ; i0 2^16
+        move.w  X:(R2),X0
+        mac     X0,Y0,A                 ; + 2 m1 d
+        move.w  A,X:(R2+6)              ; ipk, saturating
+        move.w  X:(R2+1),X0
+        mac     X0,Y0,A                 ; + 2 m2 d
+        sub     X0,A                    ; - m2 2^16
+        move.w  A,X:(R2+7)              ; inext, saturating
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

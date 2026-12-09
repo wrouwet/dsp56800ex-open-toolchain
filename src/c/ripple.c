@@ -1,5 +1,6 @@
 /* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency,
- * interleaved current balance, PSFB phase and dead times (see mclib.h). */
+ * interleaved current balance, PSFB phase and dead times, peak current mode
+ * duty (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -94,6 +95,28 @@ int16_t mc_psfb(mc_psfb_t *p, frac16 u, frac16 il)
     else if (!p->sren && ic > p->sron)
         p->sren = 1;
     return p->phase;
+}
+
+static frac16 sat32_hi(int64_t a)
+{
+    a = a > INT32_MAX ? INT32_MAX : a < INT32_MIN ? INT32_MIN : a;
+    return (frac16)(a >> 16);
+}
+
+frac16 mc_pcmc(mc_pcmc_t *c, frac16 iref, frac16 i0)
+{
+    int32_t ma = mc_mul(c->ka, c->m2) >> 15;    /* floor(2 ka m2 / 2^16) */
+    int32_t den = c->m1 + ma, num = (int32_t)iref - i0;
+    den = den > 32767 ? 32767 : den;
+    num = num > 32767 ? 32767 : num < -32768 ? -32768 : num;
+    frac16 d = mc_div((frac16)num, (frac16)den);
+    d = d < c->dmin ? c->dmin : d > c->dmax ? c->dmax : d;
+    c->d = d;
+    int64_t a = ((int64_t)i0 << 16) + 2 * (int64_t)c->m1 * d;
+    c->ipk = sat32_hi(a);
+    a += 2 * (int64_t)c->m2 * d - ((int64_t)c->m2 << 16);
+    c->inext = sat32_hi(a);
+    return d;
 }
 
 void mc_ilbal(mc_ilbal_t *c)

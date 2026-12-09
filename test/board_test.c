@@ -1299,6 +1299,28 @@ int main(void)
     row("dither", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_pcmc_t pc = {1966, 4588, 16384, 0, 31130, 0, 0, 0}, pa = pc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 iref = err[i], i0 = in3[i].a;
+            if ((i & 7) == 3)
+                i0 = (frac16)(iref - (in3[i].b & 0xff));
+            cmp16(mc_pcmc(&pc, iref, i0), ASM(mc_pcmc)(&pa, iref, i0));
+            cmp16(pc.ipk, pa.ipk);
+            cmp16(pc.inext, pa.inext);
+            if ((i & 15) == 15) {
+                pc.m1 = pa.m1 = (i & 64) ? 0 : in3[i].a & 0x7fff;
+                pc.m2 = pa.m2 = in3[i].b & 0x7fff;
+                pc.ka = pa.ka = in3[i].c & 0x7fff;
+                pc.dmin = pa.dmin = err[i] & 0x1fff;
+                pc.dmax = pa.dmax = pc.dmin + (in3[i].c & 0x5fff);
+            }
+        }
+        TIME(sink = mc_pcmc(&pc, err[i_], in3[i_].a), cc);
+        TIME(sink = ASM(mc_pcmc)(&pa, err[i_], in3[i_].a), ca);
+    }
+    row("pcmc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;

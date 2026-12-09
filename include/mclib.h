@@ -741,6 +741,30 @@ typedef struct {
 int16_t mc_psfb(mc_psfb_t *p, frac16 u, frac16 il);
 int16_t mc_psfb_asm(mc_psfb_t *p, frac16 u, frac16 il);
 
+/* Digital peak current mode with slope compensation (TI's PCMC buck and
+ * PSFB designs do it with a comparator and a DAC ramp; this predicts the
+ * duty instead, from the current i0 sampled at the start of the period).
+ * m1 and m2 are the rising and falling inductor-current slopes per full
+ * period (for a buck: (vin - vo) T / L and vo T / L, the caller updates
+ * them), ka the compensation ramp as a fraction of m2 (0.5 keeps every
+ * duty stable). The switch turns off where the current meets the
+ * compensated reference, i0 + m1 d = iref - ma d:
+ *   ma    = floor(2 ka m2 / 2^16),  den = sat16(m1 + ma),
+ *   d     = clamp(mc_div(sat16(iref - i0), den), dmin, dmax),
+ *   ipk   = sat16((i0 2^16 + 2 m1 d) >> 16)            predicted peak,
+ *   inext = sat16((i0 2^16 + 2 m1 d + 2 m2 d - m2 2^16) >> 16)
+ *                                         predicted next valley.
+ * m1, m2, ka, dmin >= 0. A current error decays by (ma - m2) / (m1 + ma)
+ * per period: with ma = 0 above d = 0.5 it grows (subharmonic
+ * oscillation), as in analog peak current mode. Returns d. Word offsets:
+ * 0 m1, 1 m2, 2 ka, 3 dmin, 4 dmax, 5 d, 6 ipk, 7 inext. */
+typedef struct {
+    frac16 m1, m2, ka, dmin, dmax;
+    frac16 d, ipk, inext;
+} mc_pcmc_t;
+frac16 mc_pcmc(mc_pcmc_t *c, frac16 iref, frac16 i0);
+frac16 mc_pcmc_asm(mc_pcmc_t *c, frac16 iref, frac16 i0);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

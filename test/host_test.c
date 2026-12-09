@@ -1601,6 +1601,76 @@ int main(void)
         if (bad || offs != 1 || ons != 1 || wrong)
             fail = 1;
     }
+    /* pcmc: random inputs against the definition in double; then a buck
+     * at d = 0.7 (m1 = 0.06, m2 = 0.14 per period), the current simulated
+     * from the duties: with ka = 0.5 a valley error of 2000 LSB must die
+     * out, the peak must sit at iref - ma d and inext must predict the next
+     * valley; with ka = 0 the same start must end in a period-2
+     * oscillation. */
+    {
+        long bad = 0;
+        uint32_t s = 8086;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 200000; k++) {
+            mc_pcmc_t c;
+            c.m1 = (frac16)(PLCG() & 0x7fff);
+            c.m2 = (frac16)(PLCG() & 0x7fff);
+            c.ka = (frac16)(PLCG() & 0x7fff);
+            c.dmin = (frac16)(PLCG() & 0x3fff);
+            c.dmax = (frac16)(c.dmin + (PLCG() & 0x7fff) % (32768 - c.dmin));
+            if (k % 7 == 0)
+                c.m1 = c.ka = 0;
+            frac16 iref = (frac16)PLCG(), i0 = (frac16)PLCG();
+            if (k % 11 == 0)
+                i0 = (frac16)(iref - (PLCG() & 0xff));
+            frac16 d = mc_pcmc(&c, iref, i0);
+            double ma = floor(2.0 * c.ka * c.m2 / 65536), den = fmin(c.m1 + ma, 32767);
+            double num = fmax(fmin((double)iref - i0, 32767), -32768), q;
+            if (num == 0)
+                q = 0;
+            else if (fabs(num) >= den)
+                q = num > 0 ? 32767 : -32768;
+            else
+                q = trunc(num * 32768 / den);
+            q = fmax(fmin(q, c.dmax), c.dmin);
+            double a = (double)i0 * 65536 + 2.0 * c.m1 * q;
+            double b = a + 2.0 * c.m2 * q - (double)c.m2 * 65536;
+            double pk = floor(fmax(fmin(a, 2147483647.0), -2147483648.0) / 65536);
+            double nx = floor(fmax(fmin(b, 2147483647.0), -2147483648.0) / 65536);
+            bad += d != q || c.d != q || c.ipk != pk || c.inext != nx;
+        }
+#undef PLCG
+        double err[2], pkerr = 0, prederr = 0, swing = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_pcmc_t c = {1966, 4588, run ? 0 : 16384, 0, 31130, 0, 0, 0};
+            const double iref = 16000, ma = floor(2.0 * c.ka * c.m2 / 65536);
+            const double dss = c.m2 / (double)(c.m1 + c.m2);
+            const double vss = iref - (c.m1 + ma) * dss;          /* steady valley */
+            double i = vss + 2000;
+            int16_t dprev = 0;
+            for (int n = 0; n < 400; n++) {
+                frac16 i0 = (frac16)floor(i);
+                frac16 d = mc_pcmc(&c, (frac16)iref, i0);
+                double dd = d / 32768.0;
+                double next = i0 + c.m1 * dd - c.m2 * (1 - dd);
+                if (n >= 300) {
+                    if (run == 0) {
+                        pkerr = fmax(pkerr, fabs(c.ipk - (iref - ma * dd)));
+                        prederr = fmax(prederr, fabs(c.inext - next));
+                    } else
+                        swing = fmax(swing, abs(d - dprev));
+                }
+                i = next + (i - i0);
+                dprev = d;
+            }
+            err[run] = fabs(i - vss);
+        }
+        printf("%-14s %ld mismatches (200k random); ka 0.5: valley error 2000 -> %.1f LSB, peak "
+               "within %.1f LSB of iref - ma d, next valley predicted within %.1f; ka 0: duty "
+               "alternates by %.0f LSB\n", "pcmc", bad, err[0], pkerr, prederr, swing);
+        if (bad || err[0] > 2 || pkerr > 2 || prederr > 1.5 || swing < 3000)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
