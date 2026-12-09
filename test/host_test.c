@@ -1353,6 +1353,53 @@ int main(void)
         if (bad || offs != 1 || ons != 1 || wrong)
             fail = 1;
     }
+    /* ilbal: random inputs against the definition in double; then four
+     * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
+     * to the duty): the spread of the currents must shrink by
+     * 1 / (1 + G kb 2^sh) against no balancing. */
+    {
+        long bad = 0;
+        uint32_t s = 4242;
+#define BRND() (s = s * 1103515245u + 12345u, (frac16)(s >> 16))
+        for (int n = 0; n < 200000; n++) {
+            mc_ilbal_t c = {n % 3, BRND(), (n / 3) & 3, (frac16)(BRND() & 0x7fff), BRND(), {BRND(), BRND(), BRND(), BRND()}, {0}, 0};
+            mc_ilbal(&c);
+            int m = 1 << c.ln;
+            long sum = 0;
+            for (int k = 0; k < m; k++)
+                sum += c.i[k];
+            long avg = (long)floor((double)sum / m);
+            bad += c.avg != avg;
+            for (int k = 0; k < m; k++) {
+                long e = avg - c.i[k];
+                e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+                double v = c.d + floor((double)c.kb * e * (1 << c.sh) / 32768);
+                v = v > c.dmax ? c.dmax : v < 0 ? 0 : v;
+                bad += c.dk[k] != v;
+            }
+        }
+#undef BRND
+        const double g[4] = {0.8, 0.9, 1.1, 1.2};
+        double spread[2];
+        for (int b = 0; b < 2; b++) {
+            mc_ilbal_t c = {2, b ? 16384 : 0, 2, 32767, 9830, {0}, {0}, 0};   /* kb 2^sh = 2 */
+            double i[4] = {0};
+            for (int k = 0; k < 400; k++) {
+                for (int p = 0; p < 4; p++)
+                    c.i[p] = (frac16)lrint(i[p] * 32768);
+                mc_ilbal(&c);
+                for (int p = 0; p < 4; p++)
+                    i[p] += 0.1 * (g[p] * q(c.dk[p]) - i[p]);
+            }
+            spread[b] = (fmax(fmax(i[0], i[1]), fmax(i[2], i[3])) - fmin(fmin(i[0], i[1]), fmin(i[2], i[3])));
+        }
+        double ratio = spread[1] / spread[0];
+        printf("%-14s %ld mismatches against the definition; current spread %.4f -> %.4f with "
+               "kb 2^sh = 2 (ratio %.3f, 1 / (1 + 2 G) = %.3f)\n", "ilbal", bad, spread[0], spread[1],
+               ratio, 1 / 3.0);
+        if (bad || fabs(ratio - 1 / 3.0) > 0.03)
+            fail = 1;
+    }
     /* MTPA: against the closed form in double, and against a brute-force
      * search for the current angle with the most torque per ampere */
     {

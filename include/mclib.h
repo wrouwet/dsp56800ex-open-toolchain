@@ -647,6 +647,28 @@ typedef struct {
 int16_t mc_llc(mc_llc_t *c, frac16 u);
 int16_t mc_llc_asm(mc_llc_t *c, frac16 u);
 
+/* Current sharing for an interleaved converter with n = 2^ln phases
+ * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
+ * PFC): each phase's duty is the common duty d trimmed by its current
+ * error against the phase average,
+ *   avg   = floor((i[0] + .. + i[n-1]) / n),
+ *   dk[k] = clamp(d + floor(kb sat(avg - i[k]) 2^sh / 2^15), 0, dmax),
+ * sh 0..3. A proportional trim: a phase that carries g times the share it
+ * should is pulled back, the imbalance shrinks by 1 / (1 + G kb 2^sh) with
+ * G the duty-to-current gain of the phase. The caller writes d and i[]
+ * and loads dk[]. Word offsets: 0 ln, 1 kb, 2 sh, 3 dmax, 4 d, 5 i[4],
+ * 9 dk[4], 13 avg. */
+typedef struct {
+    int16_t ln;
+    frac16 kb;
+    int16_t sh;
+    frac16 dmax, d;
+    frac16 i[4], dk[4];
+    frac16 avg;
+} mc_ilbal_t;
+void mc_ilbal(mc_ilbal_t *c);
+void mc_ilbal_asm(mc_ilbal_t *c);
+
 /* ---- PID with filtered derivative (GFLIB_CtrlPIDpAW, TI DCL_PID) ---- */
 /* u = kp e 2^sh + I + D with I as in mc_pi (I += ki e 2^sh, clamped) and
  * D = sat(c D1 + kd (e - e1)) in Q15 (c: derivative filter pole, 0..1);

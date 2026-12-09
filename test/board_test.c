@@ -1043,6 +1043,28 @@ int main(void)
     row("llc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_ilbal_t bc, ba;
+        for (int16_t i = 0; i < N; i++) {
+            bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;
+            bc.dmax = in3[i].c & 0x7fff; bc.d = in3[i].a;
+            for (int16_t k = 0; k < 4; k++)
+                bc.i[k] = err[(i + 17 * k + 3) & (N - 1)], bc.dk[k] = 0;
+            if ((i & 31) == 7)
+                bc.i[0] = bc.i[1] = bc.i[2] = bc.i[3] = (frac16)-32768, bc.i[i & 3] = 32767;
+            ba = bc;
+            mc_ilbal(&bc);
+            ASM(mc_ilbal)(&ba);
+            for (int16_t k = 0; k < 4; k++)
+                cmp16(bc.dk[k], ba.dk[k]);
+            cmp16(bc.avg, ba.avg);
+        }
+        bc.ln = ba.ln = 2;
+        TIME(mc_ilbal(&bc), cc);
+        TIME(ASM(mc_ilbal)(&ba), ca);
+    }
+    row("ilbal (4)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_mtpa((frac16)(in3[i].a & 0x3fff), in3[i].b), ASM(mc_mtpa)((frac16)(in3[i].a & 0x3fff), in3[i].b));
             cmp16(mc_mtpa(in3[i].c, err[i]), ASM(mc_mtpa)(in3[i].c, err[i]));     /* clamps, saturates */

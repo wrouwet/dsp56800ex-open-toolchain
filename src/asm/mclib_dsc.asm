@@ -1271,6 +1271,48 @@ hf_q:
 hf_v:
         rts
 
+; void mc_ilbal_asm(mc_ilbal_t *c)
+mc_ilbal_asm:
+        lsra    R2
+        move.w  X:(R2),X0               ; ln
+        move.w  #1,Y0
+        asll.w  X0,Y0                   ; n
+        adda    #5,R2,R0                ; i[]
+        move.w  Y0,Y1
+        clr     A
+il_sum:
+        move.w  X:(R0)+,B
+        add     B,A
+        dec.w   Y1
+        bne     il_sum
+        rep     X0
+        asr     A                       ; all 36 bits
+        move.w  A1,X:(R2+13)            ; avg
+        adda    #5,R2,R0
+        adda    #9,R2,R1                ; dk[]
+il_loop:
+        move.w  X:(R2+13),A
+        move.w  X:(R0)+,B
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R2+1),Y1             ; kb
+        mpy     X0,Y1,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  X:(R2+4),B              ; d
+        add     B,A
+        move.w  X:(R2+3),B              ; dmax
+        cmp     B,A
+        tgt     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,X:(R1)+
+        dec.w   Y0
+        bne     il_loop
+        rts
+
 ; frac16 mc_atan2_asm(frac16 y, frac16 x)
 ; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
 ; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.
