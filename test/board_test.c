@@ -880,6 +880,30 @@ int main(void)
     row("zcd", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        /* random phases around random neutrals, several blank / tmax, then
+         * 33000 samples without crossings (saturating counters) */
+        mc_bldc_t lc = {0, 0, 0, 0, 40, 2, 9}, la = lc;
+        for (int16_t r = 0; r < 4; r++) {
+            for (int16_t i = 0; i < N; i++) {
+                frac16 vn = err[(i + 7 * r) & (N - 1)] >> 2;
+                cmp16(mc_bldc(&lc, &in3[i], vn), ASM(mc_bldc)(&la, &in3[i], vn));
+                cmp16(lc.step, la.step); cmp16(lc.cnt, la.cnt); cmp16(lc.since, la.since);
+                cmp16(lc.zc, la.zc); cmp16(lc.t60, la.t60);
+            }
+            lc.blank = la.blank = r;
+            lc.tmax = la.tmax = 3 + 5 * r;
+        }
+        lc.blank = la.blank = 32767; lc.tmax = la.tmax = 32767;
+        for (uint16_t i = 0; i < 33000; i++)
+            cmp16(mc_bldc(&lc, &in3[0], 0), ASM(mc_bldc)(&la, &in3[0], 0));
+        cmp16(lc.cnt, la.cnt); cmp16(lc.since, la.since); cmp16(lc.step, la.step);
+        lc.blank = la.blank = 0; lc.tmax = la.tmax = 32767; lc.cnt = la.cnt = 5;
+        TIME(sink = mc_bldc(&lc, &in3[i_], 0), cc);
+        TIME(sink = ASM(mc_bldc)(&la, &in3[i_], 0), ca);
+    }
+    row("bldc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_curmod_t cc_ = {0, 164, 13362, 8, 0, 0, 0}, ca_ = cc_;
         mc_curmod_t dc = {0, 32767, 32767, 0, 0, 0, 0}, da = dc;
         for (int16_t i = 0; i < N * 2; i++) {

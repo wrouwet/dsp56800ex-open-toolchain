@@ -876,6 +876,30 @@ typedef struct {
 frac16 mc_hall(mc_hall_t *h, int16_t code);
 frac16 mc_hall_asm(mc_hall_t *h, int16_t code);
 
+/* Sensorless six-step (trapezoidal) BLDC commutation from the back EMF
+ * zero crossing (NXP, Microchip and TI BLDC application notes). In step s
+ * (0..5) the phase mc_bldc_float[s] (0 a, 1 b, 2 c: a c b a c b) floats;
+ * its terminal voltage v crosses the neutral vn (half the DC bus, or the
+ * mean of the phases) rising in even steps and falling in odd ones, 30
+ * electrical degrees into the step. Per PWM sample, with saturating
+ * counters cnt (samples since the commutation) and since (samples since
+ * the last crossing):
+ *   after the first blank samples of a step (diode recovery, ringing),
+ *   e = v - vn with the expected sign is the crossing: t60 = since
+ *   (the 60 degree time), since = 0;
+ *   the commutation follows when since >= t60 >> 1 (30 degrees), or at
+ *   cnt = tmax without a crossing (forced, for start-up and loss of
+ *   signal); then step advances, cnt = 0.
+ * Returns 1 at a commutation (apply the pattern of the new step). Word
+ * offsets: 0 step, 1 cnt, 2 since, 3 zc (crossing seen in this step),
+ * 4 t60, 5 blank, 6 tmax. */
+typedef struct {
+    int16_t step, cnt, since, zc, t60, blank, tmax;
+} mc_bldc_t;
+extern const int16_t mc_bldc_float[6];
+int16_t mc_bldc(mc_bldc_t *b, const mc_3ph_t *v, frac16 vn);
+int16_t mc_bldc_asm(mc_bldc_t *b, const mc_3ph_t *v, frac16 vn);
+
 /* ---- quadrature encoder (ST MC SDK ENC_SPD, NXP ENC, TI QEP) ---- */
 /* cnt is the free-running 16-bit position counter (4 counts per line).
  * cpr = counts per mechanical revolution (2 .. 32767, any value), pp the

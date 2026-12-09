@@ -1,4 +1,4 @@
-/* Hall sensor angle and speed (see mclib.h). */
+/* Hall sensor angle and speed, sensorless BLDC commutation (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_hall(mc_hall_t *h, int16_t code)
@@ -63,4 +63,38 @@ frac16 mc_speedpr(mc_speedpr_t *s, uint16_t cap, int16_t edge)
         }
     }
     return s->w;
+}
+
+/* floating phase of each step (0 a, 1 b, 2 c); its BEMF rises in even steps */
+const int16_t mc_bldc_float[6] = {0, 2, 1, 0, 2, 1};
+
+int16_t mc_bldc(mc_bldc_t *b, const mc_3ph_t *v, frac16 vn)
+{
+    if (b->since < 32767)
+        b->since++;
+    if (b->cnt < 32767)
+        b->cnt++;
+    if (!b->zc) {
+        if (b->cnt > b->blank) {
+            int16_t f = mc_bldc_float[b->step];
+            int32_t e = (int32_t)(f == 0 ? v->a : f == 1 ? v->b : v->c) - vn;
+            if ((b->step & 1) ? e <= 0 : e >= 0) {
+                b->t60 = b->since;
+                b->since = 0;
+                b->zc = 1;
+            }
+        }
+        if (!b->zc) {
+            if (b->cnt < b->tmax)
+                return 0;
+            goto comm;                  /* no crossing: forced commutation */
+        }
+    }
+    if (b->since < (b->t60 >> 1))
+        return 0;
+comm:
+    b->step = b->step == 5 ? 0 : (int16_t)(b->step + 1);
+    b->cnt = 0;
+    b->zc = 0;
+    return 1;
 }

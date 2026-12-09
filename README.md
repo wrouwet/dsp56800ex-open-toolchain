@@ -70,6 +70,7 @@ Built and tested with the open toolchain
 | `mc_spll1` | single-phase grid PLL: SOGI quadrature generator tuned to the PLL's frequency, then SRF PLL |
 | `mc_zcd` | zero-crossing frequency meter: grid frequency and RoCoF per cycle without a PLL, crossing interpolated to 1/16 sample, noise hysteresis |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
+| `mc_bldc` | sensorless six-step BLDC commutation: back EMF zero crossing with blanking, 30 degree delay, forced commutation on timeout |
 | `mc_enc` | quadrature encoder: position modulo any counts per revolution, electrical angle, speed (M method) |
 | `mc_speedpr` | speed from the capture period (Hall, tachometer): k / period at edges, falls as soon as an edge is late, stall detection |
 | `mc_i2t` | motor overload protection: I^2 t thermal image (first-order heating), trip with hysteresis |
@@ -153,6 +154,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | enc | 79 | 77 |
 | speedpr | 434 | 125 |
 | zcd | 260 | 98 |
+| bldc | 76 | 57 |
 | i2t | 74 | 45 |
 | notch (design) | 324 | 218 |
 
@@ -215,6 +217,7 @@ host):
 | enc | theta within 1.01 LSB of pp 2^16 (count mod cpr) / cpr (truncation and the rounding of kth), w within 0.95 LSB of d pp 2^16 / cpr; 5 line counts (1000 .. 32767 counts), both directions, through the counter wrap |
 | speedpr | exact (trunc(k / period)) at every edge; between edges never above k / elapsed time; a train slowing to a stop: each of the 11 periods over 32767 ticks flags a stall and the next edge restarts from 0 |
 | zcd | 50.3 Hz at 10 kHz: f within 4.7 LSB (bound 5.1 from the 1/16-sample interpolation); one crossing per cycle with noise 0.02 and hysteresis 0.03; mean RoCoF 12.87 LSB per cycle on a 2 Hz/s ramp (13.11 expected); f falls to 0 2047 samples after the signal stops |
+| bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |
 | i2t | within 0.57 LSB of a double first-order model (3 time constants, random currents and steps); trip at 1.5x nominal after 879 samples (analytic 880), clears after 120 (120) |
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |

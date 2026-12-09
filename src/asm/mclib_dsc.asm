@@ -2694,6 +2694,76 @@ zc_ret:
         move.w  #0,Y0
         rts
 
+; int16_t mc_bldc_asm(mc_bldc_t *b, const mc_3ph_t *v, frac16 vn)
+; vn in Y0; mc_bldc_float is the C file's.
+mc_bldc_asm:
+        lsra    R2
+        lsra    R3
+        move.w  #1,B
+        move.w  X:(R2+2),A
+        add     B,A
+        move.w  A,X:(R2+2)              ; since + 1, saturated
+        move.w  X:(R2+1),A
+        add     B,A
+        move.w  A,X:(R2+1)              ; cnt + 1, saturated
+        move.w  X:(R2+3),X0             ; zc
+        tst.w   X0
+        bne     bl_wait
+        move.w  X:(R2+1),Y1             ; cnt
+        move.w  X:(R2+5),X0             ; blank
+        cmp.w   X0,Y1
+        ble     bl_tmax
+        move.w  X:(R2),X0               ; step
+        moveu.w X0,N
+        move.l  #mc_bldc_float,R0
+        move.w  X:(R0+N),Y1
+        moveu.w Y1,N
+        move.w  X:(R3+N),A              ; floating phase
+        move.w  Y0,B
+        sub     B,A                     ; e
+        brclr   #1,X0,bl_rise
+        tst     A
+        bgt     bl_tmax                 ; falling: e <= 0
+        bra     bl_found
+bl_rise:
+        tst     A
+        blt     bl_tmax
+bl_found:
+        move.w  X:(R2+2),X0
+        move.w  X0,X:(R2+4)             ; t60 = since
+        move.w  #0,X:(R2+2)
+        move.w  #1,X:(R2+3)
+        bra     bl_wait
+bl_tmax:
+        move.w  X:(R2+1),Y1
+        move.w  X:(R2+6),X0             ; tmax
+        cmp.w   X0,Y1
+        bge     bl_comm
+        move.w  #0,Y0
+        rts
+bl_wait:
+        move.w  X:(R2+4),A
+        asr     A
+        move.w  A1,X0                   ; t60 >> 1
+        move.w  X:(R2+2),Y1             ; since
+        cmp.w   X0,Y1
+        bge     bl_comm
+        move.w  #0,Y0
+        rts
+bl_comm:
+        move.w  X:(R2),Y1
+        move.w  #1,X0
+        add     X0,Y1
+        cmp.w   #6,Y1
+        blt     bl_step
+        move.w  #0,Y1
+bl_step:
+        move.w  Y1,X:(R2)
+        move.w  #0,X:(R2+1)
+        move.w  #0,X:(R2+3)
+        move.w  #1,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

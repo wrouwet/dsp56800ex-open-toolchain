@@ -1680,6 +1680,51 @@ int main(void)
         if (ncyc != 50 || wf > 5.2 || fabs(rm - rex) > 0.5 || timeout > 2050 || timeout < 2040)
             fail = 1;
     }
+    /* BLDC: back EMFs E sin(theta - k 120 deg) on a 0.5 neutral with noise,
+     * the motor at a constant speed and then accelerating; after lock every
+     * commutation must fall at 30 + 60 k degrees within the angle of one
+     * sample (plus the halving of t60), with the right new step. */
+    {
+        uint32_t s = 31;
+#define BRND2() (s = s * 1103515245u + 12345u, (double)((s >> 16) & 0x7fff) / 32768 - 0.5)
+        mc_bldc_t b = {0, 0, 0, 0, 100, 3, 400};
+        double th = -25 * M_PI / 180, w = 2 * M_PI / 600;       /* 600 samples per turn */
+        double worst = 0, wmax = 0;
+        int comms = 0, lockerr = 0;
+        for (int k = 0; k < 30000; k++) {
+            double ww = k < 15000 ? w : w * (1 + 0.5 * (k - 15000) / 15000.0);
+            th += ww;
+            double E = 0.3 * ww / w;
+            mc_3ph_t v = {(frac16)lrint((0.5 + E * sin(th) + 0.002 * BRND2()) * 32768),
+                          (frac16)lrint((0.5 + E * sin(th - 2 * M_PI / 3) + 0.002 * BRND2()) * 32768),
+                          (frac16)lrint((0.5 + E * sin(th - 4 * M_PI / 3) + 0.002 * BRND2()) * 32768)};
+            if (mc_bldc(&b, &v, FRAC16(0.5))) {
+                comms++;
+                double d = fmod(th * 180 / M_PI - 30, 60);
+                d = d > 30 ? d - 60 : d < -30 ? d + 60 : d;
+                /* the new step is centred one 60 degree sector after the crossing just passed */
+                long want = (long)lrint((th * 180 / M_PI - 30) / 60) + 1;
+                if (comms > 12) {
+                    worst = fmax(worst, fabs(d));
+                    wmax = fmax(wmax, ww * 180 / M_PI);
+                    lockerr += ((want % 6) + 6) % 6 != b.step;
+                }
+            }
+        }
+        /* blank beyond tmax: the crossing is never looked at, so every
+         * commutation is forced */
+        int forced = 0;
+        mc_3ph_t z = {16384, 16384, 16384};
+        b.blank = 1000;
+        for (int k = 0; k < 2000; k++)
+            forced += mc_bldc(&b, &z, FRAC16(0.5));
+#undef BRND2
+        printf("%-14s %d commutations, after lock within %.2f deg of 30 + 60 k (one sample is up to "
+               "%.2f deg), %d wrong steps; forced only: %d commutations in 2000 samples (tmax 400)\n", "bldc",
+               comms, worst, wmax, lockerr, forced);
+        if (worst > wmax * 1.5 + 0.1 || lockerr || forced != 5)
+            fail = 1;
+    }
     /* LUT2D: against exact bilinear interpolation of the table in double
      * (random full-range tables, several sizes; the floor in each of the
      * three steps), and a 33 x 17 map of a smooth function against it */
