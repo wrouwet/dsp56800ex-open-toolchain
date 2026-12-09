@@ -3084,6 +3084,69 @@ dsg_one:
         move.w  B1,Y1                   ; q = (be + be') >> 17
         rts
 
+; int16_t mc_gprot_asm(mc_gprot_t *p, frac16 v, frac16 f)
+; f kept in R3; trip collects in Y0. gp_over / gp_under: one limit at R0
+; (word address) for x in X0, bit in Y1; use A, B.
+mc_gprot_asm:
+        lsra    R2
+        move.w  Y1,R3                   ; f
+        move.w  Y0,X0                   ; v
+        move.w  X:(R2+24),Y0            ; trip
+        tfra    R2,R0
+        move.w  #1,Y1
+        bsr     gp_over
+        adda    #3,R2,R0
+        move.w  #2,Y1
+        bsr     gp_over
+        adda    #6,R2,R0
+        move.w  #4,Y1
+        bsr     gp_under
+        adda    #9,R2,R0
+        move.w  #8,Y1
+        bsr     gp_under
+        move.w  R3,X0                   ; f
+        adda    #12,R2,R0
+        move.w  #16,Y1
+        bsr     gp_over
+        adda    #15,R2,R0
+        move.w  #32,Y1
+        bsr     gp_over
+        adda    #18,R2,R0
+        move.w  #64,Y1
+        bsr     gp_under
+        adda    #21,R2,R0
+        move.w  #128,Y1
+        bsr     gp_under
+        move.w  Y0,X:(R2+24)
+        rts
+gp_over:
+        move.w  X:(R0),B                ; thr
+        move.w  X0,A
+        cmp     B,A
+        bgt     gp_out
+        bra     gp_in
+gp_under:
+        move.w  X:(R0),B
+        move.w  X0,A
+        cmp     B,A
+        blt     gp_out
+gp_in:
+        move.w  #0,B
+        move.w  B1,X:(R0+2)             ; cnt = 0
+        rts
+gp_out:
+        move.w  X:(R0+2),A
+        move.w  #1,B
+        add     B,A
+        move.w  A,B                     ; saturated: stays at 32767
+        move.w  B1,X:(R0+2)
+        move.w  X:(R0+1),A              ; time
+        cmp     A,B
+        blt     gp_ret
+        or.w    Y1,Y0
+gp_ret:
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

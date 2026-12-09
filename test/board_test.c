@@ -934,6 +934,30 @@ int main(void)
     row("zcd", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_gprot_t gc, ga;
+        for (int16_t k = 0; k < 8; k++) {
+            gc.l[k].thr = in3[k].a;
+            gc.l[k].time = (int16_t)(in3[k].b & 15);
+            gc.l[k].cnt = k == 3 ? 32766 : 0;
+        }
+        gc.trip = 0;
+        ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 v = err[i] >> 1, f = in3[i].c >> 1;
+            if ((i & 63) == 0) {
+                gc.trip = ga.trip = 0;
+                gc.l[i >> 6 & 7].thr = ga.l[i >> 6 & 7].thr = in3[i].a;
+            }
+            cmp16(mc_gprot(&gc, v, f), ASM(mc_gprot)(&ga, v, f));
+            for (int16_t k = 0; k < 8; k++)
+                cmp16(gc.l[k].cnt, ga.l[k].cnt);
+        }
+        TIME(sink = mc_gprot(&gc, err[i_], in3[i_].c), cc);
+        TIME(sink = ASM(mc_gprot)(&ga, err[i_], in3[i_].c), ca);
+    }
+    row("gprot", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         /* random phases around random neutrals, several blank / tmax, then
          * 33000 samples without crossings (saturating counters) */
         mc_bldc_t lc = {0, 0, 0, 0, 40, 2, 9}, la = lc;

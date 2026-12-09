@@ -978,6 +978,28 @@ typedef struct {
 int16_t mc_zcd(mc_zcd_t *z, frac16 x);
 int16_t mc_zcd_asm(mc_zcd_t *z, frac16 x);
 
+/* Grid protection: voltage and frequency trip windows with clearing times
+ * (IEEE 1547 / VDE-AR-N 4105 style OV2, OV1, UV1, UV2, OF2, OF1, UF1, UF2;
+ * TI's and Infineon's solar inverter firmware). Eight limits, each with a
+ * threshold, a time in calls and a counter: limits 0, 1 (v) and 4, 5 (f)
+ * trip on x > thr, limits 2, 3 (v) and 6, 7 (f) on x < thr. Per call:
+ *   outside: cnt = min(cnt + 1, 32767); cnt >= time sets trip bit k
+ *   inside:  cnt = 0
+ * trip is latched (the caller clears it, e.g. after the reconnect delay).
+ * Feed v with an RMS value (mc_pmeas) and f with a measured frequency
+ * (mc_zcd, a PLL's w). Returns trip. Word offsets: 3k thr, 3k + 1 time,
+ * 3k + 2 cnt (k = 0 .. 7), 24 trip. */
+typedef struct {
+    frac16 thr;
+    int16_t time, cnt;
+} mc_glim_t;
+typedef struct {
+    mc_glim_t l[8];
+    int16_t trip;
+} mc_gprot_t;
+int16_t mc_gprot(mc_gprot_t *p, frac16 v, frac16 f);
+int16_t mc_gprot_asm(mc_gprot_t *p, frac16 v, frac16 f);
+
 /* ---- angle tracking observer (AMCLIB_TrackObsrv; resolver / sin-cos
  * encoder) ---- */
 /* e = sin_m cos(theta) - cos_m sin(theta) (Q15, saturated), w = PI(e),

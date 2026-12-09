@@ -1,5 +1,5 @@
-/* Grid PLL, DSOGI sequence calculation, zero-crossing frequency meter and
- * angle tracking observer (see mclib.h). */
+/* Grid PLL, DSOGI sequence calculation, zero-crossing frequency meter, grid
+ * protection and angle tracking observer (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
@@ -115,4 +115,22 @@ int16_t mc_zcd(mc_zcd_t *z, frac16 x)
     if (z->c == 32767)
         z->f = z->rocof = 0;
     return fire;
+}
+
+int16_t mc_gprot(mc_gprot_t *p, frac16 v, frac16 f)
+{
+    for (int16_t k = 0; k < 8; k++) {
+        mc_glim_t *l = &p->l[k];
+        frac16 x = k < 4 ? v : f;
+        int16_t out = (k & 2) ? x < l->thr : x > l->thr;
+        if (out) {
+            if (l->cnt < 32767)
+                l->cnt++;
+            if (l->cnt >= l->time)
+                p->trip |= (int16_t)(1 << k);
+        } else {
+            l->cnt = 0;
+        }
+    }
+    return p->trip;
 }

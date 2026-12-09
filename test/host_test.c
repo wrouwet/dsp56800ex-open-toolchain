@@ -2089,6 +2089,75 @@ int main(void)
         if (bad || wp[0] > 40 || wn[0] > 40)
             fail = 1;
     }
+    /* gprot: IEEE 1547 category II-like settings at 1 kHz, v in units of 2
+     * pu, f of 100 Hz (60 Hz nominal): OV2 1.2 pu 160 ms, OV1 1.1 pu 2 s,
+     * UV1 0.7 pu 2 s (shortened), UV2 0.45 pu 160 ms, OF2 62 Hz 160 ms,
+     * OF1 61.2 Hz 3 s, UF1 58.5 Hz 3 s, UF2 56.5 Hz 160 ms. Scripted events
+     * with the expected trip time and bit; plus random inputs against the
+     * definition. */
+    {
+        mc_gprot_t g0 = {{{FRAC16(0.6), 160, 0}, {FRAC16(0.55), 2000, 0}, {FRAC16(0.35), 2000, 0},
+                          {FRAC16(0.225), 160, 0}, {FRAC16(0.62), 160, 0}, {FRAC16(0.612), 3000, 0},
+                          {FRAC16(0.585), 3000, 0}, {FRAC16(0.565), 160, 0}}, 0};
+        struct { double v, f; int dur, bit, at, first; } ev[] = {
+            {0.625, 0.6, 159, 0, -1, 0},       /* 1.25 pu for 159 ms: no trip */
+            {0.625, 0.6, 400, 1, 160, 1},      /* 160 ms: OV2 */
+            {0.575, 0.6, 2500, 2, 2000, 2},    /* 1.15 pu: OV1 at 2 s */
+            {0.3, 0.6, 2500, 4, 2000, 4},      /* 0.6 pu: UV1 */
+            {0.2, 0.6, 400, 8, 160, 8},     /* 0.4 pu: UV2 at 160 ms (UV1 counts too) */
+            {0.5, 0.63, 400, 16, 160, 16},  /* 63 Hz: OF2 at 160 ms (OF1 counts too) */
+            {0.5, 0.615, 3500, 32, 3000, 32},   /* 61.5 Hz: OF1 at 3 s */
+            {0.5, 0.58, 3500, 64, 3000, 64},    /* 58 Hz: UF1 */
+            {0.5, 0.56, 400, 128, 160, 128}, /* 56 Hz: UF2 */
+        };
+        int wrong = 0;
+        for (unsigned e = 0; e < sizeof ev / sizeof ev[0]; e++) {
+            mc_gprot_t g = g0;
+            int first = -1, firstbits = 0;
+            for (int n = 0; n < 1000; n++)
+                mc_gprot(&g, FRAC16(0.5), FRAC16(0.6));
+            for (int n = 0; n < ev[e].dur; n++) {
+                int t = mc_gprot(&g, FRAC16(ev[e].v), FRAC16(ev[e].f));
+                if (t && first < 0)
+                    first = n + 1, firstbits = t;
+            }
+            if (ev[e].at < 0 ? first >= 0 : first != ev[e].at || firstbits != ev[e].first || (g.trip & ~ev[e].bit))
+                wrong++;
+        }
+        uint32_t s = 1547;
+        long bad = 0;
+#define PLCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+        mc_gprot_t g = g0, ref;
+        for (long k = 0; k < 200000; k++) {
+            if ((k & 1023) == 0) {
+                for (int i = 0; i < 8; i++) {
+                    g.l[i].thr = PLCG();
+                    g.l[i].time = (int16_t)(PLCG() & 63);
+                }
+                g.l[k >> 10 & 7].cnt = 32765;
+                g.trip = 0;
+            }
+            frac16 v = (frac16)(PLCG() >> 1), f = (frac16)(PLCG() >> 1);
+            ref = g;
+            for (int i = 0; i < 8; i++) {
+                int x = i < 4 ? v : f;
+                if ((i & 2) ? x < ref.l[i].thr : x > ref.l[i].thr) {
+                    if (ref.l[i].cnt < 32767)
+                        ref.l[i].cnt++;
+                    if (ref.l[i].cnt >= ref.l[i].time)
+                        ref.trip |= 1 << i;
+                } else
+                    ref.l[i].cnt = 0;
+            }
+            int r = mc_gprot(&g, v, f);
+            bad += r != ref.trip || memcmp(&g, &ref, sizeof g) != 0;
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (200k random); %d of %d scripted events wrong (trip time and bit)\n",
+               "gprot", bad, wrong, (int)(sizeof ev / sizeof ev[0]));
+        if (bad || wrong)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one
