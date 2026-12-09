@@ -2813,6 +2813,38 @@ di_lf:
         move.w  Y1,Y0
         rts
 
+; frac16 mc_rsv_asm(mc_rsv_t *r, frac16 vs, frac16 vc, frac16 ref)
+; vs Y0, vc Y1 (kept in R3), ref A1 (kept in X0).
+mc_rsv_asm:
+        lsra    R2
+        move.w  A1,X0                   ; ref
+        move.w  Y1,R3                   ; vc
+        mpy     Y0,X0,A                 ; 2 vs ref
+        move.l  X:(R2),B                ; s
+        sub     B,A
+        move.w  X:(R2+4),Y0             ; sh
+        rep     Y0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,X:(R2+5)             ; ys
+        move.w  R3,Y1
+        mpy     Y1,X0,A                 ; 2 vc ref
+        move.l  X:(R2+2),B              ; c
+        sub     B,A
+        rep     Y0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2+2)
+        move.w  A1,Y1                   ; yc
+        move.w  Y1,X:(R2+6)
+        move.w  X:(R2+5),Y0
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A
+        move.w  A,Y0                    ; mag, saturated
+        move.w  Y0,X:(R2+7)
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

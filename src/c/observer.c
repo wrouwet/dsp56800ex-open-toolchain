@@ -1,4 +1,5 @@
-/* BEMF, sliding-mode and flux observers, HFI demodulation (see mclib.h). */
+/* BEMF, sliding-mode and flux observers, HFI and resolver demodulation
+ * (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -91,4 +92,21 @@ frac16 mc_hfi(mc_hfi_t *h, const mc_dq_t *i)
     h->prev = *i;
     h->sgn = (int16_t)-h->sgn;
     return h->sgn >= 0 ? h->vh : (frac16)-h->vh;
+}
+
+static int32_t rsv_lp(int32_t s, frac16 v, frac16 ref, int16_t sh)
+{
+    int64_t x = 2 * (int64_t)v * ref;
+    return (int32_t)(s + ((x - s) >> sh));
+}
+
+frac16 mc_rsv(mc_rsv_t *r, frac16 vs, frac16 vc, frac16 ref)
+{
+    r->s = rsv_lp(r->s, vs, ref, r->sh);
+    r->c = rsv_lp(r->c, vc, ref, r->sh);
+    r->ys = (frac16)(r->s >> 16);
+    r->yc = (frac16)(r->c >> 16);
+    int64_t m = (2 * (int64_t)r->ys * r->ys + 2 * (int64_t)r->yc * r->yc) >> 16;
+    r->mag = m > 32767 ? 32767 : (frac16)m;
+    return r->mag;
 }

@@ -56,6 +56,7 @@ Built and tested with the open toolchain
 | `mc_flux` | rotor-flux observer, voltage model with a leaky integrator (also induction motors: with l = sigma Ls the angle is the rotor-flux angle) |
 | `mc_curmod` | induction motor current model (indirect field orientation): magnetising current, slip, rotor-flux angle |
 | `mc_hfi` | square-wave high-frequency injection demodulation: angle error, polarity signal, fundamental current (sensorless at standstill) |
+| `mc_rsv` | resolver carrier demodulation: synchronous products of both windings with the excitation, low-pass filtered, signal magnitude for winding/excitation fault detection |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
@@ -137,6 +138,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | flux | 1340 | 801 |
 | curmod | 464 | 115 |
 | hfi | 113 | 84 |
+| rsv | 388 | 93 |
 | ripple | 783 | 186 |
 | pfc_iref | 310 | 104 |
 | ttpfc | 107 | 86 |
@@ -180,6 +182,7 @@ host):
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
 | hfi | simulated salient PMSM at standstill, estimated frame off by -85 .. 85 degrees: angle error signal within 0.68 LSB and polarity signal within 0.78 LSB of the analytic response, fundamental current free of injection ripple, sign right everywhere |
+| rsv | exact against the definition (100k random inputs); simulated resolver, carrier at fs/8 shifted 25 degrees in the windings: mc_atan2(ys, yc) within 1.78 LSB of the angle at 72 standstill angles (the carrier ripple is common to both channels and cancels); an open sine winding drops mag below a quarter in 21 samples |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
 | 1sh_pwm, 1sh_cur | simulated DC-link current over the period (300k random duties and currents, with ties): every pulse keeps its width; where ok is set (94 %) both windows are >= tmin, the samples at t1 and t2 are i[imax] and -i[imin], and the three currents come back exactly |

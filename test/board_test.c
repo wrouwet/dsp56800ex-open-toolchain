@@ -944,6 +944,26 @@ int main(void)
     row("hfi", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_rsv_t rc = {0, 0, 4, 0, 0, 0}, ra = rc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 vs = err[i], vc = in3[i].a, ref = in3[i].b;
+            if ((i & 63) == 17)
+                vs = vc = ref = (frac16)-32768;
+            if ((i & 31) == 0)
+                rc.sh = ra.sh = 1 + (in3[i].c & 15) % 15;
+            cmp16(mc_rsv(&rc, vs, vc, ref), ASM(mc_rsv)(&ra, vs, vc, ref));
+            cmp16((int16_t)rc.s, (int16_t)ra.s);
+            cmp16((int16_t)(rc.s >> 16), (int16_t)(ra.s >> 16));
+            cmp16((int16_t)rc.c, (int16_t)ra.c);
+            cmp16(rc.ys, ra.ys);
+            cmp16(rc.yc, ra.yc);
+        }
+        TIME(sink = mc_rsv(&rc, err[i_], in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_rsv)(&ra, err[i_], in3[i_].a, in3[i_].b), ca);
+    }
+    row("rsv", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

@@ -599,6 +599,28 @@ typedef struct {
 frac16 mc_hfi(mc_hfi_t *h, const mc_dq_t *i);
 frac16 mc_hfi_asm(mc_hfi_t *h, const mc_dq_t *i);
 
+/* Resolver carrier demodulation (TI's C2000 resolver-to-digital reference
+ * design, NXP and Infineon resolver application notes). The sine and cosine
+ * windings vs, vc are sampled with the excitation carrier ref (the sampled
+ * carrier, or +-32767 for sign demodulation) and each product is low-pass
+ * filtered (first order, 2^-sh, 32-bit state):
+ *   s += (2 vs ref - s) >> sh,  c += (2 vc ref - c) >> sh   (Q31)
+ *   ys = s >> 16, yc = c >> 16
+ *   mag = sat16((2 ys ys + 2 yc yc) >> 16)
+ * Both channels see the same carrier waveform, so the double-frequency
+ * ripple is common to s and c and cancels in mc_atan2(ys, yc) or in a
+ * tracking observer (mc_ato); a sine carrier gives ys, yc = A/2 sin, cos.
+ * mag (A^2/4 for a healthy resolver) detects a lost winding or excitation.
+ * Needs 1 <= sh <= 15. Returns mag. Word offsets: 0 s, 2 c (longs),
+ * 4 sh, 5 ys, 6 yc, 7 mag. */
+typedef struct {
+    int32_t s, c;
+    int16_t sh;
+    frac16 ys, yc, mag;
+} mc_rsv_t;
+frac16 mc_rsv(mc_rsv_t *r, frac16 vs, frac16 vc, frac16 ref);
+frac16 mc_rsv_asm(mc_rsv_t *r, frac16 vs, frac16 vc, frac16 ref);
+
 /* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
  * compensation) ---- */
 /* out = in * mod / udc per component (mod, udc Q15, udc > 0): the voltage

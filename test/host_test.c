@@ -1713,6 +1713,73 @@ int main(void)
         if (we > 1.5 || wd > 1.5 || wf > 1 || signbad)
             fail = 1;
     }
+    /* rsv: a resolver with amplitude 0.8 and a sine carrier at 1/8 of the
+     * sampling rate. Standstill at 72 angles (with a 25 degree carrier
+     * phase shift in the windings): mc_atan2(ys, yc) against the angle
+     * (mag is printed at its peak, ripple included); then the sine winding
+     * opens: mag
+     * must fall below a quarter of its healthy value within 200 samples
+     * at angle 90 degrees. Plus random inputs against the definition. */
+    {
+        double wa = 0, wmag = 0;
+        int pass = 1;
+        for (int k = 0; k < 72; k++) {
+            double th = k * 2 * M_PI / 72;
+            mc_rsv_t r = {0, 0, 5, 0, 0, 0};
+            for (int n = 0; n < 800; n++) {
+                double wt = 2 * M_PI * n / 8;
+                frac16 ref = (frac16)lrint(32767 * sin(wt));
+                frac16 vs = (frac16)lrint(0.8 * 32767 * sin(th) * sin(wt - 0.436));
+                frac16 vc = (frac16)lrint(0.8 * 32767 * cos(th) * sin(wt - 0.436));
+                mc_rsv(&r, vs, vc, ref);
+                if (n >= 400) {
+                    double a = mc_atan2(r.ys, r.yc) * M_PI / 32768;
+                    double e = remainder(a - th, 2 * M_PI) * 32768 / M_PI;
+                    wa = fmax(wa, fabs(e));
+                    wmag = fmax(wmag, r.mag / 32768.0);
+                }
+            }
+        }
+        /* open sine winding at 90 degrees */
+        mc_rsv_t r = {0, 0, 5, 0, 0, 0};
+        int det = -1;
+        frac16 healthy = 0;
+        for (int n = 0; n < 1200; n++) {
+            double wt = 2 * M_PI * n / 8;
+            frac16 ref = (frac16)lrint(32767 * sin(wt));
+            frac16 vs = n < 800 ? (frac16)lrint(0.8 * 32767 * sin(wt)) : 0;
+            mc_rsv(&r, vs, 0, ref);
+            if (n == 799)
+                healthy = r.mag;
+            if (n >= 800 && det < 0 && r.mag < healthy / 4)
+                det = n - 800;
+        }
+        uint32_t s = 99;
+        long bad = 0;
+#define RLCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+        mc_rsv_t q2 = {0, 0, 1, 0, 0, 0};
+        for (long k = 0; k < 100000; k++) {
+            if ((k & 255) == 0)
+                q2.sh = 1 + (RLCG() & 15) % 15;
+            frac16 vs = RLCG(), vc = RLCG(), ref = RLCG();
+            if ((k & 127) == 5)
+                vs = vc = ref = -32768;
+            double ss = q2.s + floor((2.0 * vs * ref - q2.s) / ldexp(1, q2.sh));
+            double cc = q2.c + floor((2.0 * vc * ref - q2.c) / ldexp(1, q2.sh));
+            double ys = floor(ss / 65536), yc = floor(cc / 65536);
+            double m = floor((2 * ys * ys + 2 * yc * yc) / 65536);
+            m = m > 32767 ? 32767 : m;
+            frac16 rr = mc_rsv(&q2, vs, vc, ref);
+            bad += q2.s != ss || q2.c != cc || q2.ys != ys || q2.yc != yc || rr != m || q2.mag != m;
+        }
+#undef RLCG
+        pass = !bad && wa <= 6 && det >= 0 && det <= 200;
+        printf("%-14s %ld mismatches (100k random); standstill angle within %.2f LSB (72 angles, carrier "
+               "shifted 25 deg), peak mag %.3f (A^2/4 cos^2 25 = %.3f); open winding found after %d samples\n",
+               "rsv", bad, wa, wmag, 0.16 * cos(0.436) * cos(0.436), det);
+        if (!pass)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one
