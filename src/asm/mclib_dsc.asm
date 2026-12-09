@@ -3230,6 +3230,44 @@ sm_lo:
         add     Y1,Y0                   ; wraps
         rts
 
+; frac16 mc_rse_asm(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq)
+; mc_rse_t, word offsets: 0 lq, 1 mu, 2 w, 3 vdh, 4 err (holds vd first),
+; 6 rs32 (long).
+mc_rse_asm:
+        lsra    R2
+        move.w  A1,X0                   ; iq
+        move.w  Y0,X:(R2+4)             ; vd
+        move.w  X:(R2+2),Y0             ; w
+        move.w  X:(R2),B                ; lq
+        mpy     Y0,B1,A
+        move.w  A1,Y0                   ; wl
+        move.l  X:(R2+6),B              ; rs32, r in B1
+        clr     A
+        mac     -X0,Y0,A                ; - 2 wl iq
+        mac     Y1,B1,A                 ; + 2 r id
+        move.w  A,X:(R2+3)              ; vdh, saturating
+        move.w  X:(R2+3),X0
+        move.w  X:(R2+4),A              ; vd
+        sub     X0,A
+        sat     A,A
+        move.w  A1,Y0                   ; err
+        move.w  Y0,X:(R2+4)
+        clr     A
+        move.w  #$8000,A0
+        mac     Y0,Y1,A                 ; 2 err id + 2^15
+        move.w  A1,Y0                   ; g
+        move.w  X:(R2+1),X0             ; mu
+        mpy     X0,Y0,A
+        add     B,A                     ; rs32 + 2 mu g
+        sat     A,A
+        tst     A
+        bge     rs_pos
+        clr     A
+rs_pos:
+        move.l  A10,X:(R2+6)
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

@@ -1,5 +1,5 @@
-/* BEMF, sliding-mode and flux observers, HFI and resolver demodulation
- * (see mclib.h). */
+/* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
+ * stator resistance estimate (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -137,4 +137,24 @@ frac16 mc_mras(mc_mras_t *m)
     m->p.alpha = (frac16)(m->lam_alpha >> 16);
     m->p.beta = (frac16)(m->lam_beta >> 16);
     return m->w;
+}
+
+static frac16 sat16_hi(int64_t a)
+{
+    a = a > INT32_MAX ? INT32_MAX : a < INT32_MIN ? INT32_MIN : a;
+    return (frac16)(a >> 16);
+}
+
+frac16 mc_rse(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq)
+{
+    frac16 wl = (frac16)(mc_mul(e->lq, e->w) >> 15);
+    frac16 r = (frac16)(e->rs32 >> 16);
+    e->vdh = sat16_hi(2 * (int64_t)r * id - 2 * (int64_t)wl * iq);
+    int32_t d = (int32_t)vd - e->vdh;
+    e->err = (frac16)(d > 32767 ? 32767 : d < -32768 ? -32768 : d);
+    frac16 g = (frac16)((2 * (int64_t)mc_mul(e->err, id) + 32768) >> 16);
+    int64_t v = (int64_t)e->rs32 + 2 * (int64_t)e->mu * g;
+    v = v > INT32_MAX ? INT32_MAX : v < 0 ? 0 : v;
+    e->rs32 = (frac32)v;
+    return (frac16)(e->rs32 >> 16);
 }

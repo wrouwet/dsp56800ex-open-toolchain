@@ -57,6 +57,7 @@ Built and tested with the open toolchain
 | `mc_flux` | rotor-flux observer, voltage model with a leaky integrator (also induction motors: with l = sigma Ls the angle is the rotor-flux angle) |
 | `mc_curmod` | induction motor current model (indirect field orientation): magnetising current, slip, rotor-flux angle |
 | `mc_mras` | MRAS speed estimator for induction motors: current model turning at the estimated speed, PI on the flux cross product against a voltage-model flux |
+| `mc_rse` | online stator resistance estimate for a PMSM: LMS fit of the steady-state d-axis voltage equation vd = rs id - w lq iq (needs a small d current) |
 | `mc_hfi` | square-wave high-frequency injection demodulation: angle error, polarity signal, fundamental current (sensorless at standstill) |
 | `mc_rsv` | resolver carrier demodulation: synchronous products of both windings with the excitation, low-pass filtered, signal magnitude for winding/excitation fault detection |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
@@ -147,6 +148,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | flux | 1340 | 801 |
 | curmod | 464 | 115 |
 | mras | 1171 | 114 |
+| rse | 443 | 73 |
 | hfi | 113 | 84 |
 | rsv | 388 | 93 |
 | ripple | 783 | 186 |
@@ -198,6 +200,7 @@ host):
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
 | mras | exact against the definition (100k random inputs and states); simulated current-fed induction motor (Ts / Tr = 1/500), rotor speed steps 0.3 -> 0.6 -> -0.4: the estimate is within 0.1 % after 503 and 701 samples (2838 from standstill with no flux) and then within 14.8 LSB |
+| rse | exact against the definition (200k random inputs and states); PMSM in steady state with w and iq wandering, a +-0.15 id square wave and 20 LSB of vd noise: within 1 % of rs after 1751 samples from 0, then a 30 % rise followed within 1.1 % (rounding g instead of a floor removed a 1 % low bias) |
 | hfi | simulated salient PMSM at standstill, estimated frame off by -85 .. 85 degrees: angle error signal within 0.68 LSB and polarity signal within 0.78 LSB of the analytic response, fundamental current free of injection ripple, sign right everywhere |
 | rsv | exact against the definition (100k random inputs); simulated resolver, carrier at fs/8 shifted 25 degrees in the windings: mc_atan2(ys, yc) within 1.78 LSB of the angle at 72 standstill angles (the carrier ripple is common to both channels and cancels); an open sine winding drops mag below a quarter in 21 samples |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |

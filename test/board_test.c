@@ -1074,6 +1074,28 @@ int main(void)
     row("mras", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_rse_t rc = {16384, 4000, 12000, 0, 0, 0, 0}, ra = rc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 vd = in3[i].a, id = in3[i].b, iq = in3[i].c;
+            if ((i & 31) == 7)
+                vd = id = iq = (frac16)-32768;
+            rc.w = ra.w = err[i];
+            cmp16(mc_rse(&rc, vd, id, iq), ASM(mc_rse)(&ra, vd, id, iq));
+            cmp16(rc.vdh, ra.vdh);
+            cmp16(rc.err, ra.err);
+            cmp16((int16_t)rc.rs32, (int16_t)ra.rs32);
+            if ((i & 15) == 15) {
+                rc.lq = ra.lq = (i & 32) ? (frac16)-32768 : in3[i].c;
+                rc.mu = ra.mu = in3[i].a & 0x7fff;
+                rc.rs32 = ra.rs32 = (i & 64) ? 0x7fff0000L : (int32_t)err[i] << 8;
+            }
+        }
+        TIME(sink = mc_rse(&rc, in3[i_].a, in3[i_].b, in3[i_].c), cc);
+        TIME(sink = ASM(mc_rse)(&ra, in3[i_].a, in3[i_].b, in3[i_].c), ca);
+    }
+    row("rse", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

@@ -2228,6 +2228,64 @@ int main(void)
         if (bad || wrong)
             fail = 1;
     }
+    /* rse: random inputs and states against the definition; then a PMSM
+     * in steady state (rs 0.06, lq 0.5, w and iq wandering, id a +-0.15
+     * square wave, 20 LSB of noise on vd): from r = 0 the estimate must
+     * settle within 1 % of rs, then follow a 30 % rise (winding heating)
+     * with a small lag. */
+    {
+        long bad = 0;
+        uint32_t s = 2718;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 200000; k++) {
+            mc_rse_t e = {(frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), 0, 0, 0, 0};
+            e.rs32 = (int32_t)(((uint32_t)PLCG() << 16) | (uint32_t)(PLCG() & 0xffff));
+            if (k & 1)
+                e.rs32 &= 0x7fffffff;
+            frac16 vd = (frac16)PLCG(), id = (frac16)PLCG(), iq = (frac16)PLCG();
+            int32_t rs0 = e.rs32;
+            frac16 r = mc_rse(&e, vd, id, iq);
+            double wl = floor(2.0 * e.lq * e.w / 65536);
+            if (wl == 32768)
+                wl = -32768;
+            double r0 = floor(rs0 / 65536.0);
+            double a = 2.0 * r0 * id - 2.0 * wl * iq;
+            double vdh = floor(fmax(fmin(a, 2147483647.0), -2147483648.0) / 65536);
+            double er = fmax(fmin(vd - vdh, 32767), -32768);
+            double g = floor((2.0 * er * id + 32768) / 65536);
+            if (g == 32768)
+                g = -32768;
+            double v = fmax(fmin((double)rs0 + 2.0 * e.mu * g, 2147483647.0), 0);
+            bad += e.vdh != vdh || e.err != er || e.rs32 != v || r != floor(v / 65536);
+        }
+        mc_rse_t e = {16384, 4000, 0, 0, 0, 0, 0};
+        double rs = 1966, w = 0.5, iq = 0.2, lag = 0;
+        int settle = -1;
+        for (int n = 0; n < 40000; n++) {
+            w = fmin(fmax(w + ((PLCG() & 0xff) - 127.5) / 2e5, 0.2), 0.8);
+            iq = fmin(fmax(iq + ((PLCG() & 0xff) - 127.5) / 1e5, -0.5), 0.5);
+            double id = (n / 1000) & 1 ? -0.15 : 0.15;
+            if (n >= 10000)
+                rs = 1966 * (1 + 0.3 * fmin((n - 10000) / 20000.0, 1));
+            double vd = rs / 32768 * id - w * 0.5 * iq + ((PLCG() % 41) - 20) / 32768.0;
+            e.w = (frac16)lround(w * 32768);
+            frac16 r = mc_rse(&e, (frac16)lround(vd * 32768), (frac16)lround(id * 32768),
+                              (frac16)lround(iq * 32768));
+            if (n < 10000) {
+                if (fabs(r - rs) > 0.01 * rs)
+                    settle = -1;
+                else if (settle < 0)
+                    settle = n;
+            } else if (n >= 12000)
+                lag = fmax(lag, fabs(r - rs));
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (200k random); within 1 %% of rs after %d samples; "
+               "heating ramp followed within %.0f LSB (%.1f %%)\n", "rse", bad, settle, lag,
+               100 * lag / 1966);
+        if (bad || settle < 0 || settle > 5000 || lag > 0.02 * 1966)
+            fail = 1;
+    }
     /* sms: random inputs against the definition (x exact, dth within the
      * sine's 3.5 LSB scaled by thm, plus 1 for the floor); then an island
      * with a parallel RLC load tuned to fg = 50 Hz (f in units of 100 Hz,

@@ -584,6 +584,27 @@ typedef struct {
 frac16 mc_mras(mc_mras_t *m);
 frac16 mc_mras_asm(mc_mras_t *m);
 
+/* Online stator resistance estimate for a PMSM (ST MC SDK and Infineon
+ * track Rs for winding temperature and for the flux observers): an LMS fit
+ * of the steady-state d-axis voltage equation vd = rs id - w lq iq,
+ *   wl  = floor(2 lq w / 2^16),  r = rs32 >> 16,
+ *   vdh = sat16((2 r id - 2 wl iq) >> 16),  err = sat16(vd - vdh),
+ *   g   = floor((2 err id + 2^15) / 2^16)   (rounded: a floor here
+ *         would pull rs down by a constant),
+ *   rs32 = max(sat32(rs32 + 2 mu g), 0).
+ * Needs a d current (inject a small id, e.g. a slow square wave, when the
+ * motor runs at id = 0); the error then shrinks by about mu id^2 of
+ * itself per call (Q15 values, mu >= 0). vd is the commanded d voltage less the
+ * inverter error, filtered like id and iq. The caller writes w each call.
+ * Returns r. Word offsets: 0 lq, 1 mu, 2 w, 3 vdh, 4 err, 5 pad, 6 rs32. */
+typedef struct {
+    frac16 lq, mu, w, vdh, err;
+    int16_t pad;
+    frac32 rs32;
+} mc_rse_t;
+frac16 mc_rse(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
+frac16 mc_rse_asm(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
+
 /* Induction motor current model for indirect field orientation (TI
  * CUR_MOD, NXP AMCLIB ACIM rotor flux): magnetising current, slip and
  * the rotor-flux angle. Per call (id, iq: stator currents in the flux
