@@ -1144,6 +1144,32 @@ int main(void)
     row("llc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_psfb_t pc = {200, 1800, 120, -60, 400, -300, 1500, 3000, 0, 0, 0, 0}, pa = pc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 u = err[i], il = in3[i].a >> (i & 3);
+            if ((i & 63) == 9)
+                u = il = (i & 64) ? 32767 : (frac16)-32768;
+            cmp16(mc_psfb(&pc, u, il), ASM(mc_psfb)(&pa, u, il));
+            cmp16(pc.dta, pa.dta);
+            cmp16(pc.dtb, pa.dtb);
+            cmp16(pc.sren, pa.sren);
+            if ((i & 63) == 63) {
+                pc.phmin = pa.phmin = in3[i].a & 0x3fff;
+                pc.phspan = pa.phspan = in3[i].b & 0x3fff;
+                pc.dal = pa.dal = in3[i].c >> 2;
+                pc.das = pa.das = err[i] >> 2;
+                pc.dbl = pa.dbl = in3[i].b >> 2;
+                pc.dbs = pa.dbs = in3[i].a >> 2;
+                pc.sroff = pa.sroff = in3[i].c & 0x3fff;
+                pc.sron = pa.sron = pc.sroff + (err[i] & 0x1fff);
+            }
+        }
+        TIME(sink = mc_psfb(&pc, err[i_], in3[i_].a), cc);
+        TIME(sink = ASM(mc_psfb)(&pa, err[i_], in3[i_].a), ca);
+    }
+    row("psfb", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_dither_t dc = {1000, 40, 20, 3000, 0, 0xACE1, 0, 0}, da = dc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_dither(&dc, err[i]), ASM(mc_dither)(&da, err[i]));

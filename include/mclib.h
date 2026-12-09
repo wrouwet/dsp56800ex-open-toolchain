@@ -719,6 +719,28 @@ typedef struct {
 int16_t mc_llc(mc_llc_t *c, frac16 u);
 int16_t mc_llc_asm(mc_llc_t *c, frac16 u);
 
+/* Phase-shifted full bridge (TI PSFB DC-DC reference design, Infineon and
+ * Microchip PSFB notes): the phase shift between the leading and the
+ * lagging leg from the voltage/current controller, dead times that follow
+ * the load (the lagging leg has only the leakage inductance's energy for
+ * zero-voltage switching, so it needs a longer dead time at light load)
+ * and synchronous-rectifier enable with hysteresis on the load current:
+ *   phase = phmin + floor(max(u, 0) phspan / 2^15)
+ *   dta   = dal + floor(max(il, 0) das / 2^15)      (leading leg)
+ *   dtb   = dbl + floor(max(il, 0) dbs / 2^15)      (lagging leg)
+ *   sren: off when il < sroff, on when il > sron (sroff < sron)
+ * The spans may be negative (dead time falling with load); every result
+ * must fit in int16. Returns phase (timer ticks). Word offsets: 0 phmin,
+ * 1 phspan, 2 dal, 3 das, 4 dbl, 5 dbs, 6 sroff, 7 sron, 8 sren, 9 phase,
+ * 10 dta, 11 dtb. */
+typedef struct {
+    int16_t phmin, phspan, dal, das, dbl, dbs;
+    frac16 sroff, sron;
+    int16_t sren, phase, dta, dtb;
+} mc_psfb_t;
+int16_t mc_psfb(mc_psfb_t *p, frac16 u, frac16 il);
+int16_t mc_psfb_asm(mc_psfb_t *p, frac16 u, frac16 il);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

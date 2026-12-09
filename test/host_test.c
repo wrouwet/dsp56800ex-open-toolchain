@@ -1425,6 +1425,39 @@ int main(void)
             fail = 1;
 #undef DLCG
     }
+    /* PSFB: phase and both dead times against the definition for every u
+     * and il (negative spans for the dead times); a load current that
+     * falls slowly through the rectifier band with noise of 2/3 of the
+     * hysteresis must switch the rectifier off once and on once, never on
+     * the wrong side. */
+    {
+        mc_psfb_t p = {200, 1800, 120, -60, 400, -300, 1500, 3000, 1, 0, 0, 0};
+        long bad = 0;
+        for (int x = -32768; x < 32768; x++) {
+            mc_psfb(&p, (frac16)x, (frac16)x);
+            double c = x < 0 ? 0 : x;
+            bad += p.phase != 200 + floor(c * 1800 / 32768) || p.dta != 120 + floor(c * -60 / 32768)
+                || p.dtb != 400 + floor(c * -300 / 32768);
+        }
+        p.sren = 1;
+        uint32_t s = 31337;
+        int offs = 0, ons = 0, wrong = 0, prev = 1;
+        for (int k = 0; k < 8000; k++) {
+            int base = k < 4000 ? 5000 - k : k - 3000;          /* 5000 -> 1000 -> 5000 */
+            s = s * 1103515245u + 12345u;
+            int il = base + (int)((s >> 16) % 1001) - 500;
+            mc_psfb(&p, 10000, (frac16)il);
+            int en = p.sren;
+            offs += prev && !en;
+            ons += !prev && en;
+            wrong += (en && !prev && il <= 3000) || (!en && prev && il >= 1500);
+            prev = en;
+        }
+        printf("%-14s %ld mismatches (every u, il); rectifier band crossed down and up: %d off, %d on, "
+               "%d wrong switchings\n", "psfb", bad, offs, ons, wrong);
+        if (bad || offs != 1 || ons != 1 || wrong)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -1156,6 +1156,53 @@ ll_run:
         move.w  Y1,Y0
         rts
 
+; int16_t mc_psfb_asm(mc_psfb_t *p, frac16 u, frac16 il)
+; u in Y0, il in Y1; phase kept in R3, max(il, 0) in X0.
+mc_psfb_asm:
+        lsra    R2
+        move.w  #0,A
+        tst.w   Y0
+        tgt     Y0,A
+        move.w  A1,X0                   ; max(u, 0)
+        move.w  X:(R2+1),Y0             ; phspan
+        mpy     Y0,X0,A
+        move.w  X:(R2),Y0               ; phmin
+        add     A,Y0
+        move.w  Y0,X:(R2+9)             ; phase
+        move.w  Y0,R3
+        move.w  #0,A
+        tst.w   Y1
+        tgt     Y1,A
+        move.w  A1,X0                   ; max(il, 0)
+        move.w  X:(R2+3),Y0             ; das
+        mpy     Y0,X0,A
+        move.w  X:(R2+2),Y0             ; dal
+        add     A,Y0
+        move.w  Y0,X:(R2+10)            ; dta
+        move.w  X:(R2+5),Y0             ; dbs
+        mpy     Y0,X0,A
+        move.w  X:(R2+4),Y0             ; dbl
+        add     A,Y0
+        move.w  Y0,X:(R2+11)            ; dtb
+        move.w  X:(R2+8),Y1             ; sren
+        tst.w   Y1
+        beq     ps_off
+        move.w  X:(R2+6),Y0             ; sroff
+        cmp.w   Y0,X0
+        bge     ps_done
+        move.w  #0,Y1
+        bra     ps_store
+ps_off:
+        move.w  X:(R2+7),Y0             ; sron
+        cmp.w   Y0,X0
+        ble     ps_done
+        move.w  #1,Y1
+ps_store:
+        move.w  Y1,X:(R2+8)
+ps_done:
+        move.w  R3,Y0
+        rts
+
 ; frac16 mc_fal_asm(const mc_fal_t *c, frac16 e)
 ; e in Y0, kept in R3 for the sign; the tables are the C file's.
 mc_fal_asm:

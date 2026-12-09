@@ -64,6 +64,7 @@ Built and tested with the open toolchain
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_llc` | LLC resonant converter: switching period from the voltage loop, burst mode with hysteresis at light load |
+| `mc_psfb` | phase-shifted full bridge: phase shift from the controller, leading- and lagging-leg dead times that follow the load, synchronous-rectifier enable with hysteresis |
 | `mc_ilbal` | interleaved converter current sharing: per-phase duty trim against the phase average (2 or 4 phases) |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
@@ -146,6 +147,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
 | llc | 49 | 50 (the compiler finds essentially the same code) |
+| psfb | 88 | 74 |
 | ilbal (4 phases) | 987 | 212 |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
@@ -217,6 +219,7 @@ host):
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | llc | period exact for every u; a slow pass down and up through the burst band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
+| psfb | phase and both dead times exact for every u and il (negative dead-time spans); a slow pass down and up through the rectifier band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
 | ilbal | 0 mismatches against the definition (200k random cases, 1/2/4 phases, every shift); four phases with gains 0.8 .. 1.2: current spread 0.1200 -> 0.0403, ratio 0.336 against the predicted 1/3 |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
 | droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
