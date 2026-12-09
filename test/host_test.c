@@ -907,6 +907,43 @@ int main(void)
         }
         report("decouple", w, 1.5);
     }
+    /* deadbeat: an RL load whose voltage takes effect one sample late, a
+     * constant back EMF and steps of the reference. With the true model the
+     * current must sit on the reference from two samples after each step;
+     * with 1.3 L it must settle (overshooting), with 2.2 L it must not. */
+    {
+        double w = 0, rr = 0.1, ev = 0.1;
+        const double lest[] = {1.0, 1.3, 2.2};
+        for (int n = 0; n < 3; n++) {
+            double gl = 5 * lest[n];                   /* L/Ts of the model */
+            mc_dbeat_t c = {FRAC16(0.1), (frac16)lrint(32768 / gl), (frac16)lrint(gl * 4096), 3, 0};
+            double i = 0, ua = 0, late = 0, over = 0;
+            int settle = 0;
+            for (int k = 0; k < 240; k++) {
+                double ir = (k / 60) & 1 ? 0.15 : 0.25;  /* steps within the voltage */
+                int kk = k % 60;
+                frac16 is = (frac16)lrint(i * 32768);
+                frac16 u = mc_dbeat(&c, (frac16)lrint(ir * 32768), is, FRAC16(0.1));
+                i += 0.2 * (ua - rr * i - ev);         /* true Ts/L = 0.2 */
+                ua = q(u);
+                double err = fabs(i - ir) * 32768;     /* i at sample k + 1 */
+                if (k >= 60 && kk >= 1 && n == 0)
+                    w = fmax(w, err);
+                if (k >= 60 && err > 4)                /* on it from sample kk + 2 */
+                    settle = kk + 2 > settle ? kk + 2 : settle;
+                if (k >= 60)
+                    over = fmax(over, ((k / 60) & 1 ? ir - i : i - ir) * 32768);
+                if (kk >= 40)
+                    late = fmax(late, err);
+            }
+            printf("dbeat L x%.1f: on the reference %d samples after a step, overshoot %.0f LSB, late error %.1f LSB\n",
+                   lest[n], settle, over, late);
+            if ((n == 0 && settle > 2) || (n == 1 && (settle > 20 || over < 100)) ||
+                (n == 2 && late < 1000))
+                fail = 1;
+        }
+        report("dbeat", w, 4);
+    }
     /* atan2: against double, over a grid that covers every quadrant */
     {
         double w = 0;

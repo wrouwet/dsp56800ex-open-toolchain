@@ -548,6 +548,27 @@ int main(void)
     row("decouple", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        /* random parameters and states (saturating everywhere), every
+         * shift, and the extreme g d << 3 */
+        mc_dbeat_t dc = {0, 0, 0, 0, 0}, da;
+        for (int16_t i = 0; i < N; i++) {
+            dc.r = in3[i].c; dc.a = err[(i + 9) & (N - 1)]; dc.g = in2[i].alpha;
+            dc.sh = i & 3; dc.up = err[(i + 3) & (N - 1)];
+            frac16 ir = in3[i].a, is = in3[i].b, e = err[i];
+            if (i & 32)
+                ir >>= 3, is >>= 3, e >>= 3, dc.up >>= 3;
+            if ((i & 63) == 5)
+                dc.g = (frac16)-32768, dc.sh = 3, ir = (frac16)-32768, is = 32767;
+            da = dc;
+            cmp16(mc_dbeat(&dc, ir, is, e), ASM(mc_dbeat)(&da, ir, is, e));
+            cmp16(dc.up, da.up);
+        }
+        TIME(sink = mc_dbeat(&dc, in3[i_].a, in3[i_].b, err[i_]), cc);
+        TIME(sink = ASM(mc_dbeat)(&da, in3[i_].a, in3[i_].b, err[i_]), ca);
+    }
+    row("dbeat", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             frac16 y = in2[i].alpha, x = in2[i].beta;
             cmp16(mc_atan2(y, x), ASM(mc_atan2)(y, x));

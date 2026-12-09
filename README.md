@@ -45,6 +45,7 @@ Built and tested with the open toolchain
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_dbeat` | deadbeat (predictive) current control of one axis, PWM delay compensated |
 | `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
@@ -115,6 +116,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sqrt | 149 | 145 |
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
+| dbeat | 556 | 69 |
 | fw | 883 | 392 |
 | mtpa | 380 | 294 |
 | bemfdq | 2253 | 849 |
@@ -181,6 +183,7 @@ host):
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
+| dbeat | simulated RL load with back EMF and a one-sample PWM delay: on the reference exactly 2 samples after each step (within 1.5 LSB); with the inductance overestimated 1.3x it overshoots and settles in 12 samples, with 2.2x it oscillates, as predicted |
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |

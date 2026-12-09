@@ -1036,6 +1036,40 @@ mc_decouple_asm:
         move.w  A,X:(R3+1)              ; uq, saturated
         rts
 
+; frac16 mc_dbeat_asm(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e)
+; iref in Y0, i in Y1, e in A1; iref waits in R0.
+mc_dbeat_asm:
+        lsra    R2
+        move.w  Y0,R0                   ; iref
+        move.w  A1,X0                   ; e
+        move.w  X:(R2+4),A              ; up
+        move.w  X0,B
+        sub     B,A                     ; up - e
+        move.w  X:(R2),Y0               ; r
+        mpy     Y0,Y1,B
+        sub     B,A                     ; - r i
+        move.w  A,Y0                    ; v, saturated
+        move.w  Y1,A
+        move.w  X:(R2+1),Y1             ; a
+        mac     Y0,Y1,A                 ; i + a v
+        move.w  A,Y1                    ; ip, saturated
+        move.w  R0,A
+        move.w  Y1,B
+        sub     B,A
+        move.w  A,Y0                    ; d = sat(iref - ip)
+        move.w  X0,B                    ; e
+        move.w  X:(R2+2),X0             ; g
+        mpy     X0,Y0,A
+        move.w  X:(R2+3),X0             ; sh
+        rep     X0
+        asl     A                       ; g d << sh, all 36 bits
+        add     B,A
+        move.w  X:(R2),X0               ; r
+        mac     X0,Y1,A                 ; + r ip
+        move.w  A,Y0                    ; saturated
+        move.w  Y0,X:(R2+4)
+        rts
+
 ; frac16 mc_atan2_asm(frac16 y, frac16 x)
 ; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
 ; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.

@@ -384,6 +384,30 @@ typedef struct {
 void mc_decouple(const mc_decoup_t *k, mc_dq_t *u);
 void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u);
 
+/* Deadbeat (predictive) current control for one axis of an RL load, with
+ * the one-sample delay of the PWM update compensated (as in Infineon's and
+ * TI's predictive current control): the voltage computed at sample k is
+ * applied from k+1, so the current first moves one sample ahead under the
+ * previous output up, then the new voltage drives it to iref in one more
+ * sample. With a = Ts/L, g 2^sh = L/Ts and every sum floored,
+ *   v  = sat(up - e - r i),       ip = sat(i + a v),
+ *   d  = sat(iref - ip),
+ *   up = sat((g d << sh) + r ip + e),  returned.
+ * e is the back EMF plus the cross-coupling term of the axis (for a PMSM
+ * -w Lq iq on d and w (Ld id + psi) on q, see mc_decouple), r the
+ * resistance in voltage units per current unit; sh is 0..3. A step of iref
+ * is reached exactly two samples later when the model matches; an
+ * inductance estimate above the true one overshoots, and the loop is
+ * unstable from twice the true value. Word offsets: 0 r, 1 a, 2 g, 3 sh,
+ * 4 up (set to 0, or to the voltage already applied, at start). */
+typedef struct {
+    frac16 r, a, g;
+    int16_t sh;
+    frac16 up;
+} mc_dbeat_t;
+frac16 mc_dbeat(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e);
+frac16 mc_dbeat_asm(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e);
+
 /* Field weakening (AMCLIB_FW, TI / ST flux weakening): a PI controller on
  * the voltage margin gives the d-axis current reference,
  *   |u| = mc_sqrt(min(2 (ud^2 + uq^2), 2^31 - 1))  (Q15),

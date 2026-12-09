@@ -57,3 +57,15 @@ frac16 mc_mtpa(frac16 k, frac16 iq)
     int32_t id = (int32_t)k - r;
     return id < -32768 ? -32768 : id > 32767 ? 32767 : (frac16)id;
 }
+
+frac16 mc_dbeat(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e)
+{
+    /* current at the next sample, under the voltage applied now */
+    frac16 v = sat_q30(((int64_t)c->up - e) * 32768 - mc_mul(c->r, i));
+    frac16 ip = sat_q30((int64_t)i * 32768 + mc_mul(c->a, v));
+    int32_t d = (int32_t)iref - ip;
+    d = d > 32767 ? 32767 : d < -32768 ? -32768 : d;
+    /* the voltage that brings it to iref one sample later */
+    int64_t s = ((int64_t)mc_mul(c->g, (frac16)d) << c->sh) + mc_mul(c->r, ip) + (int64_t)e * 32768;
+    return c->up = sat_q30(s);
+}
