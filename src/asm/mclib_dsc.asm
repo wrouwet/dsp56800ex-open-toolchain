@@ -1203,6 +1203,68 @@ ps_done:
         move.w  R3,Y0
         rts
 
+; frac16 mc_adrc_asm(mc_adrc_t *a, frac16 r, frac16 y)
+; r in Y0 (kept in R3), y in Y1.
+mc_adrc_asm:
+        lsra    R2
+        move.w  Y0,R3                   ; r
+        move.l  X:(R2+10),A             ; z1
+        move.w  A1,X0
+        move.w  Y1,B
+        sub     X0,B
+        move.w  B,Y1                    ; e, saturated
+        move.w  Y1,X:(R2+9)
+        move.l  X:(R2+12),B             ; z2
+        add     B,A
+        move.w  X:(R2),X0               ; cb
+        move.w  X:(R2+8),Y0             ; u
+        mac     X0,Y0,A
+        move.w  X:(R2+1),X0             ; c2
+        mac     X0,Y1,A
+        sat     A,A
+        move.l  A10,X:(R2+10)           ; z1
+        move.w  X:(R2+2),X0             ; c3
+        mac     X0,Y1,B
+        sat     B,B
+        move.l  B10,X:(R2+12)           ; z2
+        move.w  B0,Y0                   ; z2 low
+        move.w  A1,X0                   ; z1 >> 16
+        move.w  R3,Y1
+        move.w  Y1,A
+        sub     X0,A
+        move.w  A,Y1                    ; r - z1, saturated
+        move.w  X:(R2+4),X0             ; kz
+        mpysu   X0,Y0,B
+        asr16   B,B
+        move.w  X:(R2+13),Y0            ; z2 high
+        mac     X0,Y0,B                 ; floor(2 kz z2 / 2^16)
+        move.w  X:(R2+3),X0             ; kp
+        mpy     X0,Y1,A
+        sub     B,A
+        sat     A,A
+        move.w  X:(R2+5),Y1             ; sh
+        tst.w   Y1
+        beq     ad_out
+ad_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     ad_shift
+ad_out:
+        move.w  A1,Y0
+        move.w  X:(R2+6),X0             ; umin
+        cmp.w   X0,Y0
+        bge     ad_lo
+        move.w  X0,Y0
+ad_lo:
+        move.w  X:(R2+7),X0             ; umax
+        cmp.w   X0,Y0
+        ble     ad_hi
+        move.w  X0,Y0
+ad_hi:
+        move.w  Y0,X:(R2+8)
+        rts
+
 ; frac16 mc_fal_asm(const mc_fal_t *c, frac16 e)
 ; e in Y0, kept in R3 for the sign; the tables are the C file's.
 mc_fal_asm:

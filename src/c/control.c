@@ -1,4 +1,4 @@
-/* PI controller, first-order IIR filter, NLPID gain (see mclib.h). 64-bit sums
+/* PI controller, first-order IIR filter, NLPID gain, ADRC (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -106,4 +106,33 @@ frac16 mc_fal(const mc_fal_t *c, frac16 e)
     int16_t f = (int16_t)(z & 32767), s = (int16_t)(-(z >> 15) - 1);
     frac16 y = (frac16)(lerp(mc_exp2_tab, f >> 9, f & 511, 9) >> s);
     return e < 0 ? (frac16)-y : y;
+}
+
+static int32_t sat32a(int64_t v)
+{
+    return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v;
+}
+
+static frac16 sat16a(int32_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+frac16 mc_adrc(mc_adrc_t *a, frac16 r, frac16 y)
+{
+    a->e = sat16a((int32_t)y - (frac16)(a->z1 >> 16));
+    a->z1 = sat32a((int64_t)a->z1 + a->z2 + 2 * ((int64_t)a->cb * a->u + (int64_t)a->c2 * a->e));
+    a->z2 = sat32a((int64_t)a->z2 + 2 * (int64_t)a->c3 * a->e);
+    frac16 ev = sat16a((int32_t)r - (frac16)(a->z1 >> 16));
+    int64_t t = (2 * (int64_t)a->kz * a->z2) >> 16;     /* kz z2 / 2^15, full z2 */
+    int32_t v = sat32a(2 * (int64_t)a->kp * ev - t);
+    for (int16_t k = 0; k < a->sh; k++)
+        v = sat32a(2 * (int64_t)v);
+    frac16 u = (frac16)(v >> 16);
+    if (u < a->umin)
+        u = a->umin;
+    if (u > a->umax)
+        u = a->umax;
+    a->u = u;
+    return u;
 }

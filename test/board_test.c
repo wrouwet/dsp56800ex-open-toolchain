@@ -597,6 +597,34 @@ int main(void)
     row("fal", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_adrc_t ac = {1638, 5243, 210, 410, 20480, 5, -26214, 26214, 0, 0, 0, 0}, aa = ac;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 r = err[i], y = in3[i].a;
+            if ((i & 63) == 21)
+                r = y = (i & 64) ? 32767 : (frac16)-32768;
+            if ((i & 31) == 0) {
+                ac.cb = aa.cb = in3[i].b;
+                ac.c2 = aa.c2 = in3[i].c;
+                ac.c3 = aa.c3 = err[i] >> 3;
+                ac.kp = aa.kp = in3[i].a;
+                ac.kz = aa.kz = in3[i].c;
+                ac.sh = aa.sh = (i >> 5) & 15;
+                ac.umin = aa.umin = -(in3[i].b & 0x7fff);
+                ac.umax = aa.umax = in3[i].c & 0x7fff;
+            }
+            cmp16(mc_adrc(&ac, r, y), ASM(mc_adrc)(&aa, r, y));
+            cmp16(ac.e, aa.e);
+            cmp16((int16_t)ac.z1, (int16_t)aa.z1);
+            cmp16((int16_t)(ac.z1 >> 16), (int16_t)(aa.z1 >> 16));
+            cmp16((int16_t)ac.z2, (int16_t)aa.z2);
+            cmp16((int16_t)(ac.z2 >> 16), (int16_t)(aa.z2 >> 16));
+        }
+        TIME(sink = mc_adrc(&ac, err[i_], in3[i_].a), cc);
+        TIME(sink = ASM(mc_adrc)(&aa, err[i_], in3[i_].a), ca);
+    }
+    row("adrc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_torque_t tk = {0, 0, 0};
         for (int16_t i = 0; i < N; i++) {
             tk.psi = err[i]; tk.dl = in3[i].c; tk.sh = i & 3;

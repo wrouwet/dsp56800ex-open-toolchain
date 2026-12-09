@@ -1012,6 +1012,79 @@ int main(void)
         if (worse)
             fail = 1;
     }
+    /* ADRC: a first-order plant y += g u + d per sample with g 20 % above
+     * the model's cb (0.05), wc h 0.02, wo h 0.08, u within +-0.15. The
+     * reference steps 0 -> 0.5; at sample 1500 a load disturbance d =
+     * -0.004 per sample appears; at 3000 the reference steps to 0.95,
+     * more than the clamped u can reach quickly (no windup: the overshoot
+     * after the saturated stretch must stay small). Overshoot, final error,
+     * disturbance dip and its recovery; plus random states against the
+     * definition. */
+    {
+        double cb = 0.05, g = 0.06, wc = 0.02, wo = 0.08;
+        int sh = 5;
+        mc_adrc_t a = {FRAC16(cb), FRAC16(2 * wo), FRAC16(wo * wo), FRAC16(wc / cb / 32), FRAC16(1 / cb / 32),
+                       (int16_t)sh, FRAC16(-0.15), FRAC16(0.15), 0, 0, 0, 0};
+        double y = 0, d = 0, over = 0, dip = 0, over2 = 0, fin1 = 0, fin2 = 0, fin3 = 0;
+        int rec = -1;
+        for (int k = 0; k < 4500; k++) {
+            double r = k < 3000 ? 0.5 : 0.95;
+            if (k == 1500)
+                d = -0.004;
+            frac16 u = mc_adrc(&a, FRAC16(r), (frac16)lrint(y * 32768));
+            y += g * u / 32768.0 + d;
+            if (k < 1500)
+                over = fmax(over, y - 0.5);
+            else if (k < 3000) {
+                dip = fmax(dip, 0.5 - y);
+                if (fabs(y - 0.5) > 0.002)
+                    rec = -1;
+                else if (rec < 0)
+                    rec = k - 1500;
+            } else
+                over2 = fmax(over2, y - 0.95);
+            if (k == 1499)
+                fin1 = fabs(y - 0.5);
+            if (k == 2999)
+                fin2 = fabs(y - 0.5);
+            if (k == 4499)
+                fin3 = fabs(y - 0.95);
+        }
+        uint32_t s = 8080;
+        long bad = 0;
+#define ALCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+        for (long k = 0; k < 100000; k++) {
+            mc_adrc_t b = {ALCG(), ALCG(), ALCG(), ALCG(), ALCG(), (int16_t)(ALCG() & 15), ALCG(), ALCG(), ALCG(), 0,
+                           (int32_t)((uint32_t)ALCG() << 16 | (uint16_t)ALCG()),
+                           (int32_t)((uint32_t)ALCG() << 16 | (uint16_t)ALCG())};
+            if (b.sh > 15)
+                b.sh = 15;
+            frac16 r = ALCG(), yy = ALCG();
+            if ((k & 63) == 3)
+                b.cb = b.c2 = b.c3 = b.kp = b.kz = b.u = r = yy = -32768, b.z1 = b.z2 = INT32_MAX;
+            double z1h = floor(b.z1 / 65536.0);
+            double e = fmax(-32768, fmin(32767, yy - z1h));
+            double z1 = b.z1 + (double)b.z2 + 2 * ((double)b.cb * b.u + (double)b.c2 * e);
+            z1 = fmax(-2147483648.0, fmin(2147483647.0, z1));
+            double z2 = fmax(-2147483648.0, fmin(2147483647.0, b.z2 + 2.0 * b.c3 * e));
+            double ev = fmax(-32768, fmin(32767, r - floor(z1 / 65536)));
+            double v = fmax(-2147483648.0, fmin(2147483647.0, 2 * (double)b.kp * ev - floor(2 * (double)b.kz * z2 / 65536)));
+            for (int j = 0; j < b.sh; j++)
+                v = fmax(-2147483648.0, fmin(2147483647.0, 2 * v));
+            double u = floor(v / 65536);
+            if (u < b.umin) u = b.umin;
+            if (u > b.umax) u = b.umax;
+            frac16 ru = mc_adrc(&b, r, yy);
+            bad += ru != u || b.u != u || b.e != e || b.z1 != z1 || b.z2 != z2;
+        }
+#undef ALCG
+        printf("%-14s %ld mismatches (100k random); step 0.5: overshoot %.4f, error %.5f; load step: dip %.4f, "
+               "back within 0.002 after %d samples, error %.5f; step to 0.95 through the u clamp: overshoot %.4f, "
+               "error %.5f\n", "adrc", bad, over, fin1, dip, rec, fin2, over2, fin3);
+        if (bad || over > 0.01 || fin1 > 0.0005 || fin2 > 0.0005 || fin3 > 0.0005 || over2 > 0.01 || rec < 0
+            || rec > 300)
+            fail = 1;
+    }
     /* fal (NLPID): every e against sign(e) |e|^alpha in double for several
      * alpha, the linear region against kd e 2^sh, continuity at delta. */
     {

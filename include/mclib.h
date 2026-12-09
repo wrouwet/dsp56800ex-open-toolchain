@@ -796,6 +796,31 @@ typedef struct {
 frac16 mc_fal(const mc_fal_t *c, frac16 e);
 frac16 mc_fal_asm(const mc_fal_t *c, frac16 e);
 
+/* Linear ADRC for a first-order plant y' = f + b0 u (Gao's bandwidth
+ * parameterisation; TI's motor-control ADRC speed loop, LADRC in the
+ * literature). A second-order extended state observer estimates y (z1)
+ * and the total disturbance f, scaled to a per-sample increment (z2 =
+ * f h); the control law cancels it:
+ *   e  = sat16(y - z1 >> 16)
+ *   z1 = sat32(z1 + z2 + 2 (cb u + c2 e)),  z2 = sat32(z2 + 2 c3 e)
+ *   v  = sat32(2 kp sat16(r - z1 >> 16) - floor(2 kz z2 / 2^16)),
+ *        then sh times v = sat32(2 v)
+ *   u  = clamp(sat16(v >> 16), umin, umax)      (fed back to the observer)
+ * with cb = h b0, c2 = 2 wo h, c3 = (wo h)^2, kp = wc h / cb / 2^sh,
+ * kz = 1 / cb / 2^sh (h the sample time, wo and wc the observer and
+ * controller bandwidths). Because the observer sees the clamped u there
+ * is no integrator windup. Needs 0 <= sh <= 15. Returns u. Word offsets:
+ * 0 cb, 1 c2, 2 c3, 3 kp, 4 kz, 5 sh, 6 umin, 7 umax, 8 u, 9 e,
+ * 10 z1, 12 z2 (longs). */
+typedef struct {
+    frac16 cb, c2, c3, kp, kz;
+    int16_t sh;
+    frac16 umin, umax, u, e;
+    frac32 z1, z2;
+} mc_adrc_t;
+frac16 mc_adrc(mc_adrc_t *a, frac16 r, frac16 y);
+frac16 mc_adrc_asm(mc_adrc_t *a, frac16 r, frac16 y);
+
 /* ---- power measurement (TI POWER_MEAS_SINE_ANALYZER) ---- */
 /* Exponential averages (time constant about 2^sh samples, sh 0..15) of
  * v^2, i^2 and v i in Q30: acc += (x - acc) / 2^sh, rounded toward minus
