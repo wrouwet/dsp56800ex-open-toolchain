@@ -1,4 +1,4 @@
-/* BEMF, sliding-mode and flux observers (see mclib.h). */
+/* BEMF, sliding-mode and flux observers, HFI demodulation (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -79,4 +79,16 @@ frac16 mc_curmod(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr)
     c->we = we > 32767 ? 32767 : we < -32768 ? -32768 : (frac16)we;
     c->theta = (frac16)(uint16_t)((uint16_t)c->theta + (uint16_t)c->we);
     return c->theta;
+}
+
+frac16 mc_hfi(mc_hfi_t *h, const mc_dq_t *i)
+{
+    int32_t dd = (int32_t)i->d - h->prev.d, dq = (int32_t)i->q - h->prev.q;
+    h->ifund.d = (frac16)(((int32_t)i->d + h->prev.d) >> 1);
+    h->ifund.q = (frac16)(((int32_t)i->q + h->prev.q) >> 1);
+    h->dmag = sat16(h->sgn >= 0 ? dd : -dd);
+    h->err = sat16(h->sgn >= 0 ? dq : -dq);
+    h->prev = *i;
+    h->sgn = (int16_t)-h->sgn;
+    return h->sgn >= 0 ? h->vh : (frac16)-h->vh;
 }

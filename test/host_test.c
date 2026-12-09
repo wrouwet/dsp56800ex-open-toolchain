@@ -1553,6 +1553,47 @@ int main(void)
         if (wimr > 1 || wws > 1.5 || thbad)
             fail = 1;
     }
+    /* HFI: a salient PMSM at standstill (Ts/Ld 0.5, Ts/Lq 0.25 per unit,
+     * no resistance), the estimated frame off by dtheta, a constant
+     * fundamental current; err and dmag against the analytic response,
+     * ifund constant. */
+    {
+        double we = 0, wd = 0, wf = 0, yd = 0.5, yq = 0.25;
+        int signbad = 0;
+        for (int dg = -85; dg <= 85; dg += 5) {
+            double th = 0.7, dl = dg * M_PI / 180, te = th - dl;
+            double ia = 0.2 * cos(te) - 0.1 * sin(te), ib = 0.2 * sin(te) + 0.1 * cos(te);
+            mc_hfi_t h = {FRAC16(0.05), 1, {0, 0}, {0, 0}, 0, 0};
+            double fd0 = 0, fq0 = 0;
+            for (int k = 0; k < 40; k++) {
+                double id = ia * cos(te) + ib * sin(te), iq = -ia * sin(te) + ib * cos(te);
+                mc_dq_t i = {(frac16)lrint(id * 32768), (frac16)lrint(iq * 32768)};
+                frac16 vo = mc_hfi(&h, &i);
+                if (k >= 4) {
+                    double ee = q(h.vh) * (yd - yq) / 2 * sin(2 * dl);
+                    double ed = q(h.vh) * (yd * cos(dl) * cos(dl) + yq * sin(dl) * sin(dl));
+                    we = fmax(we, fabs(h.err - ee * 32768));
+                    wd = fmax(wd, fabs(h.dmag - ed * 32768));
+                    if (k == 4)
+                        fd0 = h.ifund.d, fq0 = h.ifund.q;
+                    wf = fmax(wf, fmax(fabs(h.ifund.d - fd0), fabs(h.ifund.q - fq0)));
+                    if (abs(dg) >= 5 && (h.err > 0) != (dg > 0))
+                        signbad++;
+                }
+                /* apply sgn vh on the estimated d axis for one period */
+                double vd = q(vo), va = vd * cos(te), vb = vd * sin(te);
+                double vdr = va * cos(th) + vb * sin(th), vqr = -va * sin(th) + vb * cos(th);
+                double dd = yd * vdr, dq = yq * vqr;
+                ia += dd * cos(th) - dq * sin(th);
+                ib += dd * sin(th) + dq * cos(th);
+            }
+        }
+        printf("%-14s err within %.2f LSB, dmag within %.2f LSB of the analytic response "
+               "(dtheta -85 .. 85 deg); ifund steady within %.0f LSB; %d sign errors\n",
+               "hfi", we, wd, wf, signbad);
+        if (we > 1.5 || wd > 1.5 || wf > 1 || signbad)
+            fail = 1;
+    }
     /* LUT2D: against exact bilinear interpolation of the table in double
      * (random full-range tables, several sizes; the floor in each of the
      * three steps), and a 33 x 17 map of a smooth function against it */

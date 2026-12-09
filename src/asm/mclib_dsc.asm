@@ -1229,6 +1229,48 @@ fa_pow:
 fa_pos:
         rts
 
+; frac16 mc_hfi_asm(mc_hfi_t *h, const mc_dq_t *i)
+mc_hfi_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+1),X0             ; sgn
+        move.w  X:(R3),Y0               ; id
+        move.w  X:(R2+2),B              ; previous id
+        move.w  Y0,A
+        add     B,A
+        asr     A
+        move.w  A1,X:(R2+4)             ; fundamental d
+        move.w  Y0,A
+        sub     B,A                     ; dd
+        move.w  Y0,X:(R2+2)
+        tst.w   X0
+        bge     hf_d
+        neg     A
+hf_d:
+        move.w  A,X:(R2+7)              ; dmag, saturated
+        move.w  X:(R3+1),Y0             ; iq
+        move.w  X:(R2+3),B
+        move.w  Y0,A
+        add     B,A
+        asr     A
+        move.w  A1,X:(R2+5)             ; fundamental q
+        move.w  Y0,A
+        sub     B,A                     ; dq
+        move.w  Y0,X:(R2+3)
+        tst.w   X0
+        bge     hf_q
+        neg     A
+hf_q:
+        move.w  A,X:(R2+6)              ; err, saturated
+        neg     X0
+        move.w  X0,X:(R2+1)
+        move.w  X:(R2),Y0               ; vh
+        tst.w   X0
+        bge     hf_v
+        neg     Y0
+hf_v:
+        rts
+
 ; frac16 mc_atan2_asm(frac16 y, frac16 x)
 ; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
 ; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.

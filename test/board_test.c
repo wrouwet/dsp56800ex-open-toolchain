@@ -874,6 +874,27 @@ int main(void)
     row("curmod", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_hfi_t hc = {3000, 1, {0, 0}, {0, 0}, 0, 0}, ha = hc;
+        for (int16_t i = 0; i < N; i++) {
+            mc_dq_t id = {err[i], in3[i].a};
+            if ((i & 63) == 17)
+                id.d = id.q = (i & 64) ? 32767 : (frac16)-32768;   /* full-scale steps */
+            if ((i & 31) == 0)
+                hc.vh = ha.vh = in3[i].b & 0x7fff;
+            cmp16(mc_hfi(&hc, &id), ASM(mc_hfi)(&ha, &id));
+            cmp16(hc.err, ha.err);
+            cmp16(hc.dmag, ha.dmag);
+            cmp16(hc.ifund.d, ha.ifund.d);
+            cmp16(hc.ifund.q, ha.ifund.q);
+            cmp16(hc.sgn, ha.sgn);
+        }
+        mc_dq_t id = {err[3], in3[3].a};
+        TIME(sink = mc_hfi(&hc, &id), cc);
+        TIME(sink = ASM(mc_hfi)(&ha, &id), ca);
+    }
+    row("hfi", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

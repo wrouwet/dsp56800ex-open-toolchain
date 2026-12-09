@@ -555,6 +555,28 @@ typedef struct {
 frac16 mc_curmod(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr);
 frac16 mc_curmod_asm(mc_curmod_t *c, frac16 id, frac16 iq, frac16 wr);
 
+/* Square-wave high-frequency injection, demodulation (sensorless PMSM at
+ * standstill and low speed, as in NXP's and TI's HFI): a d-axis voltage of
+ * +/- vh in the estimated frame, flipped every sample. With i the current
+ * measured in the estimated frame and sgn the sign of the injection that
+ * acted since the previous sample,
+ *   err   = sat(sgn (iq - iq_prev))  ~ vh Ts (1/Ld - 1/Lq) / 2 sin(2 dtheta),
+ *   dmag  = sat(sgn (id - id_prev))  ~ vh Ts (cos^2/Ld + sin^2/Lq),
+ *   ifund = floor((i + i_prev) / 2)  (the fundamental, without the ripple),
+ * then sgn flips and the new injection sgn vh is returned (add it to ud).
+ * err drives an angle tracker (mc_ato) to dtheta = 0; dmag, larger when
+ * the d axis points at the magnet's north pole (saturation), settles the
+ * 180 degree ambiguity. vh >= 0; set sgn to 1 at start. Word offsets: 0 vh,
+ * 1 sgn, 2 prev (d, q), 4 ifund (d, q), 6 err, 7 dmag. */
+typedef struct {
+    frac16 vh;
+    int16_t sgn;
+    mc_dq_t prev, ifund;
+    frac16 err, dmag;
+} mc_hfi_t;
+frac16 mc_hfi(mc_hfi_t *h, const mc_dq_t *i);
+frac16 mc_hfi_asm(mc_hfi_t *h, const mc_dq_t *i);
+
 /* ---- DC-bus ripple elimination (GMCLIB_ElimDcBusRip, TI SVGEN ripple
  * compensation) ---- */
 /* out = in * mod / udc per component (mod, udc Q15, udc > 0): the voltage
