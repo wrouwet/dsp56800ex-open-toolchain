@@ -574,6 +574,23 @@ int main(void)
     row("decouple", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_torque_t tk = {0, 0, 0};
+        for (int16_t i = 0; i < N; i++) {
+            tk.psi = err[i]; tk.dl = in3[i].c; tk.sh = i & 3;
+            if ((i & 63) == 9)
+                tk.psi = 32767, tk.dl = (frac16)-32768;
+            mc_dq_t id = {in2[i].alpha, err[(i + 13) & (N - 1)]};
+            if ((i & 63) == 9)
+                id.d = (frac16)-32768, id.q = (frac16)-32768;
+            cmp16(mc_torque(&tk, &id), ASM(mc_torque)(&tk, &id));
+        }
+        mc_dq_t id = {in2[0].alpha, err[1]};
+        TIME(sink = mc_torque(&tk, &id), cc);
+        TIME(sink = ASM(mc_torque)(&tk, &id), ca);
+    }
+    row("torque", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         /* random parameters and states (saturating everywhere), every
          * shift, and the extreme g d << 3 */
         mc_dbeat_t dc = {0, 0, 0, 0, 0}, da;

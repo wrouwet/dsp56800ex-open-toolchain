@@ -449,6 +449,20 @@ frac16 mc_fw_asm(mc_fw_t *f, const mc_dq_t *u);
 frac16 mc_mtpa(frac16 k, frac16 iq);
 frac16 mc_mtpa_asm(frac16 k, frac16 iq);
 
+/* PMSM electromagnetic torque estimate (ST MC SDK, TI FOC torque
+ * estimation): Te = 3/2 p (psi + (Ld - Lq) id) iq. With psi and
+ * dl = Ld - Lq scaled together (dl < 0 for an interior PMSM),
+ *   f  = sat(psi + floor(dl id / 2^15)),
+ *   Te = sat(floor(f iq 2^sh / 2^15)),  sh 0..3,
+ * so the caller folds 3/2 p and the torque scale into psi, dl and sh.
+ * Word offsets: 0 psi, 1 dl, 2 sh. */
+typedef struct {
+    frac16 psi, dl;
+    int16_t sh;
+} mc_torque_t;
+frac16 mc_torque(const mc_torque_t *k, const mc_dq_t *i);
+frac16 mc_torque_asm(const mc_torque_t *k, const mc_dq_t *i);
+
 /* ---- BEMF observer in the estimated dq frame (AMCLIB_PMSMBemfObsrvDQ,
  * TI/ST sensorless FOC) ---- */
 /* A current model of the motor runs beside it; PI controllers on the

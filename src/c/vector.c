@@ -69,3 +69,9 @@ frac16 mc_dbeat(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e)
     int64_t s = ((int64_t)mc_mul(c->g, (frac16)d) << c->sh) + mc_mul(c->r, ip) + (int64_t)e * 32768;
     return c->up = sat_q30(s);
 }
+
+frac16 mc_torque(const mc_torque_t *k, const mc_dq_t *i)
+{
+    frac16 f = sat_q30((int64_t)k->psi * 32768 + mc_mul(k->dl, i->d));
+    return sat_q30((int64_t)mc_mul(f, i->q) << k->sh);
+}

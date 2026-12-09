@@ -1108,6 +1108,24 @@ mc_dbeat_asm:
         move.w  Y0,X:(R2+4)
         rts
 
+; frac16 mc_torque_asm(const mc_torque_t *k, const mc_dq_t *i)
+mc_torque_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R3),Y0               ; id
+        move.w  X:(R2+1),X0             ; dl
+        mpy     X0,Y0,A
+        move.w  X:(R2),B                ; psi
+        add     B,A
+        move.w  A,Y0                    ; f, saturated
+        move.w  X:(R3+1),Y1             ; iq
+        mpy     Y0,Y1,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  A,Y0                    ; saturated
+        rts
+
 ; frac16 mc_atan2_asm(frac16 y, frac16 x)
 ; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
 ; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.

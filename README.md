@@ -46,6 +46,7 @@ Built and tested with the open toolchain
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_torque` | PMSM / IPMSM electromagnetic torque estimate (magnet and reluctance torque) |
 | `mc_dbeat` | deadbeat (predictive) current control of one axis, PWM delay compensated |
 | `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
@@ -118,6 +119,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sqrt | 149 | 145 |
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
+| torque | 339 | 51 |
 | dbeat | 556 | 69 |
 | fw | 883 | 392 |
 | mtpa | 380 | 294 |
@@ -185,6 +187,7 @@ host):
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
+| torque | 1.92 LSB (in units of 2^sh LSB; 400k random cases, every shift); the MTPA point from mc_mtpa gives more torque than its neighbours on the same current circle (12 currents) |
 | dbeat | simulated RL load with back EMF and a one-sample PWM delay: on the reference exactly 2 samples after each step (within 1.5 LSB); with the inductance overestimated 1.3x it overshoots and settles in 12 samples, with 2.2x it oscillates, as predicted |
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |

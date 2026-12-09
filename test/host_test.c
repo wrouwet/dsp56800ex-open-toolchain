@@ -974,6 +974,44 @@ int main(void)
         }
         report("dbeat", w, 4);
     }
+    /* torque: against (psi + dl id) iq 2^sh in double over random currents
+     * (every shift, saturation checked); for an interior PMSM, the MTPA
+     * point of mc_mtpa gives the most torque on its current circle. */
+    {
+        double w = 0;
+        uint32_t s = 12345;
+#define TRND() (s = s * 1103515245u + 12345u, (frac16)(s >> 16))
+        for (int n = 0; n < 400000; n++) {
+            mc_torque_t k = {TRND(), TRND(), n & 3};
+            mc_dq_t i = {TRND(), TRND()};
+            double f = q(k.psi) + q(k.dl) * q(i.d);
+            double t = fmax(-1, fmin(f, 32767 / 32768.0)) * q(i.q) * (1 << k.sh);
+            frac16 r = mc_torque(&k, &i);
+            if (fabs(t) < 0.999)
+                w = fmax(w, fabs(q(r) - t) * 32768 / (1 << k.sh));
+            else if (fabs(t) >= 1 && ((t > 0 && r != 32767) || (t < 0 && r != -32768)))
+                fail = 1;
+        }
+#undef TRND
+        report("torque", w, 2.0);
+        /* psi 0.25, Lq - Ld 0.5: k = psi / (2 (Lq - Ld)) = 0.25 */
+        mc_torque_t k = {8192, -16384, 0};
+        int worse = 0;
+        for (int iq = 2000; iq <= 24000; iq += 2000) {
+            mc_dq_t m = {mc_mtpa(8192, (frac16)iq), (frac16)iq};
+            double mag = hypot(m.d, m.q), a0 = atan2(m.q, m.d);
+            frac16 tm = mc_torque(&k, &m);
+            for (int j = -1; j <= 1; j += 2) {
+                double a = a0 + j * 0.05;
+                mc_dq_t o = {(frac16)lrint(mag * cos(a)), (frac16)lrint(mag * sin(a))};
+                worse += mc_torque(&k, &o) > tm;
+            }
+        }
+        printf("%-14s MTPA point beats +/-0.05 rad on its current circle: %d of 24 exceptions\n",
+               "torque", worse);
+        if (worse)
+            fail = 1;
+    }
     /* atan2: against double, over a grid that covers every quadrant */
     {
         double w = 0;
