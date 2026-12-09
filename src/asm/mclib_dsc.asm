@@ -3356,6 +3356,61 @@ mc_vsg_asm:
         move.w  A1,Y0                   ; theta
         rts
 
+; frac16 mc_rc_asm(mc_rc_t *r, frac16 *buf, frac16 e)
+; mc_rc_t, word offsets: 0 len, 1 m, 2 qg, 3 kr, 4 k, 5 u (holds e first).
+; Indexes in Y0, stepped by rc_inc (X0 = len).
+mc_rc_asm:
+        lsra    R2
+        lsra    R3
+        move.w  Y0,X:(R2+5)             ; e
+        move.w  X:(R2),X0               ; len
+        move.w  X:(R2+4),Y0             ; k
+        move.w  Y0,N
+        move.w  X:(R3+N),A              ; b0
+        bsr     rc_inc
+        move.w  Y0,N
+        move.w  X:(R3+N),B              ; b1
+        add     B,A
+        add     B,A
+        bsr     rc_inc
+        move.w  Y0,N
+        move.w  X:(R3+N),B              ; b2
+        add     B,A
+        asr     A
+        asr     A
+        move.w  A1,Y1                   ; f
+        move.w  X:(R2+2),X0             ; qg
+        mpy     X0,Y1,A
+        move.w  X:(R2+3),X0             ; kr
+        move.w  X:(R2+5),Y1             ; e
+        mac     X0,Y1,A                 ; w in A
+        move.w  X:(R2),X0               ; len
+        move.w  X:(R2+4),Y0             ; k
+        move.w  X:(R2+1),Y1             ; m
+        add     Y1,Y0
+        cmp.w   X0,Y0
+        blt     rc_m
+        sub     X0,Y0
+rc_m:
+        bsr     rc_inc
+        move.w  Y0,N
+        move.w  X:(R3+N),Y1             ; u
+        move.w  Y1,X:(R2+5)
+        move.w  X:(R2+4),Y0             ; k
+        move.w  Y0,N
+        move.w  A,X:(R3+N)              ; buf[k] = w, saturating
+        bsr     rc_inc
+        move.w  Y0,X:(R2+4)
+        move.w  Y1,Y0
+        rts
+rc_inc:
+        add.w   #1,Y0
+        cmp.w   X0,Y0
+        blt     rc_ok
+        sub     X0,Y0
+rc_ok:
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

@@ -28,6 +28,7 @@ Built and tested with the open toolchain
 | `mc_phvolt` | phase voltages (alpha-beta) from the duty cycles and the bus voltage, the voltage input of observers |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
+| `mc_rc` | plug-in repetitive controller: internal model of every harmonic of an N-sample period, zero-phase Q filter, phase lead, caller-supplied delay buffer |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_foldback` | foldback: a limit derated linearly above a threshold (temperature, speed, bus voltage), with a floor |
@@ -119,6 +120,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
 | pr | 655 | 82 |
+| rc | 468 | 169 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
 | foldback | 39 | 39 |
@@ -215,6 +217,7 @@ host):
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | pr | resonance at 200.10 samples per period for 200.08 expected (50 Hz at 10 kHz), amplitude x 1.0001 after 20 periods; closed loop with a first-order plant: steady error 0.0006 at 50 Hz and 0.0004 after a change to 60 Hz (P alone: 0.34); output and states stay within lim |
+| rc | exact against the definition (100k random buffers, lengths, leads and states); voltage loop with a first-order plant and a 5th + 7th + 11th harmonic disturbance (200 samples per period): RMS error 0.0035 after 100 periods against 0.22 with P only (63x lower) |
 | revup | exact: the speed reaches the target after ceil(W / acc) samples on the ramp, the angle is the exact sum (and the double integral, wrapped); reverses to a negative target |
 | amerge | exact against the definition (300k inputs); lam 0 gives a, 32767 b within 1 LSB; across the wrap it takes the short way |
 | iir1, ema | within the expected truncation of the fixed-point recursion |

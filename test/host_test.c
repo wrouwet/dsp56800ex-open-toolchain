@@ -2442,6 +2442,62 @@ int main(void)
         if (bad || over > 0.15 * 16384 || perr > 30 || fabs(slope - 37.5) > 0.1 || fabs(droop - droopx) > 30)
             fail = 1;
     }
+    /* rc: random buffers and states against the definition; then a
+     * voltage loop (plant y' = 0.8 y + 0.2 u, P gain 1, N = 200 samples
+     * per period) with a 0.6 sine reference and a disturbance of 5th, 7th
+     * and 11th harmonics (0.1 each): with the repetitive controller added
+     * (qg 1, kr 0.6, lead 2) the RMS error after 100 periods must drop
+     * below 1/40 of the P-only error (the Q filter leaves a little of the
+     * 11th). */
+    {
+        long bad = 0;
+        uint32_t s = 6150;
+        static frac16 buf[64], ref[64];
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 100000; k++) {
+            mc_rc_t r;
+            r.len = 3 + PLCG() % 62;
+            r.m = PLCG() % (r.len - 1);
+            r.qg = (frac16)PLCG();
+            r.kr = (frac16)PLCG();
+            r.k = PLCG() % r.len;
+            for (int j = 0; j < r.len; j++)
+                buf[j] = ref[j] = (frac16)PLCG();
+            frac16 e = (frac16)PLCG();
+            int k0 = r.k, n = r.len;
+            frac16 u = mc_rc(&r, buf, e);
+            double f = floor((ref[k0] + 2.0 * ref[(k0 + 1) % n] + ref[(k0 + 2) % n]) / 4);
+            double w = floor(fmax(fmin(2.0 * r.qg * f + 2.0 * r.kr * e, 2147483647.0), -2147483648.0) / 65536);
+            frac16 ue = ref[(k0 + 1 + r.m) % n];
+            ref[k0] = (frac16)w;
+            bad += u != ue || r.u != ue || r.k != (k0 + 1) % n || memcmp(buf, ref, sizeof buf) != 0;
+        }
+#undef PLCG
+        double rms[2];
+        for (int run = 0; run < 2; run++) {
+            static frac16 b[201];
+            memset(b, 0, sizeof b);
+            mc_rc_t r = {201, 2, 32767, 19661, 0, 0};
+            double y = 0, se = 0;
+            for (int n = 0; n < 200 * 120; n++) {
+                double ph = 2 * M_PI * (n % 200) / 200;
+                double rf = 0.6 * sin(ph);
+                double d = 0.1 * (sin(5 * ph) + sin(7 * ph + 1) + sin(11 * ph + 2));
+                double e = rf - y;
+                frac16 eq = (frac16)lround(e * 32768);
+                double u = e + (run ? q(mc_rc(&r, b, eq)) : 0);
+                y = 0.8 * y + 0.2 * u + 0.2 * d;
+                if (n >= 200 * 100)
+                    se += e * e;
+            }
+            rms[run] = sqrt(se / (200 * 20));
+        }
+        printf("%-14s %ld mismatches (100k random); 5th/7th/11th harmonic disturbance: RMS error "
+               "%.4f with P only, %.5f with the repetitive controller (%.0fx lower)\n", "rc", bad,
+               rms[0], rms[1], rms[0] / rms[1]);
+        if (bad || rms[1] * 40 > rms[0])
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one

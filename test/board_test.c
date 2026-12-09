@@ -1389,6 +1389,30 @@ int main(void)
     row("vsg", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 bc[40], ba[40];
+        mc_rc_t rc = {40, 2, 32767, 19661, 0, 0}, ra = rc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 e = err[i];
+            if ((i & 31) == 9)
+                e = (i & 32) ? 32767 : (frac16)-32768;
+            cmp16(mc_rc(&rc, bc, e), ASM(mc_rc)(&ra, ba, e));
+            cmp16(rc.k, ra.k);
+            if ((i & 63) == 63) {
+                for (int16_t j = 0; j < 40; j++)
+                    cmp16(bc[j], ba[j]);
+                rc.len = ra.len = 3 + (in3[i].a & 0x7fff) % 38;
+                rc.m = ra.m = (in3[i].b & 0x7fff) % (rc.len - 1);
+                rc.k = ra.k = (in3[i].c & 0x7fff) % rc.len;
+                rc.qg = ra.qg = in3[i].a;
+                rc.kr = ra.kr = (i & 64) ? (frac16)-32768 : in3[i].b;
+            }
+        }
+        TIME(sink = mc_rc(&rc, bc, err[i_]), cc);
+        TIME(sink = ASM(mc_rc)(&ra, ba, err[i_]), ca);
+    }
+    row("rc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;

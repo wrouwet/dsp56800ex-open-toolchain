@@ -241,6 +241,29 @@ typedef struct {
 frac16 mc_pr(mc_pr_t *p, frac16 e);
 frac16 mc_pr_asm(mc_pr_t *p, frac16 e);
 
+/* Plug-in repetitive controller (UPS and grid-inverter harmonic
+ * compensation, as in TI's digital-power inverter designs): an internal
+ * model of every harmonic of a period of N = len - 1 samples,
+ *   w[n] = qg Q(w[n-N]) + kr e[n],   u[n] = w[n - N + m],
+ * Q(z) = (z^-1 + 2 + z) / 4 a zero-phase low-pass that keeps the loop
+ * robust at high harmonics, m samples of phase lead for the plant's delay.
+ * buf (len words, zero at start) holds w[n-N-1] .. w[n-1] circularly,
+ * oldest at k. With bj = buf[(k + j) mod len]:
+ *   f = floor((b0 + 2 b1 + b2) / 4),
+ *   w = sat16((2 qg f + 2 kr e) >> 16),
+ *   u = buf[(k + 1 + m) mod len],  buf[k] = w,  k = (k + 1) mod len.
+ * len >= 3, 0 <= m <= len - 2. Add u to the output of the main
+ * controller (P or PI). Returns u. Word offsets: 0 len, 1 m, 2 qg, 3 kr,
+ * 4 k, 5 u. */
+typedef struct {
+    int16_t len, m;
+    frac16 qg, kr;
+    int16_t k;
+    frac16 u;
+} mc_rc_t;
+frac16 mc_rc(mc_rc_t *r, frac16 *buf, frac16 e);
+frac16 mc_rc_asm(mc_rc_t *r, frac16 *buf, frac16 e);
+
 /* ---- filters (GDFLIB_FilterIIR1 / TI DCL_DF11) ---- */
 /* First-order IIR: y = b0 x + b1 x1 + a1 y1, coefficients Q15 / 2
  * (b0, b1, a1 as Q14: |coefficient| < 2), state Q15. */

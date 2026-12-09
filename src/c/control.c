@@ -1,4 +1,5 @@
-/* PI controller, first-order IIR filter, NLPID gain, ADRC (see mclib.h). 64-bit sums
+/* PI controller, first-order IIR filter, NLPID gain, ADRC, repetitive
+ * controller (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -135,4 +136,21 @@ frac16 mc_adrc(mc_adrc_t *a, frac16 r, frac16 y)
         u = a->umax;
     a->u = u;
     return u;
+}
+
+frac16 mc_rc(mc_rc_t *r, frac16 *buf, frac16 e)
+{
+    int16_t n = r->len, k = r->k;
+    int16_t i1 = k + 1 == n ? 0 : k + 1, i2 = i1 + 1 == n ? 0 : i1 + 1;
+    int32_t f = ((int32_t)buf[k] + 2 * (int32_t)buf[i1] + buf[i2]) >> 2;
+    int64_t a = 2 * (int64_t)r->qg * f + 2 * (int64_t)r->kr * e;
+    a = a > INT32_MAX ? INT32_MAX : a < INT32_MIN ? INT32_MIN : a;
+    int16_t io = k + r->m;
+    if (io >= n)
+        io -= n;
+    io = io + 1 == n ? 0 : io + 1;
+    r->u = buf[io];
+    buf[k] = (frac16)(a >> 16);
+    r->k = i1;
+    return r->u;
 }
