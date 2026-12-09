@@ -948,6 +948,39 @@ int main(void)
     row("notch", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_goertzel_t gc = {0, 0, 2045222520L, 654032292L, 11}, ga = gc;     /* w = 2 pi 0.05 */
+        mc_goertzel_t hc = {0, 0, -2147418112L, 16777216L, 0}, ha = hc;    /* w near pi, saturates */
+        for (int16_t i = 0; i < N * 2; i++) {
+            frac16 x = err[i & (N - 1)];
+            mc_goertzel(&gc, x);
+            ASM(mc_goertzel)(&ga, x);
+            mc_goertzel(&hc, i & 1 ? 32767 : (frac16)-32768);
+            ASM(mc_goertzel)(&ha, i & 1 ? 32767 : (frac16)-32768);
+            if (gc.s1 != ga.s1 || gc.s2 != ga.s2 || hc.s1 != ha.s1 || hc.s2 != ha.s2)
+                bad++;
+            if ((i & 15) == 15) {
+                mc_goertzel_get(&gc, &o2c);
+                ASM(mc_goertzel_get)(&ga, &o2a);
+                cmp16(o2c.alpha, o2a.alpha);
+                cmp16(o2c.beta, o2a.beta);
+                mc_goertzel_get(&hc, &o2c);
+                ASM(mc_goertzel_get)(&ha, &o2a);
+                cmp16(o2c.alpha, o2a.alpha);
+                cmp16(o2c.beta, o2a.beta);
+            }
+            if (i == N) {                               /* restart at another frequency */
+                gc.s1 = gc.s2 = ga.s1 = ga.s2 = 0;
+                gc.c = ga.c = ((frac32)in3[i & (N - 1)].a << 16) | (uint16_t)err[3];
+                gc.sn = ga.sn = ((frac32)(in3[i & (N - 1)].b & 0x7fff) << 16) | (uint16_t)err[5];
+                gc.sh = ga.sh = 4;
+            }
+        }
+        TIME(mc_goertzel(&gc, err[i_]), cc);
+        TIME(ASM(mc_goertzel)(&ga, err[i_]), ca);
+    }
+    row("goertzel", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             mc_3ph_t d = in3[(i + 1) & (N - 1)];
             if (i & 4)

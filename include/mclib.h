@@ -339,6 +339,29 @@ frac16 mc_df23_asm(mc_df23_t *f, frac16 x);
 void mc_notch(frac16 w0, frac16 r, mc_df22_t *f);
 void mc_notch_asm(frac16 w0, frac16 r, mc_df22_t *f);
 
+/* Goertzel single-bin DFT (harmonic measurement, grid impedance and
+ * frequency-response analysis; TI DigitalPower SFRA-style tools). Start
+ * with s1 = s2 = 0, call mc_goertzel per sample, mc_goertzel_get after N:
+ *   m(s) = floor(c s / 2^31)                    (exact 32 x 32, MPY64)
+ *   s0 = sat32((x 2^16 >> sh) + 2 m(s1) - s2), s2 = s1, s1 = s0
+ *   re = sat((s1 - m(s2)) >> 16), im = floor(sn s2 / 2^31) >> 16
+ * c = 2^31 cos w, sn = 2^31 sin w (Q31: a Q15 cos moves the resonance by
+ * up to 1.5e-5 / sin w rad per sample, which adds up over N samples).
+ * A sine of amplitude a on the bin gives |re + j im| = N a / 2^(sh + 1).
+ * The states grow to about N a / (2^sh 2 sin w) (Q15 units: keep it
+ * below 1 for full-scale input, sh >= log2(N / (2 sin w))).
+ * re + j im = X(w) e^{j w (N - 1)} (the plain Goertzel output). Word
+ * offsets: 0 s1, 2 s2, 4 c, 6 sn (longs), 8 sh. */
+typedef struct {
+    frac32 s1, s2;
+    frac32 c, sn;
+    int16_t sh;
+} mc_goertzel_t;
+void mc_goertzel(mc_goertzel_t *g, frac16 x);
+void mc_goertzel_asm(mc_goertzel_t *g, frac16 x);
+void mc_goertzel_get(const mc_goertzel_t *g, mc_2ph_t *out);
+void mc_goertzel_get_asm(const mc_goertzel_t *g, mc_2ph_t *out);
+
 /* ---- square root and vector limit (GFLIB_Sqrt, GFLIB_VectorLimit) ---- */
 /* floor(sqrt(x)) of a non-negative Q31 value, as Q15 (x < 0 gives 0). */
 frac16 mc_sqrt(frac32 x);
@@ -441,8 +464,10 @@ frac16 mc_smo_asm(mc_smo_t *o);
  * Returns atan2(psi.beta, psi.alpha), the rotor flux angle. The leak
  * turns the integrator into a low pass at wc = 2^-sh rad per sample: at
  * an electrical speed of w rad per sample the angle leads by atan(wc / w)
- * (choose sh so wc << w). The caller sets v and i. Word offsets: 0 r,
- * 1 l, 2 kt, 3 sh, 4 v, 6 i, 8 lam.alpha, 10 lam.beta (longs), 12 psi. */
+ * (choose sh so wc << w). For an induction motor, l = sigma Ls gives
+ * (Lm / Lr) times the rotor flux, so the same angle. The caller sets v
+ * and i. Word offsets: 0 r, 1 l, 2 kt, 3 sh, 4 v, 6 i, 8 lam.alpha,
+ * 10 lam.beta (longs), 12 psi. */
 typedef struct {
     frac16 r, l, kt;
     int16_t sh;

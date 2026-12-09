@@ -1892,6 +1892,43 @@ mc_integ_asm:
         move.w  A1,Y0
         rts
 
+; void mc_goertzel_asm(mc_goertzel_t *g, frac16 x)
+; mc_goertzel_t, word offsets: 0 s1, 2 s2, 4 c, 6 sn (longs), 8 sh.
+mc_goertzel_asm:
+        lsra    R2
+        move.w  Y0,X0                   ; x (MPY64 writes Y)
+        move.l  X:(R2),A                ; s1
+        move.l  X:(R2+4),B              ; c
+        mpy64   A,B,A                   ; m(s1) = (c s1) >> 31
+        asl     A
+        move.l  X:(R2+2),B
+        sub     B,A                     ; 2 m(s1) - s2
+        move.w  X0,B
+        move.w  X:(R2+8),Y1
+        asrr.l  Y1,B                    ; x 2^16 >> sh
+        add     B,A
+        sat     A,A
+        move.l  X:(R2),B
+        move.l  B10,X:(R2+2)            ; s2 = s1
+        move.l  A10,X:(R2)              ; s1 = s0
+        rts
+
+; void mc_goertzel_get_asm(const mc_goertzel_t *g, mc_2ph_t *out)
+mc_goertzel_get_asm:
+        lsra    R2
+        lsra    R3
+        move.l  X:(R2+2),A              ; s2
+        move.l  X:(R2+4),B              ; c
+        mpy64   A,B,B                   ; m(s2)
+        move.l  X:(R2),A
+        sub     B,A
+        move.w  A,X:(R3)                ; re, saturating
+        move.l  X:(R2+2),A
+        move.l  X:(R2+6),B              ; sn
+        mpy64   A,B,B
+        move.w  B1,X:(R3+1)             ; im
+        rts
+
 ; frac16 mc_pr_asm(mc_pr_t *p, frac16 e)
 ; Word offsets: 0 v1 (long), 2 v2 (long), 4 kp, 5 krt, 6 wt, 7 lim.
 ; m(x) = floor(wt x / 2^15) = 2 wt xh + floor(2 wt xl / 2^16): MPYSU with

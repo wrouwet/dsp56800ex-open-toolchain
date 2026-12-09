@@ -46,3 +46,22 @@ void mc_notch(frac16 w0, frac16 r, mc_df22_t *f)
     f->a1 = (frac16)(mc_mul(r, sc.cos) >> 15);              /* 2 r cos in Q14 */
     f->a2 = (frac16)-(mc_mul(r, r) >> 16);                  /* -r^2 in Q14 */
 }
+
+static int64_t gz_m(frac32 c, int32_t s)
+{
+    return ((int64_t)c * s) >> 31;                     /* floor */
+}
+
+void mc_goertzel(mc_goertzel_t *g, frac16 x)
+{
+    int64_t s0 = (((int32_t)x * 65536) >> g->sh) + 2 * gz_m(g->c, g->s1) - g->s2;
+    g->s2 = g->s1;
+    g->s1 = s0 > INT32_MAX ? INT32_MAX : s0 < INT32_MIN ? INT32_MIN : (frac32)s0;
+}
+
+void mc_goertzel_get(const mc_goertzel_t *g, mc_2ph_t *out)
+{
+    int64_t re = ((int64_t)g->s1 - gz_m(g->c, g->s2)) >> 16;
+    out->alpha = re > 32767 ? 32767 : re < -32768 ? -32768 : (frac16)re;
+    out->beta = (frac16)(gz_m(g->sn, g->s2) >> 16);    /* c, sn < 1: fits */
+}

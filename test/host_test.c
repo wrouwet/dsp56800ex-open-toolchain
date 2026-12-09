@@ -975,6 +975,37 @@ int main(void)
         if (perr > 0.1 || werr > 5)
             fail = 1;
     }
+    /* Goertzel: N = 200, bin 3, a 0.7 sine on the bin plus a 3rd harmonic,
+     * an offset and noise; against the exact DFT (at the quantised
+     * frequency) times e^{jw(N-1)} / 2^sh, and amplitude and phase back. */
+    {
+        const int N2 = 200, sh = 11;                    /* N / (2 sin w) = 1064 */
+        double w = 2 * M_PI * 3 / N2;
+        mc_goertzel_t g = {0, 0, (frac32)lround(2147483648.0 * cos(w)), (frac32)lround(2147483648.0 * sin(w)), sh};
+        double wq = atan2(g.sn, g.c), xr = 0, xi = 0, phi = 0.6;
+        uint32_t r = 5;
+        for (int n = 0; n < N2; n++) {
+            r = r * 1664525u + 1013904223u;
+            frac16 x = FRAC16(0.7 * sin(w * n + phi) + 0.15 * sin(3 * w * n) + 0.1 + ((int)(r >> 16) % 201 - 100) / 32768.0);
+            mc_goertzel(&g, x);
+            xr += x * cos(wq * n);
+            xi -= x * sin(wq * n);
+        }
+        mc_2ph_t o;
+        mc_goertzel_get(&g, &o);
+        double c = cos(wq * (N2 - 1)), s_ = sin(wq * (N2 - 1));
+        double er = (xr * c - xi * s_) / (1 << sh), ei = (xr * s_ + xi * c) / (1 << sh);
+        double e = fmax(fabs(o.alpha - er), fabs(o.beta - ei));
+        /* the bin's DFT value X = sum x e^{-jwn} = (N a / 2) e^{j(phi - pi/2)} */
+        double yr = o.alpha * cos(-w * (N2 - 1)) - o.beta * sin(-w * (N2 - 1));
+        double yi = o.alpha * sin(-w * (N2 - 1)) + o.beta * cos(-w * (N2 - 1));
+        double amp = hypot(yr, yi) * (1 << (sh + 1)) / N2 / 32768;
+        double ph = atan2(yi, yr) + M_PI / 2;
+        printf("%-14s within %.2f LSB of the exact DFT; amplitude %.5f (0.7), phase %.4f rad (0.6)\n",
+               "goertzel", e, amp, ph);
+        if (e > 3 || fabs(amp - 0.7) > 0.001 || fabs(ph - phi) > 0.002)
+            fail = 1;
+    }
     /* notch: coefficients against double, and the filter's gain at w0 and
      * well away from it */
     {
