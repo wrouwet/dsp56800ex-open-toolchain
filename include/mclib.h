@@ -812,6 +812,33 @@ typedef struct {
 frac16 mc_spll1(mc_spll1_t *s, frac16 v);
 frac16 mc_spll1_asm(mc_spll1_t *s, frac16 v);
 
+/* Zero-crossing frequency meter (the frequency part of TI's sine analyzer;
+ * grid frequency and its rate of change without a PLL, e.g. for islanding
+ * and RoCoF protection). A rising crossing is counted when x reaches 0
+ * after having been below -hyst (noise near zero gives one crossing). Its
+ * time is interpolated between the two samples to 1/16 sample,
+ *   fr = trunc(16 (-xp) / (x - xp))   (numerator and denominator halved
+ *                                      when the denominator exceeds 32767),
+ * and the period between crossings is kept in 1/16 samples (c counts up
+ * by 16 per sample and saturates at 32767: no signal). At each crossing
+ *   period = c - 16 + fr,  f = q(period),  rocof = sat(f - f_previous),
+ * with q(p) = 32767 for p < 2 or k >= p 2^15, else trunc(k / p): for f in
+ * units of F, k = 16 fs 2^15 / F < 2^31. Returns 1 at a crossing. f and
+ * rocof are 0 while c is saturated; the first period after that only
+ * restarts the count. hyst >= 0; start with c = 32767. Word offsets:
+ * 0 k (long), 2 hyst, 3 armed, 4 xp, 5 c, 6 f, 7 rocof, 8 period. */
+typedef struct {
+    uint32_t k;
+    frac16 hyst;
+    int16_t armed;
+    frac16 xp;
+    int16_t c;
+    frac16 f, rocof;
+    int16_t period;
+} mc_zcd_t;
+int16_t mc_zcd(mc_zcd_t *z, frac16 x);
+int16_t mc_zcd_asm(mc_zcd_t *z, frac16 x);
+
 /* ---- angle tracking observer (AMCLIB_TrackObsrv; resolver / sin-cos
  * encoder) ---- */
 /* e = sin_m cos(theta) - cos_m sin(theta) (Q15, saturated), w = PI(e),

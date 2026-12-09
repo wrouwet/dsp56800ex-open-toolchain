@@ -1641,6 +1641,45 @@ int main(void)
         if (we > 1.5 || wd > 1.5 || wf > 1 || signbad)
             fail = 1;
     }
+    /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
+     * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
+     * noise (0.02, which moves each crossing by up to 0.6 samples): one
+     * crossing per cycle; a 49 -> 51 Hz ramp at 2 Hz/s: mean rocof against
+     * 0.04 Hz per cycle; then no signal (0, one last crossing): f drops to
+     * 0 once c saturates, 2047 samples later. */
+    {
+        uint32_t s = 99;
+#define ZRND() (s = s * 1103515245u + 12345u, (double)((s >> 16) & 0x7fff) / 32768 - 0.5)
+        mc_zcd_t z = {52428800u, FRAC16(0.03), 0, 0, 32767, 0, 0, 0};
+        double ph = 0.3, wf = 0, rsum = 0;
+        int cross = 0, ncyc = 0, rn = 0;
+        for (int k = 0; k < 40000; k++) {
+            double fr = k < 20000 ? 50.3 : 49 + 2.0 * (k - 20000) / 10000;     /* Hz */
+            ph += 2 * M_PI * fr / 10000;
+            double x = 0.5 * sin(ph) + (k >= 10000 && k < 20000 ? 0.02 * ZRND() : 0);
+            int c = mc_zcd(&z, (frac16)lrint(x * 32768));
+            if (c && k > 300 && k < 10000)
+                wf = fmax(wf, fabs(z.f - 50.3 / 100.0 * 32768));
+            if (c && k >= 10000 && k < 20000)
+                cross++;
+            if (c && k > 21000 && k < 39000)
+                rsum += z.rocof, rn++;
+        }
+        ncyc = cross;
+        int timeout = 0;
+        for (int k = 0; k < 2100; k++) {
+            mc_zcd(&z, 0);
+            if (z.f == 0 && !timeout)
+                timeout = k + 1;
+        }
+        double rm = rsum / rn, rex = 2.0 * 0.02 / 100 * 32768;   /* 2 Hz/s over one 50 Hz cycle */
+        printf("%-14s f within %.1f LSB of 50.3 Hz (bound 5.1: 1/16 sample); %d crossings in 50 noisy "
+               "cycles (noise 0.02, hyst 0.03); mean rocof %.2f LSB/cycle on a 2 Hz/s ramp (%.2f); "
+               "f = 0 after %d samples without signal\n", "zcd", wf, ncyc, rm, rex, timeout);
+#undef ZRND
+        if (ncyc != 50 || wf > 5.2 || fabs(rm - rex) > 0.5 || timeout > 2050 || timeout < 2040)
+            fail = 1;
+    }
     /* LUT2D: against exact bilinear interpolation of the table in double
      * (random full-range tables, several sizes; the floor in each of the
      * three steps), and a 33 x 17 map of a smooth function against it */

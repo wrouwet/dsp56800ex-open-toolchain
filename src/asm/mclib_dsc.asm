@@ -2616,6 +2616,84 @@ sp_q:   cmp.w   #2,Y0
 sq_sat: move.w  #32767,Y0
         rts
 
+; int16_t mc_zcd_asm(mc_zcd_t *z, frac16 x)
+; x in Y0, the previous sample in Y1; q(period) by mc_speedpr_asm's sp_q.
+mc_zcd_asm:
+        lsra    R2
+        move.w  X:(R2+5),A
+        move.w  #16,B
+        add     B,A
+        move.w  A,X:(R2+5)              ; c + 16, saturated
+        move.w  X:(R2+4),Y1             ; xp
+        move.w  Y0,X:(R2+4)
+        move.w  X:(R2+3),X0             ; armed
+        tst.w   X0
+        bne     zc_armed
+        move.w  X:(R2+2),A              ; hyst
+        neg     A
+        move.w  Y0,B
+        cmp     A,B
+        bge     zc_none
+        move.w  #1,X:(R2+3)
+        bra     zc_none
+zc_armed:
+        tst.w   Y0
+        blt     zc_none
+        move.w  Y1,A
+        neg     A                       ; num
+        move.w  Y0,B
+        sub     Y1,B                    ; den
+        move.w  #32767,X0
+        cmp     X0,B
+        ble     zc_div
+        asr     A
+        clr.w   A0                      ; num >> 1
+        asr     B                       ; den >> 1
+zc_div:
+        move.w  B1,Y1
+        move.w  #16,Y0                  ; den = 1: fr = 16
+        cmp.w   #2,Y1
+        blt     zc_fr
+        asrr.l  #12,A                   ; 16 num
+        tfr     A,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,Y0                   ; fr
+zc_fr:
+        move.w  X:(R2+5),X0             ; c
+        move.w  #0,X:(R2+3)             ; disarm
+        move.w  #16,A
+        sub     Y0,A
+        move.w  A1,X:(R2+5)             ; c = 16 - fr
+        cmp.w   #32767,X0
+        beq     zc_fire
+        move.w  X0,A
+        add     Y0,A
+        move.w  #16,B
+        sub     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+8)             ; period = c - 16 + fr
+        bsr     sp_q
+        move.w  Y0,A
+        move.w  X:(R2+6),B
+        sub     B,A
+        move.w  A,X:(R2+7)              ; rocof, saturated
+        move.w  Y0,X:(R2+6)             ; f
+zc_fire:
+        move.w  #1,Y0
+        rts
+zc_none:
+        move.w  X:(R2+5),X0
+        cmp.w   #32767,X0
+        bne     zc_ret
+        move.w  #0,X:(R2+6)
+        move.w  #0,X:(R2+7)
+zc_ret:
+        move.w  #0,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

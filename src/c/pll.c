@@ -1,4 +1,4 @@
-/* Grid PLL and angle tracking observer (see mclib.h). */
+/* Grid PLL, zero-crossing frequency meter and angle tracking observer (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
@@ -49,4 +49,44 @@ frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m)
     frac16 step = (frac16)(mc_mul(o->w, o->kth) >> 15);      /* wraps for -1 * -1 */
     o->theta = (frac16)(uint16_t)((uint16_t)o->theta + (uint16_t)step);
     return o->theta;
+}
+
+static frac16 zcd_q(uint32_t k, int16_t p)
+{
+    if (p < 2 || k >= (uint32_t)p << 15)
+        return 32767;
+    return (frac16)(k / (uint16_t)p);
+}
+
+int16_t mc_zcd(mc_zcd_t *z, frac16 x)
+{
+    int16_t fire = 0;
+    frac16 xp = z->xp;
+    z->xp = x;
+    z->c = z->c > 32767 - 16 ? 32767 : (int16_t)(z->c + 16);
+    if (!z->armed) {
+        if (x < -(int32_t)z->hyst)
+            z->armed = 1;
+    } else if (x >= 0) {
+        /* crossing fr / 16 of a sample after the previous one */
+        int32_t num = -(int32_t)xp, den = (int32_t)x - xp;
+        if (den > 32767) {
+            num >>= 1;
+            den >>= 1;
+        }
+        int16_t fr = den < 2 ? 16 : (int16_t)(num * 16 / den);
+        if (z->c != 32767) {
+            z->period = (int16_t)(z->c - 16 + fr);
+            frac16 f = zcd_q(z->k, z->period);
+            int32_t r = (int32_t)f - z->f;
+            z->rocof = r > 32767 ? 32767 : r < -32768 ? -32768 : (frac16)r;
+            z->f = f;
+        }
+        z->c = (int16_t)(16 - fr);
+        z->armed = 0;
+        fire = 1;
+    }
+    if (z->c == 32767)
+        z->f = z->rocof = 0;
+    return fire;
 }

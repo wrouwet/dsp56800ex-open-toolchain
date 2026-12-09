@@ -855,6 +855,31 @@ int main(void)
     row("speedpr", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        /* full-scale random samples (denominators above 32767), small ones
+         * (-1 / 0 steps), a timeout, a k that saturates q */
+        mc_zcd_t zc = {52428800u, 0, 0, 0, 32767, 0, 0, 0}, za = zc;
+        for (int16_t r = 0; r < 3; r++) {
+            for (int16_t i = 0; i < N; i++) {
+                frac16 x = r == 0 ? in3[i].a : r == 1 ? (frac16)(err[i] >> 13) : (frac16)(err[i] >> 4);
+                cmp16(mc_zcd(&zc, x), ASM(mc_zcd)(&za, x));
+                cmp16(zc.f, za.f);
+                cmp16(zc.rocof, za.rocof);
+                cmp16(zc.period, za.period);
+                cmp16(zc.c, za.c);
+            }
+            zc.hyst = za.hyst = 300;
+            zc.k = za.k = r == 0 ? 2000000000u : 600000u;      /* k < 2^31 */
+        }
+        for (int16_t i = 0; i < 2100; i++)
+            cmp16(mc_zcd(&zc, 100), ASM(mc_zcd)(&za, 100));
+        cmp16(zc.f, za.f);
+        cmp16(zc.c, za.c);
+        TIME(sink = mc_zcd(&zc, err[i_]), cc);
+        TIME(sink = ASM(mc_zcd)(&za, err[i_]), ca);
+    }
+    row("zcd", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_curmod_t cc_ = {0, 164, 13362, 8, 0, 0, 0}, ca_ = cc_;
         mc_curmod_t dc = {0, 32767, 32767, 0, 0, 0, 0}, da = dc;
         for (int16_t i = 0; i < N * 2; i++) {
