@@ -58,6 +58,7 @@ Built and tested with the open toolchain
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
+| `mc_llc` | LLC resonant converter: switching period from the voltage loop, burst mode with hysteresis at light load |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
 | `mc_cccv` | CC-CV charger control: two PIs, the lower output wins, the other tracks it |
@@ -131,6 +132,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pfc_iref | 310 | 104 |
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
+| llc | 49 | 50 (the compiler finds essentially the same code) |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
 | droop (sh 4) | 348 | 150 |
@@ -193,6 +195,7 @@ host):
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
+| llc | period exact for every u; a slow pass down and up through the burst band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
 | droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
 | cccv | simulated charge: i within 0.0004 of the set current (CC), v on the set voltage (CV) with 0.0003 overshoot, current tapering |

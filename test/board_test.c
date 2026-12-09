@@ -978,6 +978,27 @@ int main(void)
     row("dab_phase", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_llc_t lc = {1500, 20000, -3000, 4000, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 u = err[i] >> (i & 7);
+            cmp16(mc_llc(&lc, u), ASM(mc_llc)(&la, u));
+            cmp16(lc.period, la.period);
+            if ((i & 63) == 63) {
+                lc.pmin = la.pmin = in3[i].a & 0x3fff;
+                lc.pspan = la.pspan = in3[i].b & 0x3fff;
+                lc.uoff = la.uoff = in3[i].c >> 2;
+                lc.uon = la.uon = lc.uoff + (err[i] & 0x1fff);
+            }
+        }
+        cmp16(mc_llc(&lc, (frac16)-32768), ASM(mc_llc)(&la, (frac16)-32768));
+        cmp16(mc_llc(&lc, 32767), ASM(mc_llc)(&la, 32767));
+        cmp16(lc.period, la.period);
+        TIME(sink = mc_llc(&lc, err[i_]), cc);
+        TIME(sink = ASM(mc_llc)(&la, err[i_]), ca);
+    }
+    row("llc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_mtpa((frac16)(in3[i].a & 0x3fff), in3[i].b), ASM(mc_mtpa)((frac16)(in3[i].a & 0x3fff), in3[i].b));
             cmp16(mc_mtpa(in3[i].c, err[i]), ASM(mc_mtpa)(in3[i].c, err[i]));     /* clamps, saturates */

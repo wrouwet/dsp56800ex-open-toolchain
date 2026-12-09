@@ -1,4 +1,4 @@
-/* DC-bus ripple elimination, PFC current reference, DAB phase (see mclib.h). */
+/* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -64,4 +64,15 @@ frac16 mc_ttpfc(mc_ttpfc_t *t, frac16 vac, frac16 d)
     if (u < 0)
         u = 0;
     return (frac16)(p > 0 ? 32767 - u : u);
+}
+
+int16_t mc_llc(mc_llc_t *c, frac16 u)
+{
+    if (c->en && u < c->uoff)
+        c->en = 0;
+    else if (!c->en && u > c->uon)
+        c->en = 1;
+    frac16 uu = u < 0 ? 0 : u;
+    c->period = (int16_t)(c->pmin + (mc_mul(uu, c->pspan) >> 15));
+    return c->en;
 }

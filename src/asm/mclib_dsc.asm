@@ -1126,6 +1126,36 @@ mc_torque_asm:
         move.w  A,Y0                    ; saturated
         rts
 
+; int16_t mc_llc_asm(mc_llc_t *c, frac16 u)
+mc_llc_asm:
+        lsra    R2
+        move.w  X:(R2+4),Y1             ; en
+        tst.w   Y1
+        beq     ll_off
+        move.w  X:(R2+2),X0             ; uoff
+        cmp.w   X0,Y0
+        bge     ll_run
+        move.w  #0,Y1
+        bra     ll_store
+ll_off:
+        move.w  X:(R2+3),X0             ; uon
+        cmp.w   X0,Y0
+        ble     ll_run
+        move.w  #1,Y1
+ll_store:
+        move.w  Y1,X:(R2+4)
+ll_run:
+        move.w  #0,A
+        tst.w   Y0
+        tgt     Y0,A                    ; max(u, 0)
+        move.w  X:(R2+1),Y0             ; pspan
+        mpy     Y0,A1,A
+        move.w  X:(R2),Y0               ; pmin
+        add     A,Y0
+        move.w  Y0,X:(R2+5)             ; period
+        move.w  Y1,Y0
+        rts
+
 ; frac16 mc_atan2_asm(frac16 y, frac16 x)
 ; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
 ; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.

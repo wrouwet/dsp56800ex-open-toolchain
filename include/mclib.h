@@ -607,6 +607,24 @@ frac16 mc_ttpfc_asm(mc_ttpfc_t *t, frac16 vac, frac16 d);
 frac16 mc_dab_phase(frac16 p);
 frac16 mc_dab_phase_asm(frac16 p);
 
+/* LLC resonant converter: switching period from the voltage controller and
+ * burst mode at light load (TI DigitalPower LLC, Infineon ICL5102 style).
+ * The controller output u asks for gain: more gain is a lower frequency,
+ *   period = pmin + floor(max(u, 0) pspan / 2^15)  (timer ticks),
+ * from pmin (highest frequency) to pmin + pspan (lowest). Below uoff the
+ * converter cannot go lighter by frequency, so the PWM stops (en = 0)
+ * until u rises above uon (uoff < uon: hysteresis, the output then charges
+ * in bursts). Returns en; the caller gates the PWM with it and loads
+ * period. Needs pspan >= 0 and pmin + pspan <= 32767. Word offsets:
+ * 0 pmin, 1 pspan, 2 uoff, 3 uon, 4 en, 5 period. */
+typedef struct {
+    int16_t pmin, pspan;
+    frac16 uoff, uon;
+    int16_t en, period;
+} mc_llc_t;
+int16_t mc_llc(mc_llc_t *c, frac16 u);
+int16_t mc_llc_asm(mc_llc_t *c, frac16 u);
+
 /* ---- PID with filtered derivative (GFLIB_CtrlPIDpAW, TI DCL_PID) ---- */
 /* u = kp e 2^sh + I + D with I as in mc_pi (I += ki e 2^sh, clamped) and
  * D = sat(c D1 + kd (e - e1)) in Q15 (c: derivative filter pole, 0..1);

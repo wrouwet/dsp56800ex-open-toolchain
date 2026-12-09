@@ -1295,6 +1295,35 @@ int main(void)
         if (w > 1.5 || wp > 3)
             fail = 1;
     }
+    /* LLC: the period against the definition for every u; a controller
+     * output that falls slowly through the burst band with noise of 2/3
+     * of the hysteresis (peak to peak) must switch off once and on once, and
+     * never be on below uoff or off above uon. */
+    {
+        mc_llc_t c = {2000, 6000, 1000, 2500, 1, 0};
+        long bad = 0;
+        for (int u = -32768; u < 32768; u++) {
+            mc_llc(&c, (frac16)u);
+            bad += c.period != 2000 + (u < 0 ? 0 : (long)floor(u * 6000.0 / 32768));
+        }
+        c.en = 1;
+        uint32_t s = 777;
+        int offs = 0, ons = 0, wrong = 0, prev = 1;
+        for (int k = 0; k < 8000; k++) {
+            double base = k < 4000 ? 4000 - k : k - 4000;        /* 4000 -> 0 -> 4000 */
+            s = s * 1103515245u + 12345u;
+            int u = (int)base + (int)((s >> 16) % 1001) - 500;
+            int en = mc_llc(&c, (frac16)u);
+            offs += prev && !en;
+            ons += !prev && en;
+            wrong += (en && !prev && u <= 2500) || (!en && prev && u >= 1000);
+            prev = en;
+        }
+        printf("%-14s %ld period mismatches (every u); burst band crossed down and up: %d off, %d on, "
+               "%d wrong switchings\n", "llc", bad, offs, ons, wrong);
+        if (bad || offs != 1 || ons != 1 || wrong)
+            fail = 1;
+    }
     /* MTPA: against the closed form in double, and against a brute-force
      * search for the current angle with the most torque per ampere */
     {
