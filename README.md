@@ -80,6 +80,7 @@ Built and tested with the open toolchain
 | `mc_gprot` | grid protection: eight voltage / frequency trip windows (OV2, OV1, UV1, UV2, OF2, OF1, UF1, UF2) with clearing times, latched trip bits |
 | `mc_pcmc` | digital peak current mode: duty predicted from the current sampled at the start of the period, with slope compensation (a fraction of the falling slope); predicted peak and next valley |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
+| `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
 | `mc_bldc` | sensorless six-step BLDC commutation: back EMF zero crossing with blanking, 30 degree delay, forced commutation on timeout |
 | `mc_enc` | quadrature encoder: position modulo any counts per revolution, electrical angle, speed (M method) |
@@ -177,6 +178,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | gprot | 402 | 318 |
 | pcmc | 663 | 128 |
 | sms | 1028 | 204 |
+| vsg | 671 | 75 |
 | bldc | 76 | 57 |
 | i2t | 74 | 45 |
 | jid (per sample) | 104 | 80 |
@@ -251,6 +253,7 @@ host):
 | gprot | exact against the definition (200k random inputs, counters at the 32767 limit); IEEE 1547-like settings: a 159 ms over-voltage does not trip, 160 ms does, and each of the eight windows trips at its clearing time with the right bit |
 | pcmc | exact against the definition (200k random inputs); buck at d = 0.7 with ka = 0.5: a valley error of 2000 LSB dies out (0.1 LSB left), the peak sits within 0.8 LSB of iref - ma d, the next valley is predicted within 0.7 LSB; with ka = 0 the duty ends in a period-2 oscillation (26697 LSB swing) |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
+| vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |
 | i2t | within 0.57 LSB of a double first-order model (3 time constants, random currents and steps); trip at 1.5x nominal after 879 samples (analytic 880), clears after 120 (120) |
 | jid | exact against the definition (200k random states, phase ends included); simulated drive with load torque, friction and +-4 LSB speed noise: J = 1000, 2000, 4000 estimated within 0.05 % |

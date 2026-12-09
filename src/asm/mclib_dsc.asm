@@ -3317,6 +3317,45 @@ ff_out:
         move.w  Y0,X:(R2+7)
         rts
 
+; frac16 mc_vsg_asm(mc_vsg_t *g, frac16 p, frac16 q)
+; mc_vsg_t, word offsets: 0 pref, 1 qref, 2 kj, 3 kd, 4 kq, 5 e0, 6 wg,
+; 7 sh, 8 e, 10 dw32 (long), 12 th32 (long).
+mc_vsg_asm:
+        lsra    R2
+        move.w  X:(R2+1),A              ; qref
+        sub     Y1,A
+        sat     A,A
+        move.w  A1,Y1                   ; qref - q
+        move.w  X:(R2+4),X0             ; kq
+        move.w  X:(R2+5),B              ; e0 2^16
+        mac     X0,Y1,B
+        move.w  B,X:(R2+8)              ; e, saturating
+        move.w  X:(R2),A                ; pref
+        sub     Y0,A
+        sat     A,A
+        move.w  A1,X0
+        move.w  X0,A                    ; a 2^16 (low word 0 after a saturation)
+        move.l  X:(R2+10),B             ; dw32
+        move.w  B1,Y0                   ; dwh
+        move.w  X:(R2+3),X0             ; kd
+        mac     -X0,Y0,A
+        sat     A,A
+        move.w  A1,Y0                   ; t
+        move.w  X:(R2+2),X0             ; kj
+        mac     X0,Y0,B
+        sat     B,B
+        move.l  B10,X:(R2+10)           ; dw32
+        move.w  X:(R2+7),Y0             ; sh
+        rep     Y0
+        asr     B                       ; dw32 >> sh
+        move.l  X:(R2+12),A             ; th32
+        add     B,A
+        move.w  X:(R2+6),X0             ; wg
+        add     X0,A
+        move.l  A10,X:(R2+12)           ; wraps
+        move.w  A1,Y0                   ; theta
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

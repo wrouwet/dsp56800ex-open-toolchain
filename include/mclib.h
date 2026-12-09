@@ -1067,6 +1067,34 @@ typedef struct {
 int16_t mc_gprot(mc_gprot_t *p, frac16 v, frac16 f);
 int16_t mc_gprot_asm(mc_gprot_t *p, frac16 v, frac16 f);
 
+/* Virtual synchronous generator for a grid-forming inverter (VSG /
+ * synchronverter; TI's and Infineon's grid-forming references): a swing
+ * equation with virtual inertia and damping sets the frequency and angle,
+ * a Q-V droop sets the voltage amplitude. Per call, with the measured
+ * (filtered) active and reactive power p, q:
+ *   a     = sat16(pref - p),  dwh = dw32 >> 16,
+ *   t     = sat32(a 2^16 - 2 kd dwh) >> 16,
+ *   dw32  = sat32(dw32 + 2 kj t)        frequency deviation,
+ *   th32  = th32 + wg 2^16 + (dw32 >> sh)   (wraps; Q31 angle, 1.0 = pi),
+ *   e     = sat16((e0 2^16 + 2 kq sat16(qref - q)) >> 16).
+ * The angle step is wg + dwh / 2^sh (Q15 angle units per call): sh 0..15
+ * trades the frequency range (+-2^(15 - sh) units per call) for the
+ * resolution of the damping input. With the grid at wg + d the steady state
+ * is p = pref - kd d 2^sh / 2^15 (frequency droop); near the operating
+ * angle (p = K delta) the swing is s^2 + (kj kd / 2^30) s + kj K / 2^(15 +
+ * sh) per call. The caller drives the voltage reference e cos(theta),
+ * theta = th32 >> 16. Returns theta. Word offsets: 0 pref, 1 qref, 2 kj,
+ * 3 kd, 4 kq, 5 e0, 6 wg, 7 sh, 8 e, 9 pad, 10 dw32, 12 th32. */
+typedef struct {
+    frac16 pref, qref, kj, kd, kq, e0, wg;
+    int16_t sh;
+    frac16 e;
+    int16_t pad;
+    frac32 dw32, th32;
+} mc_vsg_t;
+frac16 mc_vsg(mc_vsg_t *g, frac16 p, frac16 q);
+frac16 mc_vsg_asm(mc_vsg_t *g, frac16 p, frac16 q);
+
 /* Slip-mode frequency shift anti-islanding (SMS, Lopes and Sun; used in
  * TI's and Microchip's solar inverter references next to the trip windows
  * of mc_gprot). The inverter current is given a phase offset that grows

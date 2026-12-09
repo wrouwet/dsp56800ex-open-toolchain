@@ -2380,6 +2380,68 @@ int main(void)
         if (bad || cyc < 0 || cyc > 20 || fabs(fend[1] - 50) > 0.01 || g.dth != 0)
             fail = 1;
     }
+    /* vsg: random inputs and states against the definition; then the VSG
+     * on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz,
+     * wg = 328 for 50.05 Hz, sh 11, kj 75, kd 25200: swing at about 2 Hz
+     * with damping about 0.6 at the operating point): a pref step 0 -> 0.5
+     * must settle on 0.5 with less than 15 % overshoot, the first step of
+     * dwh must be 2 kj t / 2^16 (the inertia); with the grid 0.1 Hz high p must settle on the droop line
+     * pref - kd d 2^sh / 2^15. q = 0: e must sit at e0 + kq qref. */
+    {
+        long bad = 0;
+        uint32_t s = 5150;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 200000; k++) {
+            mc_vsg_t g = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(),
+                          (frac16)PLCG(), (frac16)PLCG(), PLCG() & 15, 0, 0, 0, 0};
+            g.dw32 = (int32_t)(((uint32_t)PLCG() << 16) | (uint32_t)(PLCG() & 0xffff));
+            g.th32 = (int32_t)(((uint32_t)PLCG() << 16) | (uint32_t)(PLCG() & 0xffff));
+            frac16 p = (frac16)PLCG(), qq = (frac16)PLCG();
+            int32_t dw0 = g.dw32;
+            uint32_t th0 = (uint32_t)g.th32;
+            frac16 th = mc_vsg(&g, p, qq);
+            double sq = fmax(fmin((double)g.qref - qq, 32767), -32768);
+            double e = floor(fmax(fmin(g.e0 * 65536.0 + 2.0 * g.kq * sq, 2147483647.0), -2147483648.0) / 65536);
+            double a = fmax(fmin((double)g.pref - p, 32767), -32768);
+            double dwh = floor(dw0 / 65536.0);
+            double t = floor(fmax(fmin(a * 65536 - 2.0 * g.kd * dwh, 2147483647.0), -2147483648.0) / 65536);
+            double dw = fmax(fmin(dw0 + 2.0 * g.kj * t, 2147483647.0), -2147483648.0);
+            uint32_t thn = th0 + ((uint32_t)(uint16_t)g.wg << 16) + (uint32_t)(int32_t)floor(dw / ldexp(1, g.sh));
+            bad += g.e != e || g.dw32 != dw || (uint32_t)g.th32 != thn || th != (frac16)(thn >> 16);
+        }
+#undef PLCG
+        double over = 0, perr = 0, slope = 0, droop = 0, droopx = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_vsg_t g = {0, 1000, 75, 25200, 8000, 26000, 328, 11, 0, 0, 0, 0};
+            double thg = 0, wgr = 328 + (run ? 0.1 * 65536 / 10000 : 0), p = 0;
+            for (int n = 0; n < 40000; n++) {
+                if (n == 2000)
+                    g.pref = 16384;
+                int32_t dw0 = g.dw32;
+                mc_vsg(&g, (frac16)lround(p), 0);
+                if (n == 2000)
+                    slope = (g.dw32 - dw0) / 65536.0;
+                thg += wgr;
+                double d = ((uint32_t)g.th32 / 65536.0 - thg) * M_PI / 32768;
+                p = 0.9 * 32768 * sin(d);
+                if (!run && n > 2000)
+                    over = fmax(over, p - 16384);
+                if (!run && n > 30000)
+                    perr = fmax(perr, fabs(p - 16384));
+                if (run && n > 30000) {
+                    droop = p;
+                    droopx = 16384 - 25200.0 * (0.1 * 65536 / 10000) * 2048 / 32768;
+                }
+            }
+            if (!run && g.e != 26000 + (2 * 8000 * 1000 >> 16))
+                bad++;
+        }
+        printf("%-14s %ld mismatches (200k random); pref step 0.5: overshoot %.1f %%, settled within %.1f LSB, "
+               "first dwh step %.2f (2 kj t / 2^16 = 37.5); grid +0.1 Hz: p %.0f, droop line %.0f\n", "vsg", bad,
+               100 * over / 16384, perr, slope, droop, droopx);
+        if (bad || over > 0.15 * 16384 || perr > 30 || fabs(slope - 37.5) > 0.1 || fabs(droop - droopx) > 30)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one

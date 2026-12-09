@@ -1362,6 +1362,33 @@ int main(void)
     row("sms", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_vsg_t gc = {16384, 1000, 75, 25200, 8000, 26000, 328, 11, 0, 0, 0, 0}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 p = in3[i].a, q = in3[i].b;
+            if ((i & 31) == 3)
+                p = q = (i & 32) ? 32767 : (frac16)-32768;
+            cmp16(mc_vsg(&gc, p, q), ASM(mc_vsg)(&ga, p, q));
+            cmp16(gc.e, ga.e);
+            cmp16((int16_t)gc.dw32, (int16_t)ga.dw32);
+            cmp16((int16_t)(gc.dw32 >> 16), (int16_t)(ga.dw32 >> 16));
+            cmp16((int16_t)gc.th32, (int16_t)ga.th32);
+            if ((i & 15) == 15) {
+                gc.pref = ga.pref = in3[i].c;
+                gc.qref = ga.qref = err[i];
+                gc.kj = ga.kj = in3[i].a;
+                gc.kd = ga.kd = (i & 64) ? (frac16)-32768 : in3[i].b;
+                gc.kq = ga.kq = err[i] >> 1;
+                gc.e0 = ga.e0 = in3[i].c >> 1;
+                gc.wg = ga.wg = in3[i].a >> 4;
+                gc.sh = ga.sh = in3[i].b & 15;
+            }
+        }
+        TIME(sink = mc_vsg(&gc, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_vsg)(&ga, in3[i_].a, in3[i_].b), ca);
+    }
+    row("vsg", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;
