@@ -3268,6 +3268,55 @@ rs_pos:
         move.w  A1,Y0
         rts
 
+; frac16 mc_fwff_asm(mc_fwff_t *f, frac16 w, frac16 iq)
+; mc_fwff_t, word offsets: 0 vmax, 1 psi, 2 lq, 3 kd, 4 sh, 5 idmin, 6 r,
+; 7 id (holds iq across the division). mc_div_asm and mc_sqrt_asm leave R2
+; alone.
+mc_fwff_asm:
+        lsra    R2
+        move.w  Y1,X:(R2+7)             ; iq
+        move.w  Y0,Y1                   ; w
+        move.w  X:(R2),Y0               ; vmax
+        jsr     mc_div_asm
+        move.w  Y0,A
+        abs     A
+        move.w  A,X:(R2+6)              ; r, saturating (32768 -> 32767)
+        move.w  X:(R2+6),Y0
+        move.w  X:(R2+7),Y1             ; iq
+        move.w  X:(R2+2),X0             ; lq
+        mpy     X0,Y1,A
+        move.w  A1,Y1                   ; lt
+        mpy     Y0,Y0,A                 ; 2 r^2
+        mac     -Y1,Y1,A                ; - 2 lt^2
+        jsr     mc_sqrt_asm             ; Y0 = sq (0 for A <= 0)
+        move.w  Y0,A
+        move.w  X:(R2+1),X0             ; psi
+        sub     X0,A
+        sat     A,A
+        move.w  A1,Y0                   ; sq - psi
+        move.w  X:(R2+3),X0             ; kd
+        mpy     X0,Y0,A
+        move.w  X:(R2+4),Y1             ; sh
+        tst.w   Y1
+        beq     ff_out
+ff_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     ff_shift
+ff_out:
+        move.w  A1,Y0
+        move.w  Y0,A                    ; v >> 16
+        clr     B
+        cmp     B,A
+        tgt     B,A                     ; min(., 0)
+        move.w  X:(R2+5),B              ; idmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+7)
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

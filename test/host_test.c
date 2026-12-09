@@ -1743,6 +1743,51 @@ int main(void)
         if (w > 1.5 || wb > 3)
             fail = 1;
     }
+    /* fwff: random inputs against the definition (mc_div, mc_sqrt as
+     * already tested); then an interior PMSM (psi 0.4, ld 0.4, lq 0.6,
+     * vmax 0.3, iq 0.2 .. 0.6) swept over w: with id in (idmin, 0) the
+     * steady-state voltage magnitude |w (ld id + psi), w lq iq| must sit on
+     * vmax, and below base speed id must be 0. */
+    {
+        long bad = 0;
+        uint32_t s = 4105;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 200000; k++) {
+            mc_fwff_t f = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(),
+                           PLCG() & 7, (frac16)(-(PLCG() & 0x7fff)), 0, 0};
+            frac16 w = (frac16)PLCG(), iq = (frac16)PLCG();
+            frac16 id = mc_fwff(&f, w, iq);
+            double q = fabs((double)mc_div(f.vmax, w)), r = fmin(q, 32767);
+            double lt = floor(2.0 * f.lq * iq / 65536);
+            if (lt == 32768)
+                lt = -32768;
+            double sv = 2 * r * r - 2 * lt * lt;
+            double sq = sv > 0 ? floor(sqrt(floor(sv / 2))) : 0;
+            double v = 2.0 * f.kd * fmax(fmin(sq - f.psi, 32767), -32768);
+            for (int j = 0; j < f.sh; j++)
+                v = fmax(fmin(2 * v, 2147483647.0), -2147483648.0);
+            double e = fmax(fmin(floor(v / 65536), 0), f.idmin);
+            bad += f.r != r || id != e || f.id != e;
+        }
+#undef PLCG
+        double worst = 0, below = 0;
+        int onlim = 0;
+        for (double iq = 0.2; iq < 0.61; iq += 0.2)
+            for (double w = 0.3; w < 1.0; w += 0.01) {
+                mc_fwff_t f = {FRAC16(0.3), FRAC16(0.4), FRAC16(0.6), 20480, 2, FRAC16(-0.9), 0, 0};
+                double id = q(mc_fwff(&f, FRAC16(w), FRAC16(iq)));
+                double vm = w * hypot(0.4 * id + 0.4, 0.6 * iq);
+                if (id < 0 && id > q(f.idmin)) {
+                    worst = fmax(worst, fabs(vm - 0.3) * 32768);
+                    onlim++;
+                } else if (id == 0)
+                    below = fmax(below, vm - 0.3);
+            }
+        printf("%-14s %ld mismatches (200k random); %d points on the voltage limit: |v| within %.1f LSB "
+               "of vmax; id = 0 points %s the limit\n", "fwff", bad, onlim, worst, below <= 0 ? "inside" : "OUTSIDE");
+        if (bad || worst > 4 || below > 0 || onlim < 80)
+            fail = 1;
+    }
     /* flux observer: a PMSM in alpha-beta (rotor flux 0.5 turning at w,
      * L 0.2, R 0.1, a rotating current); the voltage is what the motor
      * needs. The angle must match the same leaky integrator in double

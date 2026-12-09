@@ -58,6 +58,26 @@ frac16 mc_mtpa(frac16 k, frac16 iq)
     return id < -32768 ? -32768 : id > 32767 ? 32767 : (frac16)id;
 }
 
+frac16 mc_fwff(mc_fwff_t *f, frac16 w, frac16 iq)
+{
+    int32_t q = mc_div(f->vmax, w);
+    q = q < 0 ? -q : q;
+    f->r = (frac16)(q > 32767 ? 32767 : q);
+    frac16 lt = (frac16)(mc_mul(f->lq, iq) >> 15);
+    int64_t s = 2 * ((int64_t)mc_mul(f->r, f->r) - mc_mul(lt, lt));     /* >= -2^31 */
+    frac16 sq = mc_sqrt((frac32)s);
+    int32_t dv = (int32_t)sq - f->psi;
+    dv = dv > 32767 ? 32767 : dv < -32768 ? -32768 : dv;
+    int64_t v = 2 * (int64_t)f->kd * dv;
+    for (int16_t k = 0; k < f->sh; k++) {
+        v *= 2;
+        v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    }
+    int32_t id = (int32_t)(v >> 16);
+    f->id = (frac16)(id > 0 ? 0 : id < f->idmin ? f->idmin : id);
+    return f->id;
+}
+
 frac16 mc_dbeat(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e)
 {
     /* current at the next sample, under the voltage applied now */

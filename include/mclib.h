@@ -471,6 +471,28 @@ frac16 mc_fw_asm(mc_fw_t *f, const mc_dq_t *u);
 frac16 mc_mtpa(frac16 k, frac16 iq);
 frac16 mc_mtpa_asm(frac16 k, frac16 iq);
 
+/* Feedforward field weakening (Microchip AN1292, ST MC SDK feed-forward
+ * flux weakening): the d current that puts the steady-state voltage of a
+ * PMSM on the limit vmax at speed w,
+ *   id = (sqrt((vmax / w)^2 - (lq iq)^2) - psi) / ld,
+ * clamped to [idmin, 0]. With every step floored:
+ *   r  = min(|mc_div(vmax, w)|, 32767)       flux the voltage allows,
+ *   lt = floor(2 lq iq / 2^16),
+ *   sq = mc_sqrt(2 r^2 - 2 lt^2)              (0 when negative),
+ *   v  = 2 kd sat16(sq - psi), doubled sh times (saturating),
+ *   id = clamp(v >> 16, idmin, 0),
+ * kd 2^sh = 2^15 / ld (ld, lq, psi so that w L i and w psi are voltages,
+ * as for mc_decouple). Below base speed r > psi and id = 0. Resistance is
+ * neglected: leave margin in vmax, or trim id with mc_fw. Returns id.
+ * Word offsets: 0 vmax, 1 psi, 2 lq, 3 kd, 4 sh, 5 idmin, 6 r, 7 id. */
+typedef struct {
+    frac16 vmax, psi, lq, kd;
+    int16_t sh;
+    frac16 idmin, r, id;
+} mc_fwff_t;
+frac16 mc_fwff(mc_fwff_t *f, frac16 w, frac16 iq);
+frac16 mc_fwff_asm(mc_fwff_t *f, frac16 w, frac16 iq);
+
 /* PMSM electromagnetic torque estimate (ST MC SDK, TI FOC torque
  * estimation): Te = 3/2 p (psi + (Ld - Lq) id) iq. With psi and
  * dl = Ld - Lq scaled together (dl < 0 for an interior PMSM),

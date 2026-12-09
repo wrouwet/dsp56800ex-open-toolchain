@@ -1395,6 +1395,28 @@ int main(void)
     row("mtpa", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_fwff_t fc = {9830, 13107, 19661, 20480, 2, -29491, 0, 0}, fa = fc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 w = err[i], iq = in3[i].a;
+            if ((i & 31) == 5)
+                w = iq = (frac16)-32768;
+            cmp16(mc_fwff(&fc, w, iq), ASM(mc_fwff)(&fa, w, iq));
+            cmp16(fc.r, fa.r);
+            if ((i & 15) == 15) {
+                fc.vmax = fa.vmax = in3[i].b;
+                fc.psi = fa.psi = in3[i].c;
+                fc.lq = fa.lq = (i & 32) ? (frac16)-32768 : err[i];
+                fc.kd = fa.kd = in3[i].a;
+                fc.sh = fa.sh = in3[i].b & 7;
+                fc.idmin = fa.idmin = (frac16)-(in3[i].c & 0x7fff);
+            }
+        }
+        TIME(sink = mc_fwff(&fc, err[i_], in3[i_].a), cc);
+        TIME(sink = ASM(mc_fwff)(&fa, err[i_], in3[i_].a), ca);
+    }
+    row("fwff", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_df22_t fc, fa;
         for (int16_t i = 0; i < N; i++) {
             frac16 r = (frac16)(in3[i].a & 0x7fff);
