@@ -1959,6 +1959,66 @@ int main(void)
         if (!pass)
             fail = 1;
     }
+    /* dsogi: an unbalanced three-phase grid in alpha-beta, 0.6 positive and
+     * 0.2 negative sequence (plus 0.1 of 5th harmonic, negative sequence,
+     * in a second run), at w = 328 (50.05 Hz at 10 kHz); after 3 cycles pos
+     * and neg against the true sequences one sample ahead. Plus random
+     * states against the definition. */
+    {
+        double wp[2] = {0, 0}, wn[2] = {0, 0};
+        for (int h5 = 0; h5 < 2; h5++) {
+            mc_dsogi_t d = {23170, 328, 0, 0, 0, 0, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+            double dw = 328 * M_PI / 32768;
+            for (int n = 0; n < 2000; n++) {
+                double th = dw * n;
+                double va = 0.6 * cos(th) + 0.2 * cos(-th + 0.5) + 0.1 * h5 * cos(-5 * th);
+                double vb = 0.6 * sin(th) + 0.2 * sin(-th + 0.5) + 0.1 * h5 * sin(-5 * th);
+                mc_dsogi(&d, (frac16)lrint(va * 32768), (frac16)lrint(vb * 32768));
+                if (n >= 600) {
+                    double t1 = th + dw;
+                    wp[h5] = fmax(wp[h5], fmax(fabs(d.pos.alpha - 0.6 * cos(t1) * 32768), fabs(d.pos.beta - 0.6 * sin(t1) * 32768)));
+                    wn[h5] = fmax(wn[h5], fmax(fabs(d.neg.alpha - 0.2 * cos(-t1 + 0.5) * 32768),
+                                               fabs(d.neg.beta - 0.2 * sin(-t1 + 0.5) * 32768)));
+                }
+            }
+        }
+        uint32_t s = 5150;
+        long bad = 0;
+#define GLCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+#define GL32() ((int32_t)((uint32_t)GLCG() << 16 | (uint16_t)GLCG()))
+        for (long k = 0; k < 100000; k++) {
+            mc_dsogi_t d = {GLCG(), GLCG(), GL32(), GL32(), GL32(), GL32(), {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+            frac16 a = GLCG(), b = GLCG();
+            if ((k & 63) == 1)
+                d.k = d.w = a = b = -32768, d.al_a = d.be_b = INT32_MAX;
+            double wt = fmax(-32768, fmin(32767, floor(d.w * 25736.0 / 8192)));
+            double f[2], q[2], al[2], be[2];
+            frac32 st[4] = {d.al_a, d.be_a, d.al_b, d.be_b};
+            frac16 v[2] = {a, b};
+            for (int c = 0; c < 2; c++) {
+                double A = st[2 * c], B = st[2 * c + 1];
+                double dd = fmax(-32768, fmin(32767, v[c] - floor(A / 65536)));
+                double e = fmax(-32768, fmin(32767, floor(4.0 * d.k * dd / 65536) - floor(B / 65536)));
+                A = fmax(-2147483648.0, fmin(2147483647.0, A + 2 * wt * e));
+                double B1 = fmax(-2147483648.0, fmin(2147483647.0, B + 2 * wt * floor(A / 65536)));
+                f[c] = floor(A / 65536);
+                q[c] = floor((B + B1) / 131072);
+                al[c] = A;
+                be[c] = B1;
+            }
+            mc_dsogi(&d, a, b);
+            bad += d.al_a != al[0] || d.be_a != be[0] || d.al_b != al[1] || d.be_b != be[1]
+                || d.f.alpha != f[0] || d.f.beta != f[1] || d.q.alpha != q[0] || d.q.beta != q[1]
+                || d.pos.alpha != floor((f[0] - q[1]) / 2) || d.pos.beta != floor((q[0] + f[1]) / 2)
+                || d.neg.alpha != floor((f[0] + q[1]) / 2) || d.neg.beta != floor((f[1] - q[0]) / 2);
+        }
+#undef GL32
+#undef GLCG
+        printf("%-14s %ld mismatches (100k random); unbalanced grid 0.6 / 0.2: pos within %.1f LSB, neg within "
+               "%.1f LSB; with 10 %% 5th harmonic: %.1f, %.1f LSB\n", "dsogi", bad, wp[0], wn[0], wp[1], wn[1]);
+        if (bad || wp[0] > 40 || wn[0] > 40)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one

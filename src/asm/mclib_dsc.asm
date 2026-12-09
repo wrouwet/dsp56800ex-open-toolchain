@@ -3016,6 +3016,74 @@ mc_mras_asm:
         move.w  R3,Y0
         rts
 
+; void mc_dsogi_asm(mc_dsogi_t *d, frac16 alpha, frac16 beta)
+; alpha in Y0, beta in Y1 (kept in R3). dsg_one: one SOGI step on the
+; states at word address R0 (al, be), v in Y0, k in Y1, wt in X0; returns
+; f in Y0, q in Y1; uses A, B.
+mc_dsogi_asm:
+        lsra    R2
+        move.w  Y1,R3                   ; beta
+        move.w  X:(R2+1),X0             ; w
+        move.w  #25736,Y1               ; pi / 4
+        mpy     X0,Y1,A
+        asl     A
+        asl     A
+        move.w  A,X0                    ; wt, saturated
+        move.w  X:(R2),Y1               ; k
+        adda    #2,R2,R0
+        bsr     dsg_one
+        move.w  Y0,X:(R2+10)            ; f.alpha
+        move.w  Y1,X:(R2+12)            ; q.alpha
+        move.w  R3,Y0
+        move.w  X:(R2),Y1
+        adda    #6,R2,R0
+        bsr     dsg_one
+        move.w  Y0,X:(R2+11)            ; f.beta
+        move.w  Y1,X:(R2+13)            ; q.beta
+        move.w  X:(R2+10),A
+        sub     Y1,A
+        asr     A
+        move.w  A1,X:(R2+14)            ; pos.alpha
+        move.w  X:(R2+10),A
+        add     Y1,A
+        asr     A
+        move.w  A1,X:(R2+16)            ; neg.alpha
+        move.w  X:(R2+12),X0            ; q.alpha
+        move.w  Y0,A
+        add     X0,A
+        asr     A
+        move.w  A1,X:(R2+15)            ; pos.beta
+        move.w  Y0,A
+        sub     X0,A
+        asr     A
+        move.w  A1,X:(R2+17)            ; neg.beta
+        rts
+dsg_one:
+        move.w  Y0,A
+        move.w  X:(R0+1),B              ; ah
+        sub     B,A
+        move.w  A,Y0                    ; d, saturated
+        mpy     Y1,Y0,A
+        asl     A                       ; 4 k d
+        move.w  X:(R0+3),B              ; bh
+        sub     B,A
+        move.w  A,Y0                    ; err, saturated
+        mpy     X0,Y0,A
+        move.l  X:(R0),B
+        add     A,B
+        sat     B,B
+        move.l  B10,X:(R0)              ; al
+        move.w  B1,Y0                   ; f = ah
+        mpy     X0,Y0,A
+        move.l  X:(R0+2),B
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R0+2)            ; be'
+        add     A,B
+        asr     B
+        move.w  B1,Y1                   ; q = (be + be') >> 17
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

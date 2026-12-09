@@ -1,4 +1,5 @@
-/* Grid PLL, zero-crossing frequency meter and angle tracking observer (see mclib.h). */
+/* Grid PLL, DSOGI sequence calculation, zero-crossing frequency meter and
+ * angle tracking observer (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
@@ -39,6 +40,31 @@ frac16 mc_spll1(mc_spll1_t *s, frac16 v)
     frac16 q = mc_q30_to_q15(mc_mul(bh, s->sc.cos) - mc_mul(ah, s->sc.sin));
     s->w = sat16((int32_t)s->wff + mc_pi(&s->pi, q));
     return s->theta;
+}
+
+/* One SOGI step, as in mc_spll1: f in phase, q 90 degrees behind. */
+static void sogi(frac32 *al, frac32 *be, frac16 v, frac16 k, frac16 wt, frac16 *f, frac16 *q)
+{
+    frac16 ah = (frac16)(*al >> 16), bh = (frac16)(*be >> 16);
+    frac16 d = sat16((int32_t)v - ah);
+    frac16 err = sat16(((4 * (int64_t)k * d) >> 16) - bh);
+    *al = sat32((int64_t)*al + 2 * (int64_t)wt * err);
+    ah = (frac16)(*al >> 16);
+    int64_t be0 = *be;
+    *be = sat32(be0 + 2 * (int64_t)wt * ah);
+    *f = ah;
+    *q = (frac16)((be0 + *be) >> 17);
+}
+
+void mc_dsogi(mc_dsogi_t *d, frac16 alpha, frac16 beta)
+{
+    frac16 wt = sat16(((int32_t)d->w * 25736) >> 13);
+    sogi(&d->al_a, &d->be_a, alpha, d->k, wt, &d->f.alpha, &d->q.alpha);
+    sogi(&d->al_b, &d->be_b, beta, d->k, wt, &d->f.beta, &d->q.beta);
+    d->pos.alpha = (frac16)(((int32_t)d->f.alpha - d->q.beta) >> 1);
+    d->pos.beta = (frac16)(((int32_t)d->q.alpha + d->f.beta) >> 1);
+    d->neg.alpha = (frac16)(((int32_t)d->f.alpha + d->q.beta) >> 1);
+    d->neg.beta = (frac16)(((int32_t)d->f.beta - d->q.alpha) >> 1);
 }
 
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m)

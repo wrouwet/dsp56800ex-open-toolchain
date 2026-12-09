@@ -538,6 +538,32 @@ int main(void)
     row("spll1", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_dsogi_t dc = {23170, 328, 0, 0, 0, 0, {0, 0}, {0, 0}, {0, 0}, {0, 0}}, da = dc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 a = in2[i].alpha, b = in2[i].beta;
+            if ((i & 63) == 13)
+                a = b = (i & 64) ? 32767 : (frac16)-32768;
+            if ((i & 31) == 0) {
+                dc.k = da.k = in3[i].a;
+                dc.w = da.w = in3[i].b;
+            }
+            mc_dsogi(&dc, a, b);
+            ASM(mc_dsogi)(&da, a, b);
+            cmp16((int16_t)dc.al_a, (int16_t)da.al_a);
+            cmp16((int16_t)(dc.al_a >> 16), (int16_t)(da.al_a >> 16));
+            cmp16((int16_t)dc.be_b, (int16_t)da.be_b);
+            cmp16((int16_t)(dc.be_b >> 16), (int16_t)(da.be_b >> 16));
+            cmp16(dc.pos.alpha, da.pos.alpha);
+            cmp16(dc.pos.beta, da.pos.beta);
+            cmp16(dc.neg.alpha, da.neg.alpha);
+            cmp16(dc.neg.beta, da.neg.beta);
+        }
+        TIME(mc_dsogi(&dc, in2[i_].alpha, in2[i_].beta), cc);
+        TIME(ASM(mc_dsogi)(&da, in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("dsogi", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         static frac16 bc[16], ba[16], gc[1], ga[1];
         mc_mavg_t fc = {0, bc, 4, 0}, fa = {0, ba, 4, 0};
         mc_mavg_t hc = {0, gc, 0, 0}, ha = {0, ga, 0, 0};

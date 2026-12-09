@@ -931,6 +931,26 @@ typedef struct {
 frac16 mc_spll1(mc_spll1_t *s, frac16 v);
 frac16 mc_spll1_asm(mc_spll1_t *s, frac16 v);
 
+/* Positive / negative sequence calculation with a dual SOGI (DSOGI-PNSC:
+ * Rodriguez; TI's grid-tied inverter libraries, Infineon). Each of
+ * alpha, beta goes through the SOGI of mc_spll1 (same equations, k and
+ * wt = sat((w 25736) >> 13) from the grid frequency w, e.g. a PLL's), which
+ * gives the filtered signal f and its quadrature q (90 degrees behind),
+ * then
+ *   pos.alpha = (f.alpha - q.beta) >> 1,   pos.beta = (q.alpha + f.beta) >> 1
+ *   neg.alpha = (f.alpha + q.beta) >> 1,   neg.beta = (f.beta - q.alpha) >> 1
+ * (floor). pos feeds mc_spll3 for a PLL that ignores unbalance
+ * (DSOGI-PLL); neg measures the unbalance. Like mc_spll1 the outputs are
+ * one sample ahead of the input. Word offsets: 0 k, 1 w, 2 al.alpha,
+ * 4 be.alpha, 6 al.beta, 8 be.beta (longs), 10 f, 12 q, 14 pos, 16 neg. */
+typedef struct {
+    frac16 k, w;
+    frac32 al_a, be_a, al_b, be_b;
+    mc_2ph_t f, q, pos, neg;
+} mc_dsogi_t;
+void mc_dsogi(mc_dsogi_t *d, frac16 alpha, frac16 beta);
+void mc_dsogi_asm(mc_dsogi_t *d, frac16 alpha, frac16 beta);
+
 /* Zero-crossing frequency meter (the frequency part of TI's sine analyzer;
  * grid frequency and its rate of change without a PLL, e.g. for islanding
  * and RoCoF protection). A rising crossing is counted when x reaches 0

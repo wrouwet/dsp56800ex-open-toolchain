@@ -73,6 +73,7 @@ Built and tested with the open toolchain
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
 | `mc_spll1` | single-phase grid PLL: SOGI quadrature generator tuned to the PLL's frequency, then SRF PLL |
+| `mc_dsogi` | positive / negative sequence calculation with a dual SOGI (DSOGI-PNSC): balanced input for a PLL on unbalanced grids, unbalance measurement |
 | `mc_zcd` | zero-crossing frequency meter: grid frequency and RoCoF per cycle without a PLL, crossing interpolated to 1/16 sample, noise hysteresis |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
 | `mc_bldc` | sensorless six-step BLDC commutation: back EMF zero crossing with blanking, 30 degree delay, forced commutation on timeout |
@@ -159,6 +160,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | mppt_ic | 270 | 83 |
 | spll3 | 895 | 413 |
 | spll1 | 1319 | 467 |
+| dsogi | 1104 | 153 |
 | ato | 835 | 406 |
 | hall (between edges) | 90 | 78 |
 | enc | 79 | 77 |
@@ -241,6 +243,7 @@ host):
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |
 | goertzel (per sample) | 260 | 41 |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |
+| dsogi | exact against the definition (100k random states); unbalanced grid (0.6 positive, 0.2 negative sequence): both sequences within 13 LSB after 3 cycles; 10 % negative-sequence 5th harmonic leaks through by about 12 % of its amplitude (the SOGI's band-pass with k = sqrt 2) |
 | spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |
 
 ## Building and testing
