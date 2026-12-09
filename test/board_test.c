@@ -574,6 +574,29 @@ int main(void)
     row("decouple", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        /* random alpha and delta, kd 2^sh = delta^(alpha - 1) roughly (the
+         * product stays below 1); every e class, the edges */
+        mc_fal_t fc = {16384, 328, 32767, 5};
+        for (int16_t i = 0; i < N; i++) {
+            if ((i & 15) == 0) {
+                fc.alpha = (err[i] & 0x7fff) | 1;
+                fc.delta = in3[i].a & 0x3ff;
+                fc.sh = (i >> 4) & 7;
+                int32_t k = (1073741823L >> fc.sh) / (fc.delta + 1);
+                fc.kd = k > 32767 ? 32767 : (frac16)k;
+            }
+            frac16 e = err[(i + 5) & (N - 1)] >> (i & 15);
+            cmp16(mc_fal(&fc, e), ASM(mc_fal)(&fc, e));
+        }
+        const frac16 edge[] = {0, 1, -1, 32767, -32767, -32768, 16384, -16384, 16383, 2, 3};
+        for (int16_t i = 0; i < 11; i++)
+            cmp16(mc_fal(&fc, edge[i]), ASM(mc_fal)(&fc, edge[i]));
+        TIME(sink = mc_fal(&fc, 5000), cc);
+        TIME(sink = ASM(mc_fal)(&fc, 5000), ca);
+    }
+    row("fal", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_torque_t tk = {0, 0, 0};
         for (int16_t i = 0; i < N; i++) {
             tk.psi = err[i]; tk.dl = in3[i].c; tk.sh = i & 3;

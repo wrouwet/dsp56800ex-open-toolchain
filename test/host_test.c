@@ -1012,6 +1012,35 @@ int main(void)
         if (worse)
             fail = 1;
     }
+    /* fal (NLPID): every e against sign(e) |e|^alpha in double for several
+     * alpha, the linear region against kd e 2^sh, continuity at delta. */
+    {
+        const double al[] = {0.25, 0.5, 0.75, 0.9, 1.0};
+        double w = 0, wl = 0, jump = 0;
+        for (int n = 0; n < 5; n++) {
+            double dv = 0.01, kv = pow(dv, al[n] - 1);
+            int sh = 0;
+            while (kv >= 1 && sh < 7)
+                kv /= 2, sh++;
+            mc_fal_t c = {(frac16)(al[n] >= 1 ? 32767 : lrint(al[n] * 32768)), (frac16)lrint(dv * 32768),
+                          (frac16)lrint(kv * 32768), (int16_t)sh};
+            double alpha = q(c.alpha);
+            for (int e = -32768; e < 32768; e++) {
+                double ae = e == -32768 ? 32767 : abs(e);
+                frac16 r = mc_fal(&c, (frac16)e);
+                if (ae > c.delta) {
+                    double ex = pow(ae / 32768, alpha) * 32768 * (e < 0 ? -1 : 1);
+                    w = fmax(w, fabs(r - ex));
+                } else
+                    wl = fmax(wl, fabs(r - floor((double)c.kd * e * (1 << sh) / 32768)));
+            }
+            jump = fmax(jump, abs(mc_fal(&c, (frac16)(c.delta + 1)) - mc_fal(&c, c.delta)));
+        }
+        printf("%-14s worst error %.2f LSB against |e|^alpha (5 alphas, every e); linear region "
+               "%.0f LSB; step at delta %.0f LSB\n", "fal", w, wl, jump);
+        if (w > 3 || wl > 0 || jump > 8)
+            fail = 1;
+    }
     /* atan2: against double, over a grid that covers every quadrant */
     {
         double w = 0;

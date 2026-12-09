@@ -43,6 +43,7 @@ Built and tested with the open toolchain
 | `mc_integ` | trapezoidal integrator, Q31, wrapping (also speed to angle) |
 | `mc_df22`, `mc_df23` | 2-pole/2-zero and 3-pole/3-zero compensators (direct form I) with output clamp |
 | `mc_pid` | PID with filtered derivative and clamped integrator |
+| `mc_fal` | NLPID nonlinear gain sign(e) abs(e)^alpha with a linear region (TI DCL NLPID), log2 / exp2 tables |
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
@@ -117,6 +118,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | df22 | 415 | 65 |
 | df23 | 487 | 79 |
 | pid | 587 | 93 |
+| fal | 228 | 113 |
 | sqrt | 149 | 145 |
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
@@ -189,6 +191,7 @@ host):
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
+| fal | within 2.80 LSB of abs(e)^alpha for every e (alpha 0.25 .. 1); linear region exact; a 3 LSB step at delta |
 | torque | 1.92 LSB (in units of 2^sh LSB; 400k random cases, every shift); the MTPA point from mc_mtpa gives more torque than its neighbours on the same current circle (12 currents) |
 | dbeat | simulated RL load with back EMF and a one-sample PWM delay: on the reference exactly 2 samples after each step (within 1.5 LSB); with the inductance overestimated 1.3x it overshoots and settles in 12 samples, with 2.2x it oscillates, as predicted |
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |

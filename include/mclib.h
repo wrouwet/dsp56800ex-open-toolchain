@@ -641,6 +641,23 @@ typedef struct {
 frac16 mc_pid(mc_pid_t *p, frac16 err);
 frac16 mc_pid_asm(mc_pid_t *p, frac16 err);
 
+/* Nonlinear gain of TI's NLPID (DCL_NLPID, after Han's active disturbance
+ * rejection control): fal(e) = sign(e) |e|^alpha, linear near zero,
+ *   |e| <= delta:  sat(floor(kd e 2^sh / 2^15)),  kd 2^sh = delta^(alpha-1),
+ *   otherwise:     sign(e) 2^(alpha log2 |e|),
+ * with log2 and 2^x from 65-point tables (linear interpolation, 8- and
+ * 9-bit fractions): within 3 LSB of |e|^alpha. alpha 1 .. 32767 (Q15,
+ * small alpha boosts small errors: more gain near zero, less far away);
+ * sh 0..7 with kd delta 2^sh < 1. Use it on the error of one or each path
+ * of mc_pid (or mc_pi) to get the NLPID. Word offsets: 0 alpha, 1 delta,
+ * 2 kd, 3 sh. */
+typedef struct {
+    frac16 alpha, delta, kd;
+    int16_t sh;
+} mc_fal_t;
+frac16 mc_fal(const mc_fal_t *c, frac16 e);
+frac16 mc_fal_asm(const mc_fal_t *c, frac16 e);
+
 /* ---- power measurement (TI POWER_MEAS_SINE_ANALYZER) ---- */
 /* Exponential averages (time constant about 2^sh samples, sh 0..15) of
  * v^2, i^2 and v i in Q30: acc += (x - acc) / 2^sh, rounded toward minus

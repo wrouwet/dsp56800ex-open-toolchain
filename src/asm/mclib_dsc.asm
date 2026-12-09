@@ -1156,6 +1156,79 @@ ll_run:
         move.w  Y1,Y0
         rts
 
+; frac16 mc_fal_asm(const mc_fal_t *c, frac16 e)
+; e in Y0, kept in R3 for the sign; the tables are the C file's.
+mc_fal_asm:
+        lsra    R2
+        move.w  Y0,A
+        abs     A
+        move.w  A,Y1                    ; a = |e|, saturated
+        move.w  X:(R2+1),X0             ; delta
+        cmp.w   X0,Y1
+        bgt     fa_pow
+        move.w  X:(R2+2),X0             ; kd
+        mpy     X0,Y0,A
+        move.w  X:(R2+3),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  A,Y0                    ; saturated
+        rts
+fa_pow:
+        move.w  Y0,R3                   ; e
+        clb     Y1,X0                   ; n
+        asll.w  X0,Y1                   ; m = a 2^n in [16384, 32767]
+        move.w  X:(R2),Y0               ; alpha
+        impy.l  Y0,X0,B                 ; alpha n
+        move.w  Y1,A
+        lsrr.w  #8,A                    ; 64 + i
+        move.w  A1,A0
+        clr.w   A1
+        move.l  A10,R1
+        move.l  #mc_log2_tab-64,R0
+        adda    R1,R0
+        bfclr   #$ff00,Y1               ; fr
+        move.w  X:(R0),Y0               ; t0
+        move.w  X:(R0+1),X0             ; t1
+        sub     Y0,X0
+        impy.l  X0,Y1,A
+        asrr.l  #8,A
+        move.w  A0,X0
+        add     Y0,X0                   ; l = log2(m / 32768)
+        move.w  X:(R2),Y0               ; alpha
+        mpy     X0,Y0,A
+        asr16   A,A                     ; floor(alpha l / 2^15)
+        sub     B,A                     ; z = alpha log2 a
+        tfr     A,B
+        asrr.l  #15,B                   ; zi in B0
+        move.w  A0,Y1
+        bfclr   #$8000,Y1               ; f
+        move.w  Y1,A
+        lsrr.w  #9,A                    ; i
+        move.w  A1,A0
+        clr.w   A1
+        move.l  A10,R1
+        move.l  #mc_exp2_tab,R0
+        adda    R1,R0
+        bfclr   #$fe00,Y1               ; fr
+        move.w  X:(R0),Y0               ; t0
+        move.w  X:(R0+1),X0             ; t1
+        sub     Y0,X0
+        impy.l  X0,Y1,A
+        asrr.l  #9,A
+        move.w  A0,X0
+        add     Y0,X0                   ; p = 2^(f - 1)
+        move.w  B0,Y1
+        not.w   Y1                      ; s = -zi - 1
+        move.w  X0,A
+        asrr.l  Y1,A
+        move.w  A1,Y0                   ; p >> s
+        move.w  R3,X0
+        tst.w   X0
+        bge     fa_pos
+        neg     Y0
+fa_pos:
+        rts
+
 ; frac16 mc_atan2_asm(frac16 y, frac16 x)
 ; y in Y0, x in Y1. A = x, B = y (Q29), C = angle (Q31), D scratch; the
 ; table mc_atan_tab is the C file's. Frame: X:(SP) x, (SP-2) C, (SP-4) D.
