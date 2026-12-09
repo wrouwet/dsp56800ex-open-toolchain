@@ -1713,6 +1713,79 @@ int main(void)
         if (we > 1.5 || wd > 1.5 || wf > 1 || signbad)
             fail = 1;
     }
+    /* mras: an induction motor fed with a current vector (id 0.4 along
+     * the rotor flux, iq 0.3), Ts / Tr = 1/500, Lm 1, wb = 2 pi 100 rad/s
+     * at Ts = 100 us; the reference flux is the motor's rotor flux in
+     * double. The rotor speed steps 0.3 -> 0.6 -> -0.4 (per unit) every
+     * 6000 samples: w must settle within 0.1 % (33 LSB) and stay there,
+     * measured over the last 2000 samples of each step. Plus random
+     * inputs and states against the definition. */
+    {
+        mc_mras_t m = {FRAC16(0.002), FRAC16(0.002), FRAC16(0.0628), FRAC16(0.9), FRAC16(0.003), 2,
+                       {0, 0}, {0, 0}, 0, 0, 0, {0, 0}, 0, 0};
+        double pa = 0, pb = 0, wbts = 2 * M_PI * 100 * 1e-4, tr = 500;
+        double sp[3] = {0.3, 0.6, -0.4}, wworst = 0;
+        int settle[3];
+        for (int st = 0; st < 3; st++) {
+            settle[st] = -1;
+            for (int n = 0; n < 6000; n++) {
+                double wr = sp[st];
+                double thf = atan2(pb, pa);
+                double ia = 0.4 * cos(thf) - 0.3 * sin(thf), ib = 0.4 * sin(thf) + 0.3 * cos(thf);
+                m.psi.alpha = (frac16)lrint(pa * 32768);
+                m.psi.beta = (frac16)lrint(pb * 32768);
+                m.i.alpha = (frac16)lrint(ia * 32768);
+                m.i.beta = (frac16)lrint(ib * 32768);
+                mc_mras(&m);
+                double e = fabs(m.w / 32768.0 - wr);
+                if (e > 0.001)
+                    settle[st] = -1;
+                else if (settle[st] < 0)
+                    settle[st] = n;
+                if (n >= 4000 && st > 0)
+                    wworst = fmax(wworst, e * 32768);
+                double dpa = (ia - pa) / tr - wr * wbts * pb, dpb = (ib - pb) / tr + wr * wbts * pa;
+                pa += dpa;
+                pb += dpb;
+            }
+        }
+        uint32_t s = 2024;
+        long bad = 0;
+#define MLCG() (s = s * 1103515245u + 12345u, (int16_t)(s >> 16))
+        for (long k = 0; k < 100000; k++) {
+            mc_mras_t r = {MLCG(), MLCG(), MLCG(), MLCG(), MLCG(), MLCG() & 3,
+                           {MLCG(), MLCG()}, {MLCG(), MLCG()},
+                           (int32_t)((uint32_t)MLCG() << 16 | (uint16_t)MLCG()),
+                           (int32_t)((uint32_t)MLCG() << 16 | (uint16_t)MLCG()),
+                           (int32_t)((uint32_t)MLCG() << 16 | (uint16_t)MLCG()), {0, 0}, 0, 0};
+            if (r.sh > 2)
+                r.sh = 2;
+            if ((k & 63) == 7)
+                r.psi.alpha = r.psi.beta = r.km = r.kr = r.kw = r.i.alpha = r.i.beta = -32768;
+            double a0 = floor(r.lam_alpha / 65536.0), b0 = floor(r.lam_beta / 65536.0);
+            double x = 2 * (r.psi.beta * a0 - r.psi.alpha * b0);
+            double e = floor(x * (1 << r.sh) / 65536);
+            e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+            double in = r.integ + 2.0 * r.ki * e;
+            in = in > 2147483647.0 ? 2147483647.0 : in < -2147483648.0 ? -2147483648.0 : in;
+            double w = floor((in + 2.0 * r.kp * e) / 65536);
+            w = w > 32767 ? 32767 : w < -32768 ? -32768 : w;
+            double wa = fmin(32767, floor(2 * w * a0 / 65536)), wb = fmin(32767, floor(2 * w * b0 / 65536));
+            double la = r.lam_alpha + 2 * (r.km * (double)r.i.alpha - r.kr * a0 - r.kw * wb);
+            double lb = r.lam_beta + 2 * (r.km * (double)r.i.beta - r.kr * b0 + r.kw * wa);
+            la = la > 2147483647.0 ? 2147483647.0 : la < -2147483648.0 ? -2147483648.0 : la;
+            lb = lb > 2147483647.0 ? 2147483647.0 : lb < -2147483648.0 ? -2147483648.0 : lb;
+            frac16 rw = mc_mras(&r);
+            bad += r.err != e || r.integ != in || rw != w || r.w != w || r.lam_alpha != la
+                || r.lam_beta != lb || r.p.alpha != floor(la / 65536) || r.p.beta != floor(lb / 65536);
+        }
+#undef MLCG
+        printf("%-14s %ld mismatches (100k random); speed steps 0.3 -> 0.6 -> -0.4: within 0.1 %% after "
+               "%d, %d, %d samples, then within %.1f LSB\n", "mras", bad, settle[0], settle[1], settle[2], wworst);
+        if (bad || settle[0] < 0 || settle[1] < 0 || settle[2] < 0 || settle[1] > 4000 || settle[2] > 4000
+            || wworst > 33)
+            fail = 1;
+    }
     /* rsv: a resolver with amplitude 0.8 and a sine carrier at 1/8 of the
      * sampling rate. Standstill at 72 angles (with a 25 degree carrier
      * phase shift in the windings): mc_atan2(ys, yc) against the angle

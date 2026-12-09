@@ -964,6 +964,38 @@ int main(void)
     row("rsv", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_mras_t mc_ = {66, 66, 2058, 29491, 98, 2, {0, 0}, {0, 0}, 0, 0, 0, {0, 0}, 0, 0}, ma = mc_;
+        for (int16_t i = 0; i < N; i++) {
+            mc_.psi.alpha = ma.psi.alpha = err[i];
+            mc_.psi.beta = ma.psi.beta = in3[i].a;
+            mc_.i.alpha = ma.i.alpha = in3[i].b;
+            mc_.i.beta = ma.i.beta = in3[i].c;
+            if ((i & 31) == 0) {
+                mc_.km = ma.km = in3[i].a;
+                mc_.kr = ma.kr = in3[i].b;
+                mc_.kw = ma.kw = in3[i].c;
+                mc_.kp = ma.kp = err[i];
+                mc_.ki = ma.ki = err[i] >> 4;
+                mc_.sh = ma.sh = (i >> 5) % 3;
+            }
+            if ((i & 63) == 17)
+                mc_.psi.alpha = ma.psi.alpha = mc_.psi.beta = ma.psi.beta = mc_.km = ma.km =
+                    mc_.i.alpha = ma.i.alpha = (frac16)-32768;
+            cmp16(mc_mras(&mc_), ASM(mc_mras)(&ma));
+            cmp16(mc_.err, ma.err);
+            cmp16((int16_t)mc_.integ, (int16_t)ma.integ);
+            cmp16((int16_t)(mc_.integ >> 16), (int16_t)(ma.integ >> 16));
+            cmp16((int16_t)mc_.lam_alpha, (int16_t)ma.lam_alpha);
+            cmp16((int16_t)mc_.lam_beta, (int16_t)ma.lam_beta);
+            cmp16(mc_.p.alpha, ma.p.alpha);
+            cmp16(mc_.p.beta, ma.p.beta);
+        }
+        TIME(sink = mc_mras(&mc_), cc);
+        TIME(sink = ASM(mc_mras)(&ma), ca);
+    }
+    row("mras", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

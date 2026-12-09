@@ -110,3 +110,31 @@ frac16 mc_rsv(mc_rsv_t *r, frac16 vs, frac16 vc, frac16 ref)
     r->mag = m > 32767 ? 32767 : (frac16)m;
     return r->mag;
 }
+
+static frac16 sat16l(int64_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+static int32_t sat32l(int64_t v)
+{
+    return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v;
+}
+
+frac16 mc_mras(mc_mras_t *m)
+{
+    frac16 pa = (frac16)(m->lam_alpha >> 16), pb = (frac16)(m->lam_beta >> 16);
+    int64_t x = 2 * ((int64_t)m->psi.beta * pa - (int64_t)m->psi.alpha * pb);
+    m->err = sat16l((x << m->sh) >> 16);
+    m->integ = sat32l((int64_t)m->integ + 2 * (int64_t)m->ki * m->err);
+    m->w = sat16l(((int64_t)m->integ + 2 * (int64_t)m->kp * m->err) >> 16);
+    frac16 wpa = sat16l((2 * (int64_t)m->w * pa) >> 16);
+    frac16 wpb = sat16l((2 * (int64_t)m->w * pb) >> 16);
+    m->lam_alpha = sat32l(m->lam_alpha + 2 * ((int64_t)m->km * m->i.alpha
+                                              - (int64_t)m->kr * pa - (int64_t)m->kw * wpb));
+    m->lam_beta = sat32l(m->lam_beta + 2 * ((int64_t)m->km * m->i.beta
+                                            - (int64_t)m->kr * pb + (int64_t)m->kw * wpa));
+    m->p.alpha = (frac16)(m->lam_alpha >> 16);
+    m->p.beta = (frac16)(m->lam_beta >> 16);
+    return m->w;
+}

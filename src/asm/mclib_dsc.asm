@@ -2845,6 +2845,68 @@ mc_rsv_asm:
         move.w  Y0,X:(R2+7)
         rts
 
+; frac16 mc_mras_asm(mc_mras_t *m)
+; old pa, pb in R0, R1; w in R3; wpb, wpa parked in p (16, 17).
+mc_mras_asm:
+        lsra    R2
+        move.l  X:(R2+10),A
+        move.w  A1,X0                   ; pa
+        move.w  X0,R0
+        move.l  X:(R2+12),B
+        move.w  B1,Y1                   ; pb
+        move.w  Y1,R1
+        move.w  X:(R2+7),Y0             ; psi.beta
+        mpy     Y0,X0,A
+        move.w  X:(R2+6),Y0             ; psi.alpha
+        mac     -Y1,Y0,A                ; cross
+        move.w  X:(R2+5),Y0
+        rep     Y0
+        asl     A
+        move.w  A,Y0                    ; err, saturated
+        move.w  Y0,X:(R2+18)
+        move.l  X:(R2+14),A             ; integ
+        move.w  X:(R2+4),B              ; ki
+        mac     Y0,B1,A
+        sat     A,A
+        move.l  A10,X:(R2+14)
+        move.w  X:(R2+3),B              ; kp
+        mac     Y0,B1,A
+        move.w  A,Y0                    ; w, saturated
+        move.w  Y0,X:(R2+19)
+        move.w  Y0,R3
+        mpy     Y0,Y1,B                 ; 2 w pb
+        mpy     Y0,X0,A                 ; 2 w pa
+        move.w  B,X:(R2+16)             ; wpb, saturated
+        move.w  A,X:(R2+17)             ; wpa, saturated
+        move.l  X:(R2+10),A             ; lam.alpha
+        move.w  X:(R2+8),Y0             ; i.alpha
+        move.w  X:(R2),X0               ; km
+        mac     X0,Y0,A
+        move.w  X:(R2+1),X0             ; kr
+        move.w  R0,Y0                   ; pa
+        mac     -X0,Y0,A
+        move.w  X:(R2+2),X0             ; kw
+        move.w  X:(R2+16),Y0            ; wpb
+        mac     -X0,Y0,A
+        sat     A,A
+        move.l  A10,X:(R2+10)
+        move.w  A1,X:(R2+16)            ; p.alpha
+        move.l  X:(R2+12),A             ; lam.beta
+        move.w  X:(R2+9),Y0             ; i.beta
+        move.w  X:(R2),X0               ; km
+        mac     X0,Y0,A
+        move.w  X:(R2+1),X0             ; kr
+        move.w  R1,Y0                   ; pb
+        mac     -X0,Y0,A
+        move.w  X:(R2+2),X0             ; kw
+        move.w  X:(R2+17),Y0            ; wpa
+        mac     X0,Y0,A
+        sat     A,A
+        move.l  A10,X:(R2+12)
+        move.w  A1,X:(R2+17)            ; p.beta
+        move.w  R3,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

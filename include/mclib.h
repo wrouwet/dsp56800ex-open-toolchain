@@ -556,6 +556,34 @@ typedef struct {
 frac16 mc_flux(mc_flux_t *o);
 frac16 mc_flux_asm(mc_flux_t *o);
 
+/* MRAS speed estimator for induction motors (NXP AMCLIB_ACIMSpeedMRAS,
+ * Schauder): the reference model is the rotor flux psi from a voltage
+ * model (mc_flux); the adjustable model is the current model in the
+ * stationary frame, turning at the estimated speed w; a PI controller on
+ * the cross product of the two fluxes drives w until they align:
+ *   pa, pb  = lam >> 16                       (adjustable flux, old)
+ *   err = sat16(floor(2 (psi.beta pa - psi.alpha pb) 2^sh / 2^16))
+ *   integ = sat32(integ + 2 ki err)
+ *   w   = sat16(floor((integ + 2 kp err) / 2^16))
+ *   wpa = sat16(floor(2 w pa / 2^16)), wpb likewise
+ *   lam.alpha = sat32(lam.alpha + 2 (km i.alpha - kr pa - kw wpb))
+ *   lam.beta  = sat32(lam.beta  + 2 (km i.beta  - kr pb + kw wpa))
+ *   p = lam >> 16                             (new)
+ * with kr = Ts / Tr, km = kr Lm (scaled like psi), kw = Ts wb (w = 1.0 is
+ * wb electrical rad/s). Needs 0 <= sh <= 2. Returns w. Word offsets:
+ * 0 km, 1 kr, 2 kw, 3 kp, 4 ki, 5 sh, 6 psi, 8 i, 10 lam.alpha,
+ * 12 lam.beta, 14 integ (longs), 16 p, 18 err, 19 w. */
+typedef struct {
+    frac16 km, kr, kw, kp, ki;
+    int16_t sh;
+    mc_2ph_t psi, i;
+    frac32 lam_alpha, lam_beta, integ;
+    mc_2ph_t p;
+    frac16 err, w;
+} mc_mras_t;
+frac16 mc_mras(mc_mras_t *m);
+frac16 mc_mras_asm(mc_mras_t *m);
+
 /* Induction motor current model for indirect field orientation (TI
  * CUR_MOD, NXP AMCLIB ACIM rotor flux): magnetising current, slip and
  * the rotor-flux angle. Per call (id, iq: stator currents in the flux
