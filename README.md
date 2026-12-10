@@ -104,6 +104,7 @@ Built and tested with the open toolchain
 | `mc_enc` | quadrature encoder: position modulo any counts per revolution, electrical angle, speed (M method) |
 | `mc_speedpr` | speed from the capture period (Hall, tachometer): k / period at edges, falls as soon as an edge is late, stall detection |
 | `mc_i2t` | motor overload protection: I^2 t thermal image (first-order heating), trip with hysteresis |
+| `mc_tj` | power-switch junction temperature: conduction and switching losses from the current through a four-stage Foster network (datasheet Zth) above the heatsink temperature |
 | `mc_brake` | brake chopper for DC-bus overvoltage: hysteretic enable, proportional duty, resistor thermal image that blocks it while hot |
 | `mc_prechg` | DC-bus precharge: relay closes once the bus is above a level and has stopped rising, closing delay, fault on timeout, recharge after a sag |
 | `mc_jid` | inertia identification: alternating torque steps, least-squares speed slopes per phase, J from the slope difference (load and friction cancel) |
@@ -221,6 +222,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
 | i2t | 74 | 45 |
+| tj | 1151 | 187 |
 | brake | 317 | 102 |
 | prechg | 65 | 79 |
 | jid (per sample) | 104 | 80 |
@@ -316,6 +318,7 @@ host):
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |
 | i2t | within 0.57 LSB of a double first-order model (3 time constants, random currents and steps); trip at 1.5x nominal after 879 samples (analytic 880), clears after 120 (120) |
+| tj | exact against the definition (300k random inputs and states); 4-stage network (tau 5 ms .. 3 s at 1 kHz), 20 random current steps: within 5.6 LSB of the network in double; steady state 21148 for 21152.2 (one floor per stage) |
 | brake | exact against the definition (200k random inputs and states); DC bus fed by a regenerating drive: held below 0.8501 (von 0.85) while the resistor is cool; with sustained regeneration the thermal image blocks the chopper after 51372 calls (the bus rises) and releases it after cooling |
 | prechg | exact against the definition (300k random inputs and states, counter at 32767); bus charged through a resistor (tau 50 calls, 7 LSB noise): relay closes once after 150 calls with a 0.038 step on 0.8; a bus load holding it below vok ends in the fault state after tmax; a supply dip opens the relay and charges again |
 | jid | exact against the definition (200k random states, phase ends included); simulated drive with load torque, friction and +-4 LSB speed noise: J = 1000, 2000, 4000 estimated within 0.05 % |

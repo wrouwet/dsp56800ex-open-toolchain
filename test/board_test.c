@@ -1252,6 +1252,31 @@ int main(void)
     row("i2t", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_tj_t jc = {8000, 6000, 10000, 8192, {3277, 6554, 9830, 13107}, {6554, 655, 66, 11}, 0, 0, {0, 0, 0, 0}},
+                ja = jc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 x = (i & 63) == 5 ? (frac16)-32768 : err[i];
+            if ((i & 31) == 0) {
+                jc.vce0 = ja.vce0 = in3[i].a;
+                jc.r = ja.r = in3[i].b;
+                jc.ksw = ja.ksw = in3[i].c;
+                jc.tc = ja.tc = in2[i].alpha;
+                jc.rth[i >> 6] = ja.rth[i >> 6] = (i & 32) ? (frac16)-32768 : in2[i].beta;
+                jc.a[i >> 6] = ja.a[i >> 6] = err[i + 1];
+            }
+            cmp16(mc_tj(&jc, x), ASM(mc_tj)(&ja, x));
+            cmp16(jc.p, ja.p);
+            for (int16_t j = 0; j < 4; j++) {
+                cmp16((int16_t)jc.t[j], (int16_t)ja.t[j]);
+                cmp16((int16_t)(jc.t[j] >> 16), (int16_t)(ja.t[j] >> 16));
+            }
+        }
+        TIME(sink = mc_tj(&jc, err[i_]), cc);
+        TIME(sink = ASM(mc_tj)(&ja, err[i_]), ca);
+    }
+    row("tj", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_brake_t kc = {27853, 26870, 16384, 4, 31130, 30, 2621, 1638, 0, 0, 0, 0, 0}, ka = kc;
         for (int16_t i = 0; i < N; i++) {
             frac16 v = (i & 1) ? err[i] : (frac16)(26870 + (in3[i].a >> 4));

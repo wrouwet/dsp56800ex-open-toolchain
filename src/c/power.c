@@ -1,4 +1,4 @@
-/* Power measurement, droop, CC/CV, I^2 t, brake chopper, DC-bus precharge,
+/* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
  * LCL active damping, state of charge (see mclib.h). */
 #include "mc_internal.h"
 
@@ -64,6 +64,30 @@ int16_t mc_i2t(mc_i2t_t *p, frac16 i)
     else if (th < p->hys)
         p->trip = 0;
     return p->trip;
+}
+
+static frac16 tj_sat16(int64_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+frac16 mc_tj(mc_tj_t *s, frac16 i)
+{
+    frac16 ia = i == -32768 ? 32767 : (frac16)(i < 0 ? -i : i);
+    frac16 i2 = (frac16)(mc_mul(ia, ia) >> 15);
+    int64_t pc = ((int64_t)mc_mul(s->vce0, ia) + mc_mul(s->r, i2)) >> 15;
+    frac16 p = tj_sat16((int32_t)tj_sat16(pc) + (mc_mul(s->ksw, ia) >> 15));
+    int32_t sum = s->tc;
+    s->p = p;
+    for (int16_t k = 0; k < 4; k++) {
+        frac16 tgt = mc_q30_to_q15(mc_mul(s->rth[k], p));
+        frac16 d = tj_sat16((int32_t)tgt - (frac16)(s->t[k] >> 16));
+        int64_t t = (int64_t)s->t[k] + 2 * (int64_t)s->a[k] * d;
+        s->t[k] = t > INT32_MAX ? INT32_MAX : t < INT32_MIN ? INT32_MIN : (frac32)t;
+        sum += (frac16)(s->t[k] >> 16);
+    }
+    s->tj = tj_sat16(sum);
+    return s->tj;
 }
 
 frac16 mc_brake(mc_brake_t *b, frac16 vdc)

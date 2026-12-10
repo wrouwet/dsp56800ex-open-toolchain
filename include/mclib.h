@@ -1692,6 +1692,33 @@ typedef struct {
 int16_t mc_i2t(mc_i2t_t *p, frac16 i);
 int16_t mc_i2t_asm(mc_i2t_t *p, frac16 i);
 
+/* Power-switch junction temperature (Infineon's and ST's thermal model
+ * for IGBT and MOSFET drives; Tj-based derating instead of a fixed
+ * current limit): losses from the switch current, through a four-stage
+ * Foster RC network from the datasheet's Zth curve, above the measured
+ * heatsink or case temperature tc. Per call, all products floored:
+ *   ia = min(|i|, 32767),  i2 = ia ia >> 15
+ *   p  = sat(sat((vce0 ia + r i2) >> 15) + (ksw ia >> 15))
+ *        (conduction: threshold voltage and on-resistance; switching:
+ *         energy proportional to current, with fsw and the bus voltage
+ *         folded into ksw; the duty or the conduction share likewise)
+ *   for each stage k: t_k = sat32(t_k + 2 a_k sat(sat(rth_k p >> 15)
+ *        - (t_k >> 16)))   (t_k >> 16 settles at rth_k p, time constant
+ *         about 32768 / a_k calls: a_k = 32768 Ts / tau_k)
+ *   tj = sat(tc + sum_k (t_k >> 16))
+ * Scale p, rth and tc so the products stay in range: for example
+ * temperature 1.0 = 200 K and power 1.0 = 2 rth_max. Returns tj. Word
+ * offsets: 0 vce0, 1 r, 2 ksw, 3 tc, 4..7 rth, 8..11 a, 12 tj, 13 p,
+ * 14..21 t (longs). */
+typedef struct {
+    frac16 vce0, r, ksw, tc;
+    frac16 rth[4], a[4];
+    frac16 tj, p;
+    frac32 t[4];
+} mc_tj_t;
+frac16 mc_tj(mc_tj_t *s, frac16 i);
+frac16 mc_tj_asm(mc_tj_t *s, frac16 i);
+
 /* Brake chopper for DC-bus overvoltage (regenerative braking into a
  * resistor; ST MC SDK's and Microchip's OVP brake): enabled with
  * hysteresis, proportional duty above voff, and a thermal image of the

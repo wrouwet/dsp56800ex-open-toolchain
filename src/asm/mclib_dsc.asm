@@ -5330,6 +5330,64 @@ i2t_keep:
         move.w  X:(R2+5),Y0
         rts
 
+; frac16 mc_tj_asm(mc_tj_t *s, frac16 i)
+; Word offsets: 0 vce0, 1 r, 2 ksw, 3 tc, 4..7 rth, 8..11 a, 12 tj, 13 p,
+; 14..21 t (longs). tj_stage: one Foster stage, rth at R0 (a at R0+4),
+; t at R1, p in Y0; steps R0 and R1 on; uses A, B, X0, Y1.
+mc_tj_asm:
+        lsra    R2
+        move.w  Y0,A
+        abs     A
+        move.w  A,X0                    ; ia, saturated
+        mpy     X0,X0,A
+        move.w  A1,Y1                   ; i2
+        move.w  X:(R2),Y0               ; vce0
+        mpy     Y0,X0,A
+        move.w  X:(R2+1),Y0             ; r
+        mac     Y0,Y1,A
+        move.w  A,Y1                    ; conduction, saturated
+        move.w  X:(R2+2),Y0             ; ksw
+        mpy     Y0,X0,B
+        move.w  B1,Y0                   ; switching
+        move.w  Y1,A
+        add     Y0,A
+        move.w  A,Y0                    ; p, saturated
+        move.w  Y0,X:(R2+13)
+        adda    #4,R2,R0
+        adda    #14,R2,R1
+        bsr     tj_stage
+        bsr     tj_stage
+        bsr     tj_stage
+        bsr     tj_stage
+        move.w  X:(R2+3),A              ; tc
+        move.w  X:(R2+15),X0
+        add     X0,A
+        move.w  X:(R2+17),X0
+        add     X0,A
+        move.w  X:(R2+19),X0
+        add     X0,A
+        move.w  X:(R2+21),X0
+        add     X0,A
+        move.w  A,Y0                    ; tj, saturated
+        move.w  Y0,X:(R2+12)
+        rts
+tj_stage:
+        move.w  X:(R0),X0               ; rth
+        mpy     X0,Y0,A
+        move.w  A,Y1                    ; target, saturated
+        move.l  X:(R1),B                ; t
+        move.w  Y1,A
+        move.w  B1,X0
+        sub     X0,A
+        move.w  A,Y1                    ; d, saturated
+        move.w  X:(R0+4),X0             ; a
+        mac     X0,Y1,B
+        sat     B,B
+        move.l  B10,X:(R1)
+        adda    #1,R0
+        adda    #2,R1
+        rts
+
 ; frac16 mc_hall_asm(mc_hall_t *h, int16_t code)
 ; Word offsets: 0 tab, 8 theta, 9 w, 10 cnt, 11 prev, 12 base, 13 maxcnt.
 ; X0 = cnt throughout.

@@ -2859,6 +2859,68 @@ int main(void)
             eres[0] > 1 || eres[1] > 1 || eres[2] > 2)
             fail = 1;
     }
+    /* tj: random inputs and states against the definition written out
+     * again here; then a module model at 1 kHz (rth 0.1 0.2 0.3 0.4 of the
+     * total, tau 5 ms, 50 ms, 0.5 s, 3 s) on random current steps, against
+     * the same network in double, and the steady state at constant current. */
+    {
+        long bad = 0;
+        uint32_t s = 6161;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (int64_t)(x))
+#define S32(x) ((x) > INT32_MAX ? INT32_MAX : (x) < INT32_MIN ? INT32_MIN : (int64_t)(x))
+        for (int k = 0; k < 300000; k++) {
+            mc_tj_t t;
+            t.vce0 = (frac16)PLCG(), t.r = (frac16)PLCG(), t.ksw = (frac16)PLCG(), t.tc = (frac16)PLCG();
+            for (int j = 0; j < 4; j++) {
+                t.rth[j] = (frac16)PLCG(), t.a[j] = (frac16)PLCG();
+                t.t[j] = (frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG());
+                if (k & 1)
+                    t.t[j] >>= 2, t.a[j] = (frac16)(t.a[j] >> 4);
+            }
+            t.tj = t.p = 0;
+            frac16 i = (k & 63) == 0 ? (frac16)-32768 : (frac16)PLCG();
+            mc_tj_t o = t;
+            frac16 r = mc_tj(&t, i);
+            int64_t ia = i < 0 ? -(int64_t)i : i;
+            ia = ia > 32767 ? 32767 : ia;
+            int64_t i2 = ia * ia >> 15;
+            int64_t p = S16(S16((o.vce0 * ia + o.r * i2) >> 15) + (o.ksw * ia >> 15)), sum = o.tc;
+            int ok = t.p == p;
+            for (int j = 0; j < 4; j++) {
+                int64_t tg = S16(o.rth[j] * p >> 15), d = S16(tg - (o.t[j] >> 16));
+                int64_t tt = S32((int64_t)o.t[j] + 2 * o.a[j] * d);
+                ok &= t.t[j] == tt;
+                sum += tt >> 16;
+            }
+            bad += !ok || r != S16(sum) || t.tj != r;
+        }
+#undef S16
+#undef S32
+        mc_tj_t t = {8000, 6000, 10000, 8192, {3277, 6554, 9830, 13107}, {6554, 655, 66, 11}, 0, 0, {0, 0, 0, 0}};
+        double x[4] = {0, 0, 0, 0}, emax = 0;
+        frac16 i = 0;
+        for (int n = 0; n < 40000; n++) {
+            if (n % 2000 == 0)
+                i = (frac16)(PLCG() % 26000);
+            frac16 r = mc_tj(&t, i);
+            double ia = fabs((double)i), p = (8000 * ia + 6000 * ia * ia / 32768) / 32768 + 10000 * ia / 32768, y = 8192;
+            for (int j = 0; j < 4; j++) {
+                x[j] += 2.0 * t.a[j] / 65536 * (t.rth[j] * p / 32768 - x[j]);
+                y += x[j];
+            }
+            emax = fabs(r - y) > emax ? fabs(r - y) : emax;
+        }
+#undef PLCG
+        for (int n = 0; n < 60000; n++)
+            mc_tj(&t, 19661);
+        double ia = 19661, p = (8000 * ia + 6000 * ia * ia / 32768) / 32768 + 10000 * ia / 32768;
+        double ss = 8192 + p * (3277 + 6554 + 9830 + 13107) / 32768.0;
+        printf("%-14s %ld mismatches (300k random); 4-stage network, 20 random current steps: within %.1f LSB of "
+               "double; steady state at 0.6: %d for %.1f\n", "tj", bad, emax, t.tj, ss);
+        if (bad || emax > 8 || fabs(t.tj - ss) > 8)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
