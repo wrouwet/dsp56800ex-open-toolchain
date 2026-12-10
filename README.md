@@ -82,6 +82,7 @@ Built and tested with the open toolchain
 | `mc_shed` | phase shedding for interleaved converters: phases added at once when the load needs them, dropped after a dwell time below the threshold minus hysteresis, active phases spread evenly over the period |
 | `mc_pmeas`, `mc_pmeas_get` | Vrms, Irms and active power by running means |
 | `mc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
+| `mc_lclad` | LCL filter active damping without a capacitor current sensor: virtual resistor from the low-passed difference of the capacitor voltage, taken off the inverter voltage |
 | `mc_cccv` | CC-CV charger control: two PIs, the lower output wins, the other tracks it |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
@@ -191,6 +192,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
 | droop (sh 4) | 348 | 150 |
+| lclad | 228 | 66 |
 | cccv | 1087 | 165 |
 | mppt_po | 108 | 74 |
 | mppt_ic | 270 | 83 |
@@ -285,6 +287,7 @@ host):
 | shed | exact against the definition (300k random inputs and states, 1 to 8 phases, counter at 32767); load ramp 0 to 1 and back with 4 phases of 0.25: added at 0.25, 0.5, 0.75 with no delay, dropped 50 calls (dwell) after the load falls below 0.73, 0.48, 0.23, six changes in all (no chatter); 3-phase offsets 0, 1/3, 2/3 |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
 | droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
+| lclad | exact against the definition (300k random inputs and states); lossless LCL with the resonance at fs / 10, step of the inverter voltage: capacitor-voltage ringing after 150 samples 0.999 of the initial without damping, 0.0012 with kd 0.5 (kd 2 is unstable through the sample delay) |
 | cccv | simulated charge: i within 0.0004 of the set current (CC), v on the set voltage (CV) with 0.0003 overshoot, current tapering |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |

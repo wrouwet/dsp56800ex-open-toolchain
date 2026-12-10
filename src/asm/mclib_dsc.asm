@@ -4534,6 +4534,43 @@ pf_st:
         move.w  A1,Y0
         rts
 
+; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
+; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
+; The Q12 products are the fractional products shifted left three times
+; (36 bits); the filter difference runs in 36 bits like mc_ema.
+mc_lclad_asm:
+        lsra    R2
+        move.w  X:(R2+3),X0             ; vprev
+        move.w  Y1,X:(R2+3)
+        move.w  Y1,A
+        sub     X0,A
+        move.w  A,X0                    ; dv, saturated
+        move.w  X:(R2),Y1               ; kc
+        mpy     X0,Y1,A
+        asl     A
+        asl     A
+        asl     A
+        move.w  A,X0                    ; icr, saturated
+        move.l  X:(R2+4),B              ; icf
+        move.w  X0,A
+        sub     B,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     A                       ; all 36 bits
+        add     B,A
+        move.l  A10,X:(R2+4)
+        move.w  A1,X0                   ; ic
+        move.w  X:(R2+1),Y1             ; kd
+        mpy     X0,Y1,A
+        asl     A
+        asl     A
+        asl     A
+        move.w  #0,A0
+        move.w  Y0,B
+        sub     A,B
+        move.w  B,Y0                    ; u, saturated
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

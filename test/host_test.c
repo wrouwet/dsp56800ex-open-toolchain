@@ -2474,6 +2474,57 @@ int main(void)
         if (bad || rms[1] > 30 || rms[0] < 100 * rms[1])
             fail = 1;
     }
+    /* lclad: random inputs and states against the definition; then an LCL
+     * filter (L1 = L2 = 1, C = 5.07: resonance at fs / 10, no losses,
+     * grid shorted) integrated in 200 steps per sample after a 0.1 step of
+     * uref: the ringing of vc around its mean u L2 / (L1 + L2) in samples
+     * 150..200 against samples 0..50, without (kd 0) and with damping (kd 0.5; kd 2 is unstable). */
+    {
+        long bad = 0;
+        uint32_t s = 8383;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_lclad_t t = {(frac16)PLCG(), (frac16)PLCG(), PLCG() & 15, (frac16)PLCG(),
+                            (frac32)((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff))};
+            if (k & 1)
+                t.kc >>= 4, t.kd >>= 4;
+            mc_lclad_t o = t;
+            frac16 ur = (frac16)PLCG(), vc = (frac16)PLCG();
+            frac16 r = mc_lclad(&t, ur, vc);
+            long dv = (long)vc - o.vprev;
+            dv = dv > 32767 ? 32767 : dv < -32768 ? -32768 : dv;
+            long icr = ((long)o.kc * dv) >> 12;
+            icr = icr > 32767 ? 32767 : icr < -32768 ? -32768 : icr;
+            int64_t f = o.icf + ((((int64_t)icr << 16) - o.icf) >> o.sh);
+            long u = (long)ur - (((long)o.kd * (frac16)(f >> 16)) >> 12);
+            u = u > 32767 ? 32767 : u < -32768 ? -32768 : u;
+            bad += r != u || t.icf != f || t.vprev != vc;
+        }
+#undef PLCG
+        double ring[2][2];
+        for (int damp = 0; damp < 2; damp++) {
+            mc_lclad_t t = {(int16_t)lround(5.07 * 4096), damp ? 2048 : 0, 1, 0, 0};
+            double i1 = 0, i2 = 0, vc = 0, cap = 5.07, h = 1.0 / 200;
+            ring[damp][0] = ring[damp][1] = 0;
+            for (int n = 0; n < 200; n++) {
+                double dev = fabs(vc - 0.05);
+                if (n < 50)
+                    ring[damp][0] = fmax(ring[damp][0], dev);
+                if (n >= 150)
+                    ring[damp][1] = fmax(ring[damp][1], dev);
+                double u = mc_lclad(&t, FRAC16(0.1), (frac16)lround(vc * 32768)) / 32768.0;
+                for (int j = 0; j < 200; j++) {
+                    i1 += h * (u - vc);
+                    i2 += h * vc;
+                    vc += h * (i1 - i2) / cap;
+                }
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); LCL step, vc ringing late / early: %.3f undamped, %.4f "
+               "damped\n", "lclad", bad, ring[0][1] / ring[0][0], ring[1][1] / ring[1][0]);
+        if (bad || ring[0][1] / ring[0][0] < 0.9 || ring[1][1] / ring[1][0] > 0.005)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

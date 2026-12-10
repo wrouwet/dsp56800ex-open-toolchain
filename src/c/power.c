@@ -1,5 +1,5 @@
-/* Power measurement, droop, CC/CV, I^2 t, brake chopper, DC-bus precharge
- * (see mclib.h). */
+/* Power measurement, droop, CC/CV, I^2 t, brake chopper, DC-bus precharge,
+ * LCL active damping (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -115,4 +115,19 @@ int16_t mc_prechg(mc_prechg_t *p, frac16 vdc)
             p->st = 0, p->cnt = 0;
     }
     return p->st == 1 || p->st == 2;
+}
+
+static frac16 lcl_sat(int32_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+frac16 mc_lclad(mc_lclad_t *a, frac16 uref, frac16 vc)
+{
+    frac16 dv = lcl_sat((int32_t)vc - a->vprev);
+    a->vprev = vc;
+    frac16 icr = lcl_sat(((int32_t)a->kc * dv) >> 12);
+    a->icf += (frac32)((((int64_t)icr << 16) - a->icf) >> a->sh);
+    frac16 ic = (frac16)(a->icf >> 16);
+    return lcl_sat((int32_t)uref - (((int32_t)a->kd * ic) >> 12));
 }

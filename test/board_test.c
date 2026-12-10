@@ -1361,6 +1361,26 @@ int main(void)
     row("droop (sh 4)", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_lclad_t lc = {20767, 2048, 1, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 ur = in3[i].a, vc = (i & 1) ? in3[i].b : (frac16)(lc.vprev + (in3[i].b >> 5));
+            cmp16(mc_lclad(&lc, ur, vc), ASM(mc_lclad)(&la, ur, vc));
+            cmp16((frac16)(lc.icf >> 16), (frac16)(la.icf >> 16));
+            cmp16((frac16)lc.icf, (frac16)la.icf);
+            if ((i & 15) == 15) {
+                lc.kc = la.kc = (i & 16) ? in3[i].c : in3[i].c >> 4;
+                lc.kd = la.kd = (i & 32) ? err[i] : err[i] >> 4;
+                lc.sh = la.sh = err[i] & 15;
+                lc.icf = la.icf = (frac32)((uint32_t)(uint16_t)err[i] << 16 | (uint16_t)in3[i].c);
+            }
+        }
+        lc.sh = la.sh = 1;
+        TIME(sink = mc_lclad(&lc, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_lclad)(&la, in3[i_].a, in3[i_].b), ca);
+    }
+    row("lclad", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_cccv_t cc1 = {{9830, 655, 0, 31130, 0, 0, 0}, {9830, 655, 0, 31130, 0, 0, 0}}, ca1 = cc1;
         mc_cccv_t cc2 = {{32767, 32767, 3, 32767, -32768, 0, 0}, {16384, 32767, 2, 20000, -20000, 0, 0}}, ca2 = cc2;
         for (int16_t i = 0; i < N; i++) {

@@ -1219,6 +1219,29 @@ typedef struct {
 void mc_droop(mc_droop_t *d, frac16 p, frac16 q);
 void mc_droop_asm(mc_droop_t *d, frac16 p, frac16 q);
 
+/* Active damping of an LCL grid filter without a capacitor current sensor
+ * (virtual resistor across the filter capacitor, as in TI's grid-tied
+ * inverter examples, here with the current estimated from the capacitor
+ * voltage): the capacitor current C dvc/dt is the backward difference of
+ * vc, low-passed, and its multiple is taken off the inverter voltage:
+ *   dv  = sat(vc - vprev), vprev = vc,
+ *   icr = sat(floor(kc dv / 2^12))           kc = C / Ts in Q12,
+ *   icf += floor((icr 2^16 - icf) / 2^sh)    (64-bit difference),
+ *   u   = sat(uref - floor(kd floor(icf / 2^16) / 2^12)),
+ * kd the virtual resistance in Q12, sh 0..15. Returns u, the voltage to
+ * modulate. Works for resonances below about fs / 6 (the usual limit of
+ * delayed capacitor-current damping); too large a kd turns unstable
+ * through the sample delay (resonance at fs / 10, C / Ts = 5: kd 0.5
+ * damps best, 2 oscillates). Word offsets: 0 kc, 1 kd, 2 sh,
+ * 3 vprev, 4 icf (long). */
+typedef struct {
+    int16_t kc, kd, sh;
+    frac16 vprev;
+    frac32 icf;
+} mc_lclad_t;
+frac16 mc_lclad(mc_lclad_t *a, frac16 uref, frac16 vc);
+frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc);
+
 /* ---- CC-CV charger control (Microchip / TI DigitalPower chargers) ---- */
 /* A voltage and a current PI both compute the duty; the lower one is
  * applied, and the other loop's integrator is set to the applied value
