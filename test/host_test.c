@@ -2921,6 +2921,70 @@ int main(void)
         if (bad || emax > 8 || fabs(t.tj - ss) > 8)
             fail = 1;
     }
+    /* ltob: random inputs and states against the definition written out
+     * again here; then a drive at 10 kHz (kt 33: full speed in about 1000
+     * samples at iq 1), P speed loop on the measured speed with +-64 LSB
+     * noise, load steps of iq 0.3 and -0.2: tl against the load, wh noise
+     * against the measurement's. Poles 0.98. */
+    {
+        long bad = 0;
+        uint32_t s = 7171;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (int64_t)(x))
+#define S32(x) ((x) > INT32_MAX ? INT32_MAX : (x) < INT32_MIN ? INT32_MIN : (int64_t)(x))
+        for (int k = 0; k < 300000; k++) {
+            mc_ltob_t t = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 15), 0, 0,
+                           (frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG()),
+                           (frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG())};
+            if (k & 1)
+                t.T >>= 12, t.kt = (frac16)(t.kt >> 8), t.l2 = (frac16)(t.l2 >> 6);
+            mc_ltob_t o = t;
+            frac16 w = (frac16)PLCG(), iq = (frac16)PLCG();
+            frac16 r = mc_ltob(&t, w, iq);
+            int64_t e = S16(w - (o.W >> 16));
+            int64_t W = S32((int64_t)o.W + 2 * o.kt * iq - o.T + 2 * o.l1 * e);
+            int64_t T = S32((int64_t)o.T - 2 * o.l2 * e);
+            int64_t tl = S16(T >> (16 - o.sh));
+            bad += r != tl || t.tl != tl || t.W != W || t.T != T || t.wh != (W >> 16);
+        }
+#undef S16
+#undef S32
+        mc_ltob_t t = {33, 1311, 13, 11, 0, 0, 0, 0};
+        double w = 0, load = 0, en = 0, ew = 0, emax = 0;
+        int set[2] = {-1, -1}, nn = 0;
+        frac16 iq = 0;
+        for (int n = 0; n < 12000; n++) {
+            if (n == 2000)
+                load = 0.3;
+            if (n == 7000)
+                load = -0.2;
+            w += 33 * (iq / 32768.0 - load);
+            frac16 wm = (frac16)lround(w + (PLCG() % 129 - 64));
+            mc_ltob(&t, wm, iq);
+            double v = 0.004 * (8000 - wm) * 32768 / 32768;
+            iq = (frac16)(v > 1 ? 32767 : v < -1 ? -32768 : lround(v * 32768));
+            double want = 33 * load * 2048;
+            int seg = n >= 7000;
+            if (n >= 2000) {
+                if (fabs(t.tl - want) > 0.05 * 33 * 0.3 * 2048)
+                    set[seg] = -1;
+                else if (set[seg] < 0)
+                    set[seg] = n - (seg ? 7000 : 2000);
+            }
+            if ((n > 5000 && n < 7000) || n > 10000) {
+                emax = fabs(t.tl - want) > emax ? fabs(t.tl - want) : emax;
+                en += (wm - w) * (wm - w);
+                ew += (t.wh - w) * (t.wh - w);
+                nn++;
+            }
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); load steps: tl within 5 %% after %d and %d samples, then within "
+               "%.0f of %d; speed noise rms %.1f -> %.1f LSB\n", "ltob", bad, set[0], set[1], emax,
+               (int)(33 * 0.3 * 2048), sqrt(en / nn), sqrt(ew / nn));
+        if (bad || set[0] < 0 || set[1] < 0 || set[0] > 500 || set[1] > 500 || emax > 600 || sqrt(ew / nn) > 8)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

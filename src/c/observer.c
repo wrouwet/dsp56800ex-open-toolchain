@@ -1,6 +1,6 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
  * stator resistance estimate, catch spin, stall detection, initial position
- * detection (see mclib.h). */
+ * detection, load torque observer (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -120,6 +120,16 @@ static frac16 sat16l(int64_t v)
 static int32_t sat32l(int64_t v)
 {
     return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v;
+}
+
+frac16 mc_ltob(mc_ltob_t *o, frac16 w, frac16 iq)
+{
+    frac16 e = sat16l((int32_t)w - (frac16)(o->W >> 16));
+    o->W = sat32l((int64_t)o->W + 2 * (int64_t)o->kt * iq - o->T + 2 * (int64_t)o->l1 * e);
+    o->T = sat32l((int64_t)o->T - 2 * (int64_t)o->l2 * e);
+    o->wh = (frac16)(o->W >> 16);
+    o->tl = sat16l(o->T >> (16 - o->sh));
+    return o->tl;
 }
 
 frac16 mc_mras(mc_mras_t *m)

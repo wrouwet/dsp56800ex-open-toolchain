@@ -1213,6 +1213,29 @@ int main(void)
     row("mras", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_ltob_t lc = {33, 1311, 13, 11, 0, 0, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 w = in2[i].alpha, iq = in2[i].beta;
+            if ((i & 63) == 9)
+                w = (i & 64) ? 32767 : (frac16)-32768, iq = w;
+            if ((i & 31) == 0) {
+                lc.kt = la.kt = in3[i].a;
+                lc.l1 = la.l1 = in3[i].b;
+                lc.l2 = la.l2 = (i & 32) ? (frac16)-32768 : in3[i].c;
+                lc.sh = la.sh = err[i] & 15;
+            }
+            cmp16(mc_ltob(&lc, w, iq), ASM(mc_ltob)(&la, w, iq));
+            cmp16(lc.wh, la.wh);
+            cmp16((int16_t)lc.W, (int16_t)la.W);
+            cmp16((int16_t)lc.T, (int16_t)la.T);
+            cmp16((int16_t)(lc.T >> 16), (int16_t)(la.T >> 16));
+        }
+        TIME(sink = mc_ltob(&lc, in2[i_].alpha, in2[i_].beta), cc);
+        TIME(sink = ASM(mc_ltob)(&la, in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("ltob", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_rse_t rc = {16384, 4000, 12000, 0, 0, 0, 0}, ra = rc;
         for (int16_t i = 0; i < N; i++) {
             frac16 vd = in3[i].a, id = in3[i].b, iq = in3[i].c;

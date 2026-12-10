@@ -816,6 +816,32 @@ typedef struct {
 frac16 mc_mras(mc_mras_t *m);
 frac16 mc_mras_asm(mc_mras_t *m);
 
+/* Load torque observer (Luenberger speed and disturbance observer of the
+ * speed loop; ST MC SDK, Microchip and TI drive examples): from the
+ * measured speed w and the torque current iq, with the mechanical model
+ * w' = kt iq - TL, it estimates a filtered speed wh and the load torque.
+ * One step, with W and T Q31 states (W >> 16 is wh):
+ *   e  = sat(w - (W >> 16))
+ *   W  = sat32(W + 2 kt iq - T + 2 l1 e)
+ *   T  = sat32(T - 2 l2 e)
+ *   wh = W >> 16,  tl = sat(T >> (16 - sh))
+ * kt = 2^15 Kt Ts / J in the speed and current scales (the speed change
+ * per sample at iq 1.0); T is the load's speed change per sample, so
+ * tl = T 2^(sh - 16) and the torque in current units is tl 2^(-sh) /
+ * (kt / 2^15) (pick sh so tl stays in range). Both observer poles at
+ * p: l1 = 65536 (1 - p), l2 = 32768 (1 - p)^2 (p 0.98: 1311, 13; l2 at
+ * least 1 limits how slow; faster poles pass more speed noise into tl).
+ * sh 0..15. Returns tl. Word offsets: 0 kt,
+ * 1 l1, 2 l2, 3 sh, 4 wh, 5 tl, 6 W, 8 T (longs). */
+typedef struct {
+    frac16 kt, l1, l2;
+    int16_t sh;
+    frac16 wh, tl;
+    frac32 W, T;
+} mc_ltob_t;
+frac16 mc_ltob(mc_ltob_t *o, frac16 w, frac16 iq);
+frac16 mc_ltob_asm(mc_ltob_t *o, frac16 w, frac16 iq);
+
 /* Online stator resistance estimate for a PMSM (ST MC SDK and Infineon
  * track Rs for winding temperature and for the flux observers): an LMS fit
  * of the steady-state d-axis voltage equation vd = rs id - w lq iq,

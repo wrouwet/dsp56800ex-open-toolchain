@@ -65,6 +65,7 @@ Built and tested with the open toolchain
 | `mc_flux` | rotor-flux observer, voltage model with a leaky integrator (also induction motors: with l = sigma Ls the angle is the rotor-flux angle) |
 | `mc_curmod` | induction motor current model (indirect field orientation): magnetising current, slip, rotor-flux angle |
 | `mc_mras` | MRAS speed estimator for induction motors: current model turning at the estimated speed, PI on the flux cross product against a voltage-model flux |
+| `mc_ltob` | load torque observer: Luenberger speed and disturbance observer of the mechanical model, filtered speed and load torque for feedforward |
 | `mc_rse` | online stator resistance estimate for a PMSM: LMS fit of the steady-state d-axis voltage equation vd = rs id - w lq iq (needs a small d current) |
 | `mc_catch` | catch spin (flying start): back-EMF angle and speed with the inverter off, decides spinning or standstill |
 | `mc_stall` | sensorless observer plausibility and stall detection: back-EMF amplitude against the one the estimated speed implies, leaky fault counter |
@@ -181,6 +182,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | flux | 1340 | 801 |
 | curmod | 464 | 115 |
 | mras | 1171 | 114 |
+| ltob | 543 | 78 |
 | rse | 443 | 73 |
 | catch | 948 | 549 |
 | stall | 165 | 94 |
@@ -252,6 +254,7 @@ host):
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
 | mras | exact against the definition (100k random inputs and states); simulated current-fed induction motor (Ts / Tr = 1/500), rotor speed steps 0.3 -> 0.6 -> -0.4: the estimate is within 0.1 % after 503 and 701 samples (2838 from standstill with no flux) and then within 14.8 LSB |
+| ltob | exact against the definition (300k random inputs and states); drive at 10 kHz with a P speed loop and +-64 LSB speed noise, poles 0.98: load steps of iq 0.3 and -0.2 estimated within 5 % after 231 and 274 samples, then within 1.9 %; speed noise 37.2 -> 5.6 LSB rms |
 | rse | exact against the definition (200k random inputs and states); PMSM in steady state with w and iq wandering, a +-0.15 id square wave and 20 LSB of vd noise: within 1 % of rs after 1751 samples from 0, then a 30 % rise followed within 1.1 % (rounding g instead of a floor removed a 1 % low bias) |
 | catch | exact against the definition (300k random inputs and states, counter at +-32767); coasting rotor with 1 % noise: spinning after 32 samples, speed within 1.7 %, angle within 0.51 degree; back-EMF below emin: standstill after 32 samples |
 | stall | exact against the definition (300k random inputs and states, counter at 32767); with 15 % amplitude noise no fault in 100k samples; locked rotor and diverged speed estimate fault after nmax = 100 samples; below wmin no check |

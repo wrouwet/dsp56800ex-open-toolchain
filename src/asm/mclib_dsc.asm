@@ -5165,6 +5165,46 @@ sn_hold:
         suba    #2,SP
         rts
 
+; frac16 mc_ltob_asm(mc_ltob_t *o, frac16 w, frac16 iq)
+; Word offsets: 0 kt, 1 l1, 2 l2, 3 sh, 4 wh, 5 tl, 6 W, 8 T (longs).
+; w in Y0, iq in Y1; e stays in X0.
+mc_ltob_asm:
+        lsra    R2
+        move.l  X:(R2+6),A              ; W
+        move.w  Y0,B
+        move.w  A1,X0
+        sub     X0,B
+        move.w  B,X0                    ; e, saturated
+        move.w  X:(R2),Y0               ; kt
+        mac     Y0,Y1,A
+        move.l  X:(R2+8),B              ; T
+        sub     B,A
+        move.w  X:(R2+1),Y0             ; l1
+        mac     Y0,X0,A
+        sat     A,A
+        move.l  A10,X:(R2+6)
+        move.w  A1,X:(R2+4)             ; wh
+        move.w  X:(R2+2),Y0             ; l2
+        mac     -Y0,X0,B
+        sat     B,B
+        move.l  B10,X:(R2+8)
+        move.l  X:(R2+8),A              ; T, sign-extended
+        move.w  X:(R2+3),Y0             ; sh
+        move.w  #16,X0
+        sub     Y0,X0
+        asrr.l  X0,A                    ; T >> (16 - sh)
+        move.l  #32767,B
+        cmp     B,A
+        ble     lt_lo
+        tfr     B,A
+lt_lo:  move.l  #-32768,B
+        cmp     B,A
+        bge     lt_out
+        tfr     B,A
+lt_out: move.w  A0,Y0
+        move.w  Y0,X:(R2+5)
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
