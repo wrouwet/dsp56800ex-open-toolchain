@@ -66,6 +66,7 @@ Built and tested with the open toolchain
 | `mc_rse` | online stator resistance estimate for a PMSM: LMS fit of the steady-state d-axis voltage equation vd = rs id - w lq iq (needs a small d current) |
 | `mc_catch` | catch spin (flying start): back-EMF angle and speed with the inverter off, decides spinning or standstill |
 | `mc_stall` | sensorless observer plausibility and stall detection: back-EMF amplitude against the one the estimated speed implies, leaky fault counter |
+| `mc_ipd` | initial rotor position at standstill from six voltage pulses (inductive saliency): d axis from the second harmonic of the peak currents, polarity from the first (saturation) |
 | `mc_hfi` | square-wave high-frequency injection demodulation: angle error, polarity signal, fundamental current (sensorless at standstill) |
 | `mc_rsv` | resolver carrier demodulation: synchronous products of both windings with the excitation, low-pass filtered, signal magnitude for winding/excitation fault detection |
 | `mc_smo` | sliding-mode position observer in alpha-beta (sign with a linear zone) |
@@ -171,6 +172,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | rse | 443 | 73 |
 | catch | 948 | 549 |
 | stall | 165 | 94 |
+| ipd | 2271 | 1663 (two atan2 calls) |
 | hfi | 113 | 84 |
 | rsv | 388 | 93 |
 | ripple | 783 | 186 |
@@ -232,6 +234,7 @@ host):
 | rse | exact against the definition (200k random inputs and states); PMSM in steady state with w and iq wandering, a +-0.15 id square wave and 20 LSB of vd noise: within 1 % of rs after 1751 samples from 0, then a 30 % rise followed within 1.1 % (rounding g instead of a floor removed a 1 % low bias) |
 | catch | exact against the definition (300k random inputs and states, counter at +-32767); coasting rotor with 1 % noise: spinning after 32 samples, speed within 1.7 %, angle within 0.51 degree; back-EMF below emin: standstill after 32 samples |
 | stall | exact against the definition (300k random inputs and states, counter at 32767); with 15 % amplitude noise no fault in 100k samples; locked rotor and diverged speed estimate fault after nmax = 100 samples; below wmin no check |
+| ipd | exact against the definition (300k random inputs, all at +-full scale); pulse currents with 5 % saliency and 1.9 % saturation: within 0.022 degree, polarity right at all 3600 angles; with 20 LSB noise: within 0.73 degree, polarity always right |
 | hfi | simulated salient PMSM at standstill, estimated frame off by -85 .. 85 degrees: angle error signal within 0.68 LSB and polarity signal within 0.78 LSB of the analytic response, fundamental current free of injection ripple, sign right everywhere |
 | rsv | exact against the definition (100k random inputs); simulated resolver, carrier at fs/8 shifted 25 degrees in the windings: mc_atan2(ys, yc) within 1.78 LSB of the angle at 72 standstill angles (the carrier ripple is common to both channels and cancels); an open sine winding drops mag below a quarter in 21 samples |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |

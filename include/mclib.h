@@ -800,6 +800,25 @@ typedef struct {
 int16_t mc_stall(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w);
 int16_t mc_stall_asm(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w);
 
+/* Initial rotor position detection by inductive saliency (IPD, the
+ * standstill start of Microchip's and Infineon's sensorless PMSM
+ * software): six short voltage pulses along 0, 60, .. 300 degrees, ip[k]
+ * the peak current of pulse k. The current is largest along the d axis
+ * (Ld < Lq: second harmonic over the pulse angle) and a little larger
+ * still towards the north pole (saturation: first harmonic):
+ *   p03 = ip0 + ip3, p14 = ip1 + ip4, p25 = ip2 + ip5, m.. the differences,
+ *   c2 = 2 p03 - p14 - p25,  s2 = floor(28378 (p14 - p25) / 2^14),
+ *   c1 = 2 m03 + m14 - m25,  s1 = floor(28378 (m14 + m25) / 2^14),
+ *   ang(c, s): 0 if both 0; halve both (floor) while either is outside
+ *        +-16383, double both while both are within +-8191; mc_atan2(s, c),
+ *   ta  = ang(c2, s2) >> 1             d axis (modulo pi),
+ *   t1  = ang(c1, s1)                  polarity,
+ *   d   = ta - t1 (wraps): d > 16384 or d < -16384: ta += pi (wraps).
+ * Returns the electrical angle (Q15, 1.0 = pi). Any inputs; the scaling
+ * keeps the full atan2 resolution for small saliencies. */
+frac16 mc_ipd(const frac16 *ip);
+frac16 mc_ipd_asm(const frac16 *ip);
+
 /* Induction motor current model for indirect field orientation (TI
  * CUR_MOD, NXP AMCLIB ACIM rotor flux): magnetising current, slip and
  * the rotor-flux angle. Per call (id, iq: stator currents in the flux

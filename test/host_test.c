@@ -2233,6 +2233,75 @@ int main(void)
         if (bad || tamp != 656 || zc != 2 || abs(pk - 26214) > 4 || sum3 > 12)
             fail = 1;
     }
+    /* ipd: random inputs against the definition (the angle through
+     * mc_atan2); then synthetic pulse currents I0 + I2 cos 2(phi - th) +
+     * I1 cos(phi - th) for 3600 rotor angles: worst angle error, and the
+     * polarity must always be right; then with 20 LSB of noise. */
+    {
+        long bad = 0;
+        uint32_t s = 9797;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            frac16 ip[6];
+            for (int j = 0; j < 6; j++)
+                ip[j] = (frac16)((k & 1) ? (frac16)PLCG() >> (PLCG() & 15) : 16000 + (PLCG() & 1023));
+            if ((k & 63) == 0)
+                for (int j = 0; j < 6; j++)
+                    ip[j] = (k & 64) ? -32768 : 32767;
+            int64_t c[2], sn[2];
+            int64_t p03 = ip[0] + ip[3], p14 = ip[1] + ip[4], p25 = ip[2] + ip[5];
+            int64_t m03 = ip[0] - ip[3], m14 = ip[1] - ip[4], m25 = ip[2] - ip[5];
+            c[0] = 2 * p03 - p14 - p25, sn[0] = (28378 * (p14 - p25)) >> 14;
+            c[1] = 2 * m03 + m14 - m25, sn[1] = (28378 * (m14 + m25)) >> 14;
+            int t[2];
+            for (int h = 0; h < 2; h++) {
+                int64_t a = c[h], b = sn[h];
+                if (a == 0 && b == 0) {
+                    t[h] = 0;
+                    continue;
+                }
+                while (llabs(a) > 16383 || llabs(b) > 16383)
+                    a >>= 1, b >>= 1;
+                while (llabs(a) <= 8191 && llabs(b) <= 8191)
+                    a *= 2, b *= 2;
+                t[h] = mc_atan2((frac16)b, (frac16)a);
+            }
+            int ta = t[0] >> 1, d = (int16_t)(ta - t[1]);
+            if (d > 16384 || d < -16384)
+                ta = (int16_t)(ta ^ 0x8000);
+            bad += mc_ipd(ip) != ta;
+        }
+#undef PLCG
+        double worst = 0, worstn = 0;
+        int flips = 0, flipsn = 0;
+        uint32_t s2 = 77;
+        for (int n = 0; n < 3600; n++) {
+            double th = n * M_PI / 1800;
+            for (int noisy = 0; noisy < 2; noisy++) {
+                frac16 ip[6];
+                for (int j = 0; j < 6; j++) {
+                    double ph = j * M_PI / 3, e = 0;
+                    if (noisy) {
+                        s2 = s2 * 1103515245u + 12345u;
+                        e = 40.0 * ((double)(s2 >> 16) / 65536 - 0.5);
+                    }
+                    ip[j] = (frac16)lround(16000 + 800 * cos(2 * (ph - th)) + 300 * cos(ph - th) + e);
+                }
+                double err = fmod(mc_ipd(ip) * M_PI / 32768 - th + 5 * M_PI, 2 * M_PI) - M_PI;
+                if (fabs(err) > M_PI / 2)
+                    noisy ? flipsn++ : flips++;
+                else if (noisy)
+                    worstn = fmax(worstn, fabs(err) * 180 / M_PI);
+                else
+                    worst = fmax(worst, fabs(err) * 180 / M_PI);
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); I2/I0 5%%, I1/I0 1.9%%: max error %.3f deg, polarity "
+               "wrong %d/3600; 20 LSB noise: max error %.2f deg, polarity wrong %d\n", "ipd", bad, worst, flips,
+               worstn, flipsn);
+        if (bad || worst > 0.1 || flips || worstn > 2 || flipsn)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -1547,6 +1547,30 @@ int main(void)
     row("stall", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        frac16 ip[6];
+        for (int16_t i = 0; i < N; i++) {
+            int16_t j = i ^ 1;
+            ip[0] = in3[i].a, ip[1] = in3[i].b, ip[2] = in3[i].c;
+            ip[3] = err[i], ip[4] = in3[j].a, ip[5] = in3[j].b;
+            for (int16_t k = 0; k < 6; k++) {
+                if (i & 1)
+                    ip[k] >>= (i >> 1) & 15;
+                else if (i & 2)
+                    ip[k] = 16000 + (ip[k] & 1023);
+            }
+            if ((i & 63) == 4)
+                for (int16_t k = 0; k < 6; k++)
+                    ip[k] = (i & 64) ? -32768 : 32767;
+            cmp16(mc_ipd(ip), ASM(mc_ipd)(ip));
+        }
+        for (int16_t k = 0; k < 6; k++)
+            ip[k] = 16000 + (in3[k].a & 1023);
+        TIME(sink = mc_ipd(ip), cc);
+        TIME(sink = ASM(mc_ipd)(ip), ca);
+    }
+    row("ipd", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
         for (int16_t i = 0; i < N; i++) {
             frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));

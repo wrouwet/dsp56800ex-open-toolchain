@@ -1,5 +1,6 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
- * stator resistance estimate, catch spin, stall detection (see mclib.h). */
+ * stator resistance estimate, catch spin, stall detection, initial position
+ * detection (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -208,4 +209,32 @@ int16_t mc_stall(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w)
     } else if (s->cnt > 0)
         s->cnt--;
     return s->fault;
+}
+
+static frac16 ipd_ang(int32_t c, int32_t s)
+{
+    if (c == 0 && s == 0)
+        return 0;
+    while (c > 16383 || c < -16383 || s > 16383 || s < -16383) {
+        c >>= 1;
+        s >>= 1;
+    }
+    while (c <= 8191 && c >= -8191 && s <= 8191 && s >= -8191) {
+        c *= 2;
+        s *= 2;
+    }
+    return mc_atan2((frac16)s, (frac16)c);
+}
+
+frac16 mc_ipd(const frac16 *ip)
+{
+    int32_t p03 = (int32_t)ip[0] + ip[3], p14 = (int32_t)ip[1] + ip[4], p25 = (int32_t)ip[2] + ip[5];
+    int32_t m03 = (int32_t)ip[0] - ip[3], m14 = (int32_t)ip[1] - ip[4], m25 = (int32_t)ip[2] - ip[5];
+    frac16 t2 = ipd_ang(2 * p03 - p14 - p25, (int32_t)(((int64_t)28378 * (p14 - p25)) >> 14));
+    frac16 ta = t2 >> 1;
+    frac16 t1 = ipd_ang(2 * m03 + m14 - m25, (int32_t)(((int64_t)28378 * (m14 + m25)) >> 14));
+    int16_t d = (int16_t)((uint16_t)ta - (uint16_t)t1);
+    if (d > 16384 || d < -16384)
+        ta = (frac16)((uint16_t)ta ^ 0x8000u);
+    return ta;
 }

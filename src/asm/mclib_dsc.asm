@@ -4243,6 +4243,126 @@ rg_sine:
         move.w  A,Y0
         rts
 
+; frac16 mc_ipd_asm(const frac16 *ip)
+; The harmonic sums are kept as value x 2^16 in A (cosine) and B (sine):
+; at most 2^18 x 2^16, within the 36 bits. The sine sums come from MACs
+; with +-28378 (2 k x, doubled by the fractional multiply), then one left
+; shift and clearing the low word give floor(k x / 2^14) x 2^16.
+; ip_ang leaves X0 alone (as mc_atan2_asm does); X0 holds ta across it.
+mc_ipd_asm:
+        lsra    R2
+        move.w  X:(R2),A
+        move.w  X:(R2+3),Y0
+        add     Y0,A
+        asl     A                       ; 2 p03
+        move.w  X:(R2+1),Y0
+        sub     Y0,A
+        move.w  X:(R2+4),Y0
+        sub     Y0,A
+        move.w  X:(R2+2),Y0
+        sub     Y0,A
+        move.w  X:(R2+5),Y0
+        sub     Y0,A                    ; c2
+        move.w  #28378,Y0
+        move.w  #-28378,Y1
+        move.w  X:(R2+1),X0
+        mpy     Y0,X0,B
+        move.w  X:(R2+4),X0
+        mac     Y0,X0,B
+        move.w  X:(R2+2),X0
+        mac     Y1,X0,B
+        move.w  X:(R2+5),X0
+        mac     Y1,X0,B
+        asl     B
+        move.w  #0,B0                   ; s2
+        bsr     ip_ang
+        move.w  Y0,A
+        asr     A
+        move.w  A1,X0                   ; ta
+        move.w  X:(R2),A
+        move.w  X:(R2+3),Y0
+        sub     Y0,A
+        asl     A                       ; 2 m03
+        move.w  X:(R2+1),Y0
+        add     Y0,A
+        move.w  X:(R2+4),Y0
+        sub     Y0,A
+        move.w  X:(R2+2),Y0
+        sub     Y0,A
+        move.w  X:(R2+5),Y0
+        add     Y0,A                    ; c1
+        move.w  X0,N
+        move.w  #28378,Y0
+        move.w  #-28378,Y1
+        move.w  X:(R2+1),X0
+        mpy     Y0,X0,B
+        move.w  X:(R2+4),X0
+        mac     Y1,X0,B
+        move.w  X:(R2+2),X0
+        mac     Y0,X0,B
+        move.w  X:(R2+5),X0
+        mac     Y1,X0,B
+        asl     B
+        move.w  #0,B0                   ; s1
+        move.w  N,X0
+        bsr     ip_ang                  ; t1
+        move.w  X0,Y1
+        sub     Y0,Y1                   ; d = ta - t1
+        cmp.w   #16384,Y1
+        bgt     ip_flip
+        cmp.w   #-16384,Y1
+        bge     ip_ret
+ip_flip:
+        bfchg   #$8000,X0
+ip_ret:
+        move.w  X0,Y0
+        rts
+; Y0 = ang(A1, B1), both x 2^16 with a zero low word; uses A, B, Y0, Y1.
+ip_ang:
+        tst     A
+        bne     ip_nz
+        tst     B
+        bne     ip_nz
+        clr.w   Y0
+        rts
+ip_nz:
+        move.w  #16383,Y0
+        move.w  #-16383,Y1
+ip_rlp:
+        cmp     Y0,A
+        bgt     ip_rsh
+        cmp     Y1,A
+        blt     ip_rsh
+        cmp     Y0,B
+        bgt     ip_rsh
+        cmp     Y1,B
+        blt     ip_rsh
+        move.w  #8191,Y0
+        move.w  #-8191,Y1
+ip_llp:
+        cmp     Y0,A
+        bgt     ip_go
+        cmp     Y1,A
+        blt     ip_go
+        cmp     Y0,B
+        bgt     ip_go
+        cmp     Y1,B
+        blt     ip_go
+        asl     A
+        asl     B
+        bra     ip_llp
+ip_rsh:
+        asr     A
+        asr     B
+        move.w  #0,A0
+        move.w  #0,B0
+        bra     ip_rlp
+ip_go:
+        move.w  A1,Y1
+        move.w  B1,Y0
+        jsr     mc_atan2_asm
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
