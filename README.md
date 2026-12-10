@@ -54,6 +54,7 @@ Built and tested with the open toolchain
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
 | `mc_torque` | PMSM / IPMSM electromagnetic torque estimate (magnet and reluctance torque) |
+| `mc_dtq` | direct torque control (Takahashi switching table): two-level flux and three-level torque hysteresis comparators, flux sector without atan2, zero vector one switch away; returns the inverter state |
 | `mc_dbeat` | deadbeat (predictive) current control of one axis, PWM delay compensated |
 | `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fwff` | feedforward field weakening: d current that puts the steady-state PMSM voltage on the limit, id = (sqrt((vmax/w)^2 - (lq iq)^2) - psi) / ld |
@@ -163,6 +164,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
 | torque | 339 | 51 |
+| dtq | 331 | 261 |
 | dbeat | 556 | 69 |
 | fw | 883 | 392 |
 | mtpa | 380 | 294 |
@@ -274,6 +276,7 @@ host):
 | fal | within 2.80 LSB of abs(e)^alpha for every e (alpha 0.25 .. 1); linear region exact; a 3 LSB step at delta |
 | adrc | exact against the definition (100k random states); simulated plant with 20 % gain error and u clamped to +-0.15: reference steps without overshoot, final error below 3 LSB; a load disturbance is rejected back within 0.002 in 224 samples |
 | torque | 1.92 LSB (in units of 2^sh LSB; 400k random cases, every shift); the MTPA point from mc_mtpa gives more torque than its neighbours on the same current circle (12 currents) |
+| dtq | exact against the definition (300k random inputs and states), sector right against atan2 away from the lines; idealised drive (flux step 0.01 per sample, band 0.01; torque band 0.005): flux 0.485 .. 0.515, torque 0.044 .. 0.053, mean 0.048 for 0.05, 0.32 switchings per sample |
 | dbeat | simulated RL load with back EMF and a one-sample PWM delay: on the reference exactly 2 samples after each step (within 1.5 LSB); with the inductance overestimated 1.3x it overshoots and settles in 12 samples, with 2.2x it oscillates, as predicted |
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |

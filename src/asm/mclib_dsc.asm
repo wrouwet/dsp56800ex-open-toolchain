@@ -4571,6 +4571,137 @@ mc_lclad_asm:
         move.w  B,Y0                    ; u, saturated
         rts
 
+; int16_t mc_dtq_asm(mc_dtq_t *d, frac16 pa, frac16 pb, frac16 et)
+; mc_dtq_t, word offsets: 0 psir, 1 hf, 2 ht, 3 cf, 4 ct, 5 v, 6 sw.
+; The squares are compared doubled (36 bits). The sector lines use
+; A = 2 28378 pb and B = pa 2^15, so A - B and A + B are exact.
+mc_dtq_asm:
+        lsra    R2
+        move.w  A1,N                    ; et
+        mpy     Y0,Y0,B
+        mac     Y1,Y1,B                 ; 2 m
+        move.w  X:(R2),A                ; psir
+        move.w  X:(R2+1),X0             ; hf
+        add     X0,A
+        move.w  A,X0                    ; hi, saturated
+        mpy     X0,X0,A
+        cmp     A,B
+        ble     dq_lo
+        move.w  #0,X:(R2+3)
+        bra     dq_sec
+dq_lo:
+        move.w  X:(R2),A
+        move.w  X:(R2+1),X0
+        sub     X0,A
+        tst     A
+        bge     dq_lop
+        clr     A
+dq_lop:
+        move.w  A1,X0                   ; lo
+        mpy     X0,X0,A
+        cmp     A,B
+        bge     dq_sec
+        move.w  #1,X:(R2+3)
+dq_sec:
+        move.w  #28378,X0
+        mpy     Y1,X0,A                 ; u
+        move.w  Y0,B
+        asr     B                       ; p
+        sub     B,A                     ; u - p
+        blt     dq_neg
+        move.w  #1,X0
+        tst.w   Y0
+        bgt     dq_tq
+        add     B,A
+        add     B,A                     ; u + p
+        move.w  #2,X0
+        tst     A
+        bgt     dq_tq
+        move.w  #3,X0
+        bra     dq_tq
+dq_neg:
+        move.w  #4,X0
+        tst.w   Y0
+        blt     dq_tq
+        add     B,A
+        add     B,A
+        move.w  #5,X0
+        tst     A
+        blt     dq_tq
+        clr.w   X0
+dq_tq:
+        move.w  N,Y0                    ; et
+        move.w  X:(R2+2),Y1             ; ht
+        cmp.w   Y1,Y0
+        ble     dq_t1
+        move.w  #1,Y1
+        bra     dq_tst
+dq_t1:
+        move.w  Y0,B
+        add     Y1,B                    ; et + ht
+        bge     dq_t2
+        move.w  #-1,Y1
+        bra     dq_tst
+dq_t2:
+        move.w  X:(R2+4),Y1             ; ct
+        cmp.w   #1,Y1
+        bne     dq_t3
+        tst.w   Y0
+        bgt     dq_tst
+        clr.w   Y1
+        bra     dq_tst
+dq_t3:
+        cmp.w   #-1,Y1
+        bne     dq_tst
+        tst.w   Y0
+        blt     dq_tst
+        clr.w   Y1
+dq_tst:
+        move.w  Y1,X:(R2+4)
+        tst.w   Y1
+        bne     dq_act
+        move.w  X:(R2+5),Y0             ; v
+        bra     dq_look
+dq_act:
+        move.w  X:(R2+3),A              ; cf
+        asl     A
+        move.w  A1,Y0
+        add.w   #16,Y0
+        tst.w   Y1
+        ble     dq_ofs
+        add.w   #1,Y0
+dq_ofs:
+        clr     A
+        move.w  Y0,A0
+        move.l  A10,R1
+        move.l  #mc_dtq_tab,R0
+        adda    R1,R0
+        move.w  X:(R0),Y0               ; o
+        add     X0,Y0                   ; s + o
+        cmp.w   #6,Y0
+        blt     dq_mod
+        add.w   #-6,Y0
+dq_mod:
+        add.w   #1,Y0
+        bra     dq_vst
+dq_look:
+        clr     A
+        move.w  Y0,A0
+        move.l  A10,R1
+        move.l  #mc_dtq_tab,R0
+        adda    R1,R0
+        move.w  X:(R0),Y0               ; zero vector
+dq_vst:
+        move.w  Y0,X:(R2+5)
+        clr     A
+        move.w  Y0,A0
+        move.l  A10,R1
+        move.l  #mc_dtq_tab+8,R0
+        adda    R1,R0
+        move.w  X:(R0),Y1
+        move.w  Y1,X:(R2+6)
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

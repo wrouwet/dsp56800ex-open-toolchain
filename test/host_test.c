@@ -2525,6 +2525,72 @@ int main(void)
         if (bad || ring[0][1] / ring[0][0] < 0.9 || ring[1][1] / ring[1][0] > 0.005)
             fail = 1;
     }
+    /* dtq: random inputs and states against the definition, and the
+     * sector against atan2 away from the lines; then an idealised drive:
+     * the stator flux moves by 0.01 along the chosen vector per sample, the
+     * rotor flux (0.45) turns once per 1000 samples, torque = rotor x
+     * stator flux. After settling, the flux amplitude and the torque must
+     * stay near their bands and the mean torque near the reference. */
+    {
+        long bad = 0, sbad = 0;
+        uint32_t s = 1919;
+        static const int vo[4] = {4, 2, 5, 1}, zv[8] = {0, 0, 7, 0, 7, 0, 7, 7}, sws[8] = {0, 1, 3, 2, 6, 4, 5, 7};
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_dtq_t t = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & ((k & 1) ? 0x7fff : 0x3ff)),
+                          (frac16)(PLCG() & 0x7fff), PLCG() & 1, (PLCG() % 3) - 1, PLCG() & 7, 0};
+            mc_dtq_t o = t;
+            frac16 pa = (frac16)PLCG(), pb = (frac16)PLCG(), et = (frac16)PLCG();
+            if (k & 2)
+                pa >>= PLCG() & 15, pb >>= PLCG() & 15, et >>= PLCG() & 15;
+            if ((k & 63) == 0)
+                pa = pb = -32768;
+            int r = mc_dtq(&t, pa, pb, et);
+            double m = (double)pa * pa + (double)pb * pb;
+            long hi = o.psir + o.hf, lo = o.psir - o.hf;
+            hi = hi > 32767 ? 32767 : hi;
+            lo = lo < 0 ? 0 : lo;
+            int cf = m > (double)hi * hi ? 0 : m < (double)lo * lo ? 1 : o.cf;
+            int ct = et > o.ht ? 1 : et < -o.ht ? -1 : ((o.ct == 1 && et <= 0) || (o.ct == -1 && et >= 0)) ? 0 : o.ct;
+            double u = 56756.0 * pb, p = 32768.0 * pa;
+            int sec = u >= p ? (pa > 0 ? 1 : u > -p ? 2 : 3) : (pa < 0 ? 4 : u < -p ? 5 : 0);
+            double ang = atan2(pb, pa) * 180 / M_PI;
+            double fr = fmod(ang + 30 + 720, 60);
+            if (fr > 0.01 && fr < 59.99 && (pa || pb) && (int)(fmod(ang + 30 + 720, 360) / 60) != sec)
+                sbad++;
+            int v = ct ? (sec + vo[2 * cf + (ct > 0)]) % 6 + 1 : zv[o.v];
+            bad += r != v || t.v != v || t.cf != cf || t.ct != ct || t.sw != sws[v];
+        }
+#undef PLCG
+        mc_dtq_t t = {FRAC16(0.5), FRAC16(0.01), FRAC16(0.005), 0, 0, 0, 0};
+        double sa = 0.45, sb = 0, fmin_ = 1, fmax_ = 0, tmin = 1, tmax = -1, tsum = 0, tref = 0.05;
+        int nz = 0, sw = 0, last = 0;
+        for (int n = 0; n < 4000; n++) {
+            double th = 2 * M_PI * n / 1000, ra = 0.45 * cos(th), rb = 0.45 * sin(th);
+            double tq = ra * sb - rb * sa, amp = hypot(sa, sb);
+            if (n >= 1000) {
+                fmin_ = fmin(fmin_, amp), fmax_ = fmax(fmax_, amp);
+                tmin = fmin(tmin, tq), tmax = fmax(tmax, tq), tsum += tq;
+            }
+            int v = mc_dtq(&t, (frac16)lround(sa * 32768), (frac16)lround(sb * 32768),
+                           (frac16)lround((tref - tq) * 32768));
+            if (n >= 1000) {
+                nz += v == 0 || v == 7;
+                sw += __builtin_popcount((unsigned)(t.sw ^ last));
+            }
+            last = t.sw;
+            if (v && v != 7) {
+                sa += 0.01 * cos((v - 1) * M_PI / 3);
+                sb += 0.01 * sin((v - 1) * M_PI / 3);
+            }
+        }
+        printf("%-14s %ld mismatches, sector %ld wrong (300k random); drive: flux %.4f .. %.4f (band 0.49 .. "
+               "0.51), torque %.4f .. %.4f mean %.4f (ref 0.05, band 0.005), zero vectors %d %%, %.2f switchings "
+               "per sample\n", "dtq", bad, sbad, fmin_, fmax_, tmin, tmax, tsum / 3000, nz / 30, sw / 3000.0);
+        if (bad || sbad || fmin_ < 0.48 || fmax_ > 0.52 || fabs(tsum / 3000 - tref) > 0.005 || tmin < 0.04 ||
+            tmax > 0.06)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

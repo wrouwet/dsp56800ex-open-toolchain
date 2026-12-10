@@ -634,6 +634,33 @@ typedef struct {
 frac16 mc_torque(const mc_torque_t *k, const mc_dq_t *i);
 frac16 mc_torque_asm(const mc_torque_t *k, const mc_dq_t *i);
 
+/* Direct torque control, switching table (Takahashi; Infineon's and
+ * ABB's DTC): no current loop and no modulator, each sample picks one of
+ * the eight inverter states from a two-level flux comparator, a
+ * three-level torque comparator and the sector of the stator flux. Per
+ * call with the stator flux pa, pb (mc_flux) and the torque error et:
+ *   m = pa^2 + pb^2, hi = min(psir + hf, 32767), lo = max(psir - hf, 0),
+ *   m > hi^2: cf = 0;  m < lo^2: cf = 1      (else unchanged),
+ *   et > ht: ct = 1;  et < -ht: ct = -1;
+ *   else ct = 1 and et <= 0, or ct = -1 and et >= 0: ct = 0,
+ *   sector s of the flux, s 0..5 centred on 0, 60, .. 300 degrees, with
+ *   u = 56756 pb, p = 32768 pa (u vs p is sqrt(3) pb vs pa):
+ *     u >= p: pa > 0: 1, u > -p: 2, else 3,
+ *     u < p:  pa < 0: 4, u < -p: 5, else 0,
+ *   ct != 0: v = (s + o) mod 6 + 1, o = 1 (cf 1, ct 1), 5 (cf 1, ct -1),
+ *            2 (cf 0, ct 1), 4 (cf 0, ct -1)   (V1 at 0 degrees, V2 at 60),
+ *   ct = 0:  the zero vector one switch away: V0 after V1, V3, V5, V7
+ *            after V2, V4, V6, unchanged after V0 or V7,
+ *   sw = switch states of v: bit 0 phase a, bit 1 b, bit 2 c.
+ * Returns v (0..7). psir, hf, ht >= 0; start with cf = ct = v = 0.
+ * Word offsets: 0 psir, 1 hf, 2 ht, 3 cf, 4 ct, 5 v, 6 sw. */
+typedef struct {
+    frac16 psir, hf, ht;
+    int16_t cf, ct, v, sw;
+} mc_dtq_t;
+int16_t mc_dtq(mc_dtq_t *d, frac16 pa, frac16 pb, frac16 et);
+int16_t mc_dtq_asm(mc_dtq_t *d, frac16 pa, frac16 pb, frac16 et);
+
 /* ---- BEMF observer in the estimated dq frame (AMCLIB_PMSMBemfObsrvDQ,
  * TI/ST sensorless FOC) ---- */
 /* A current model of the motor runs beside it; PI controllers on the

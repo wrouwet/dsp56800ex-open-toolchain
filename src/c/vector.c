@@ -1,5 +1,6 @@
 /* Square root, dq vector limit, decoupling, field weakening, MTPA, MTPV,
- * deadbeat current control and torque estimate (see mclib.h). */
+ * deadbeat current control, torque estimate, direct torque control (see
+ * mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_sqrt(frac32 x)
@@ -124,4 +125,44 @@ frac16 mc_mtpv(mc_mtpv_t *m, frac16 w)
     m->id = (frac16)(id > 0 ? 0 : id < m->idmin ? m->idmin : id);
     m->iqmax = (frac16)gain_sh(m->kq, m->psiq, m->sh);
     return m->id;
+}
+
+/* 0..7 zero vector after vector v, 8..15 switch states of v, 16..19 the
+ * vector offset for cf 2 + (ct > 0) */
+const int16_t mc_dtq_tab[20] = {0, 0, 7, 0, 7, 0, 7, 7, 0, 1, 3, 2, 6, 4, 5, 7, 4, 2, 5, 1};
+
+int16_t mc_dtq(mc_dtq_t *d, frac16 pa, frac16 pb, frac16 et)
+{
+    uint32_t m = (uint32_t)((int32_t)pa * pa) + (uint32_t)((int32_t)pb * pb);
+    int32_t hi = (int32_t)d->psir + d->hf, lo = (int32_t)d->psir - d->hf;
+    if (hi > 32767)
+        hi = 32767;
+    if (lo < 0)
+        lo = 0;
+    if (m > (uint32_t)(hi * hi))
+        d->cf = 0;
+    else if (m < (uint32_t)(lo * lo))
+        d->cf = 1;
+    int32_t u = 56756L * pb, p = 32768L * pa;
+    int16_t sec;
+    if (u >= p)
+        sec = pa > 0 ? 1 : u > -p ? 2 : 3;
+    else
+        sec = pa < 0 ? 4 : u < -p ? 5 : 0;
+    if (et > d->ht)
+        d->ct = 1;
+    else if (et < -d->ht)
+        d->ct = -1;
+    else if ((d->ct == 1 && et <= 0) || (d->ct == -1 && et >= 0))
+        d->ct = 0;
+    if (d->ct == 0)
+        d->v = mc_dtq_tab[d->v];
+    else {
+        int16_t k = sec + mc_dtq_tab[16 + 2 * d->cf + (d->ct > 0)];
+        if (k >= 6)
+            k -= 6;
+        d->v = k + 1;
+    }
+    d->sw = mc_dtq_tab[8 + d->v];
+    return d->v;
 }

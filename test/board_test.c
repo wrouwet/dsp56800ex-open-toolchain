@@ -729,6 +729,29 @@ int main(void)
     row("torque", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_dtq_t lc = {16384, 328, 164, 0, 0, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 pa = in3[i].a, pb = in3[i].b, et = (i & 1) ? in3[i].c : in3[i].c >> 6;
+            if (i & 2)
+                pa >>= 1, pb >>= 1;
+            if ((i & 63) == 5)
+                pa = pb = -32768;
+            cmp16(mc_dtq(&lc, pa, pb, et), ASM(mc_dtq)(&la, pa, pb, et));
+            cmp16(lc.cf, la.cf);
+            cmp16(lc.ct, la.ct);
+            cmp16(lc.sw, la.sw);
+            if ((i & 15) == 15) {
+                lc.psir = la.psir = in3[i].c & 0x7fff;
+                lc.hf = la.hf = (i & 16) ? err[i] & 0x7fff : err[i] & 0x3ff;
+                lc.ht = la.ht = (i & 32) ? in3[i].a & 0x7fff : in3[i].a & 0x3ff;
+            }
+        }
+        TIME(sink = mc_dtq(&lc, in3[i_].a, in3[i_].b, in3[i_].c), cc);
+        TIME(sink = ASM(mc_dtq)(&la, in3[i_].a, in3[i_].b, in3[i_].c), ca);
+    }
+    row("dtq", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         /* random parameters and states (saturating everywhere), every
          * shift, and the extreme g d << 3 */
         mc_dbeat_t dc = {0, 0, 0, 0, 0}, da;
