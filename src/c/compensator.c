@@ -1,4 +1,4 @@
-/* 2P2Z and 3P3Z compensators (see mclib.h). The sum is kept in 64 bits:
+/* 2P2Z and 3P3Z compensators, notch design, FIR filter (see mclib.h). The sum is kept in 64 bits:
  * on the 56800EX it fits the 36-bit accumulator (up to 7 terms of 2^30). */
 #include "mc_internal.h"
 
@@ -64,4 +64,16 @@ void mc_goertzel_get(const mc_goertzel_t *g, mc_2ph_t *out)
     int64_t re = ((int64_t)g->s1 - gz_m(g->c, g->s2)) >> 16;
     out->alpha = re > 32767 ? 32767 : re < -32768 ? -32768 : (frac16)re;
     out->beta = (frac16)(gz_m(g->sn, g->s2) >> 16);    /* c, sn < 1: fits */
+}
+
+frac16 mc_fir(mc_fir_t *f, frac16 x)
+{
+    f->idx = (f->idx > 0 ? f->idx : f->n) - 1;
+    frac16 *b = f->buf + f->idx;
+    b[0] = b[f->n] = x;
+    int64_t s = 16384;
+    for (int16_t k = 0; k < f->n; k++)
+        s += (int32_t)f->c[k] * b[k];
+    s >>= 15;
+    return (frac16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
 }

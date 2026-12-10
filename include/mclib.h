@@ -419,6 +419,24 @@ frac16 mc_df23_asm(mc_df23_t *f, frac16 x);
 void mc_notch(frac16 w0, frac16 r, mc_df22_t *f);
 void mc_notch_asm(frac16 w0, frac16 r, mc_df22_t *f);
 
+/* FIR filter (GDFLIB_FilterFIR, TI's FIR16) over the last n samples, with
+ * a delay line of 2n words: each sample is written twice, at idx and
+ * idx + n, so the n newest samples always lie in one piece and the sum
+ * runs without wrapping (one MAC per tap with two parallel reads):
+ *   idx = (idx > 0 ? idx : n) - 1,  buf[idx] = buf[idx + n] = x,
+ *   y   = sat16((sum_k c[k] buf[idx + k] + 2^14) >> 15)   (rounded).
+ * c[0] weighs the newest sample. The sum must stay within +-2^34 (the
+ * 36-bit accumulator): sum |c[k]| <= 16 guarantees it. n >= 1; start with
+ * the delay line zero and idx 0. Returns y. Word offsets: 0 c (long),
+ * 2 buf (long), 4 n, 5 idx. */
+typedef struct {
+    const frac16 *c;
+    frac16 *buf;
+    int16_t n, idx;
+} mc_fir_t;
+frac16 mc_fir(mc_fir_t *f, frac16 x);
+frac16 mc_fir_asm(mc_fir_t *f, frac16 x);
+
 /* Goertzel single-bin DFT (harmonic measurement, grid impedance and
  * frequency-response analysis; TI DigitalPower SFRA-style tools). Start
  * with s1 = s2 = 0, call mc_goertzel per sample, mc_goertzel_get after N:

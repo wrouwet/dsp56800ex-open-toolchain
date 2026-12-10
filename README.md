@@ -98,6 +98,7 @@ Built and tested with the open toolchain
 | `mc_jid` | inertia identification: alternating torque steps, least-squares speed slopes per phase, J from the slope difference (load and friction cancel) |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
+| `mc_fir` | FIR filter (GDFLIB_FilterFIR): doubled delay line so the taps never wrap, one MAC per tap with two parallel reads, rounded output |
 | `mc_goertzel`, `mc_goertzel_get` | Goertzel single-bin DFT (harmonics, grid impedance, frequency response), Q31 states and coefficients |
 
 Formats are in [include/mclib.h](include/mclib.h): frac16 is Q15, frac32
@@ -201,6 +202,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | prechg | 65 | 79 |
 | jid (per sample) | 104 | 80 |
 | notch (design) | 324 | 218 |
+| fir (16 taps) | 967 | 84 |
 
 All functions: 0 mismatches between C and assembly, and the board's checksum
 of the C outputs equals the host build's.
@@ -288,6 +290,7 @@ host):
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
+| fir | exact against a plain ring buffer (400 random filters of 1..16 taps, 500 samples each); 31-tap windowed-sinc lowpass: -0.013 dB at 0.02 fs, -64.3 dB at 0.3 fs |
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |
 | goertzel (per sample) | 260 | 41 |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |

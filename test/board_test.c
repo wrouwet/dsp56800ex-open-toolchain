@@ -1678,6 +1678,28 @@ int main(void)
     row("notch", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 fco[16], fbc[32], fba[32];
+        for (int16_t k = 0; k < 16; k++)
+            fco[k] = (frac16)(in3[k].a >> 1);
+        mc_fir_t fc = {fco, fbc, 16, 0}, fa = {fco, fba, 16, 0};
+        for (int16_t i = 0; i < N; i++) {
+            frac16 x = (i & 64) ? (frac16)(in3[i].b >> 3) : in3[i].b;
+            cmp16(mc_fir(&fc, x), ASM(mc_fir)(&fa, x));
+            cmp16(fc.idx, fa.idx);
+            if ((i & 127) == 127) {
+                fc.n = fa.n = 1 + (err[i] & 15);
+                fc.idx = fa.idx = 0;
+                for (int16_t k = 0; k < 32; k++)
+                    fbc[k] = fba[k] = 0;
+            }
+        }
+        fc.n = fa.n = 16;
+        TIME(sink = mc_fir(&fc, in3[i_].a), cc);
+        TIME(sink = ASM(mc_fir)(&fa, in3[i_].a), ca);
+    }
+    row("fir16", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_goertzel_t gc = {0, 0, 2045222520L, 654032292L, 11}, ga = gc;     /* w = 2 pi 0.05 */
         mc_goertzel_t hc = {0, 0, -2147418112L, 16777216L, 0}, ha = hc;    /* w near pi, saturates */
         for (int16_t i = 0; i < N * 2; i++) {

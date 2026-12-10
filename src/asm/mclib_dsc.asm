@@ -3975,6 +3975,41 @@ fr_dskip:
         bne     fr_dloop
         rts
 
+; frac16 mc_fir_asm(mc_fir_t *f, frac16 x)
+; mc_fir_t, word offsets: 0 c (long), 2 buf (long), 4 n, 5 idx. R0 walks
+; the delay line and R3 the coefficients (the second parallel read must
+; use R3); A starts at half an output LSB, so the high word is rounded.
+mc_fir_asm:
+        lsra    R2
+        move.w  X:(R2+4),Y1             ; n
+        move.w  X:(R2+5),X0             ; idx
+        tst.w   X0
+        bgt     fi_dec
+        move.w  Y1,X0
+fi_dec:
+        dec.w   X0
+        move.w  X0,X:(R2+5)
+        clr     A
+        move.w  X0,A0
+        move.l  X:(R2+2),B              ; buf, bytes
+        asr     B
+        add     A,B
+        move.l  B10,R0                  ; &buf[idx], word address
+        move.w  Y0,X:(R0)
+        move.w  Y1,N
+        move.w  Y0,X:(R0+N)
+        move.l  X:(R2),R3
+        lsra    R3                      ; c
+        dec.w   Y1                      ; n - 1
+        clr     A
+        move.w  #$8000,A0
+        move.w  X:(R0)+,Y0 X:(R3)+,X0
+        rep     Y1
+        mac     Y0,X0,A X:(R0)+,Y0 X:(R3)+,X0
+        mac     Y0,X0,A
+        move.w  A,Y0                    ; saturating
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

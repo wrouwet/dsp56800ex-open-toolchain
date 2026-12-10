@@ -2036,6 +2036,57 @@ int main(void)
         if (bad || nrun[0] != 1000 || nrun[1] != 1844 || nrun[2] != 1000)
             fail = 1;
     }
+    /* fir: random coefficients (n 1..16) and inputs against a plain ring
+     * buffer in double; then a 31-tap windowed-sinc lowpass (cutoff
+     * 0.1 fs, Hamming): gain at 0.02 fs within 0.05 dB of 0, at 0.3 fs
+     * below -40 dB, measured on sines after the delay line has filled. */
+    {
+        long bad = 0;
+        uint32_t s = 8181;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int t = 0; t < 400; t++) {
+            int n = 1 + t % 16;
+            frac16 c[16], buf[32] = {0}, ring[16] = {0};
+            for (int k = 0; k < n; k++)
+                c[k] = (frac16)PLCG();
+            mc_fir_t f = {c, buf, (int16_t)n, 0};
+            for (int j = 0; j < 500; j++) {
+                frac16 x = (frac16)PLCG();
+                if (t & 1)
+                    x >>= 4;
+                for (int k = n - 1; k > 0; k--)
+                    ring[k] = ring[k - 1];
+                ring[0] = x;
+                double acc = 16384;
+                for (int k = 0; k < n; k++)
+                    acc += (double)c[k] * ring[k];
+                double e = fmin(fmax(floor(acc / 32768), -32768), 32767);
+                bad += mc_fir(&f, x) != e;
+            }
+        }
+#undef PLCG
+        frac16 c[31], buf[62] = {0};
+        for (int k = 0; k < 31; k++) {
+            double m = k - 15, h = m == 0 ? 0.2 : sin(0.2 * M_PI * m) / (M_PI * m);
+            c[k] = (frac16)lround(h * (0.54 - 0.46 * cos(2 * M_PI * k / 30)) * 32768);
+        }
+        double gdb[2];
+        const double fr[2] = {0.02, 0.3};
+        for (int j = 0; j < 2; j++) {
+            mc_fir_t f = {c, buf, 31, 0};
+            double pk = 0;
+            for (int i = 0; i < 2000; i++) {
+                frac16 y = mc_fir(&f, (frac16)lround(0.5 * sin(2 * M_PI * fr[j] * i) * 32768));
+                if (i > 100)
+                    pk = fmax(pk, fabs(q(y)));
+            }
+            gdb[j] = 20 * log10(pk / 0.5);
+        }
+        printf("%-14s %ld mismatches (400 filters x 500 samples); 31-tap lowpass: %.3f dB at 0.02 fs, "
+               "%.1f dB at 0.3 fs\n", "fir", bad, gdb[0], gdb[1]);
+        if (bad || fabs(gdb[0]) > 0.05 || gdb[1] > -40)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
