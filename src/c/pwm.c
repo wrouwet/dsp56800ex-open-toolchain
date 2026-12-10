@@ -1,5 +1,6 @@
-/* Three-shunt current reconstruction, dead-time compensation, single-shunt
- * sensing, PWM frequency dithering (see mclib.h). */
+/* Three-shunt current reconstruction, current offset calibration,
+ * dead-time compensation, single-shunt sensing, PWM frequency dithering
+ * (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 neg_sum(frac16 x, frac16 y)
@@ -42,6 +43,30 @@ void mc_deadtime(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty)
 static frac16 sat16(int32_t v)
 {
     return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+int16_t mc_ofs(mc_ofs_t *o, const mc_3ph_t *raw, mc_3ph_t *out)
+{
+    frac16 r[3] = {raw->a, raw->b, raw->c}, y[3];
+    if (o->st == 0) {
+        for (int16_t k = 0; k < 3; k++)
+            o->sum[k] += r[k];
+        if (++o->cnt >= (int16_t)(1 << o->sh)) {
+            o->st = 1;
+            for (int16_t k = 0; k < 3; k++) {
+                frac16 off = (frac16)((o->sum[k] + ((int32_t)1 << o->sh >> 1)) >> o->sh);
+                o->off[k] = off;
+                if (off > o->omax || off < -o->omax)
+                    o->st = 2;
+            }
+        }
+    }
+    for (int16_t k = 0; k < 3; k++)
+        y[k] = o->st ? sat16((int32_t)r[k] - o->off[k]) : 0;
+    out->a = y[0];
+    out->b = y[1];
+    out->c = y[2];
+    return o->st;
 }
 
 void mc_1sh_pwm(const mc_3ph_t *duty, frac16 tmin, frac16 toff, mc_1sh_t *o)

@@ -156,6 +156,29 @@ void mc_phvolt_asm(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out);
 void mc_cur3sh(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out);
 void mc_cur3sh_asm(const mc_3ph_t *meas, const mc_3ph_t *duty, mc_3ph_t *out);
 
+/* Current-sensor offset calibration (ST MC SDK's current reading
+ * calibration, NXP's and TI's offset routines): with the PWM off, average
+ * 2^sh raw readings of each phase, check the offsets, then subtract them
+ * from every reading. Per call, while st is 0:
+ *   sum_x += raw_x,  cnt += 1; when cnt >= 2^sh:
+ *     off_x = (int16) ((sum_x + (2^sh >> 1)) >> sh)   (rounded mean)
+ *     st = 1, or 2 if any |off_x| > omax (a sensor or its reference is
+ *     broken: keep the PWM off)
+ * then out_x = st ? sat(raw_x - off_x) : 0. Start with st, cnt and the
+ * sums at 0 (also to recalibrate). sh 0..14, omax 0..32767. Returns st.
+ * Word offsets: 0 sh, 1 omax, 2 st, 3 cnt, 4..6 off, 7 pad, 8 sum_a,
+ * 10 sum_b, 12 sum_c (longs). */
+typedef struct {
+    int16_t sh;
+    frac16 omax;
+    int16_t st, cnt;
+    frac16 off[3];
+    int16_t pad;
+    int32_t sum[3];
+} mc_ofs_t;
+int16_t mc_ofs(mc_ofs_t *o, const mc_3ph_t *raw, mc_3ph_t *out);
+int16_t mc_ofs_asm(mc_ofs_t *o, const mc_3ph_t *raw, mc_3ph_t *out);
+
 /* ---- single-shunt current sensing (ST MC SDK, NXP, TI single shunt) ---- */
 /* Centre-aligned PWM with signed edges as in the eFlexPWM (counter from
  * -32768 to 32767, centre at 0): phase k is high from rise[k] = -d[k] to

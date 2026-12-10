@@ -3065,6 +3065,79 @@ int main(void)
         if (bad || falsef || det < 0 || det > 2000 || lowf)
             fail = 1;
     }
+    /* ofs: random inputs and states against the definition written out
+     * again here; then offsets 500, -300, 1200 with +-100 LSB noise, sh 10:
+     * the offsets found, the corrected outputs, and the fault with omax
+     * 1000. */
+    {
+        long bad = 0;
+        uint32_t s = 9191;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            int sh = PLCG() % 15;
+            mc_ofs_t t = {(int16_t)sh, (frac16)(PLCG() & 0x7fff), (int16_t)(k & 1 ? 0 : PLCG() % 3),
+                          (int16_t)(PLCG() & ((1 << sh) - 1)), {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()}, 0,
+                          {0, 0, 0}};
+            if ((k & 6) == 2)
+                t.cnt = (int16_t)((1 << sh) - 1);
+            for (int j = 0; j < 3; j++)
+                t.sum[j] = (int32_t)(PLCG() * (int64_t)(t.cnt + 1));
+            mc_3ph_t in = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()}, out;
+            if ((k & 63) == 0)
+                in.a = -32768;
+            mc_ofs_t o = t;
+            int16_t r = mc_ofs(&t, &in, &out);
+            int64_t x[3] = {in.a, in.b, in.c}, sum[3], off[3], st = o.st, cnt = o.cnt;
+            for (int j = 0; j < 3; j++)
+                sum[j] = o.sum[j], off[j] = o.off[j];
+            if (st == 0) {
+                for (int j = 0; j < 3; j++)
+                    sum[j] += x[j];
+                if (++cnt >= (1 << sh)) {
+                    st = 1;
+                    for (int j = 0; j < 3; j++) {
+                        off[j] = (int16_t)((sum[j] + ((1 << sh) >> 1)) >> sh);
+                        if (off[j] > o.omax || off[j] < -o.omax)
+                            st = 2;
+                    }
+                }
+            }
+            int64_t y[3];
+            for (int j = 0; j < 3; j++) {
+                y[j] = st ? x[j] - off[j] : 0;
+                y[j] = y[j] > 32767 ? 32767 : y[j] < -32768 ? -32768 : y[j];
+            }
+            int ok = r == st && t.st == st && t.cnt == cnt && out.a == y[0] && out.b == y[1] && out.c == y[2];
+            for (int j = 0; j < 3; j++)
+                ok &= t.sum[j] == sum[j] && t.off[j] == off[j];
+            bad += !ok;
+        }
+        int st1 = 0, st2 = 0, calls = 0;
+        mc_ofs_t t = {10, 2000, 0, 0, {0, 0, 0}, 0, {0, 0, 0}}, f;
+        mc_3ph_t out;
+        while (t.st == 0) {
+            mc_3ph_t in = {(frac16)(500 + PLCG() % 201 - 100), (frac16)(-300 + PLCG() % 201 - 100),
+                           (frac16)(1200 + PLCG() % 201 - 100)};
+            st1 = mc_ofs(&t, &in, &out);
+            calls++;
+        }
+        mc_3ph_t in = {10500, -300, 1200};
+        mc_ofs(&t, &in, &out);
+        f = (mc_ofs_t){10, 1000, 0, 0, {0, 0, 0}, 0, {0, 0, 0}};
+        for (int n = 0; n < 1024; n++) {
+            mc_3ph_t g = {(frac16)(500 + PLCG() % 201 - 100), (frac16)(-300 + PLCG() % 201 - 100),
+                          (frac16)(1200 + PLCG() % 201 - 100)};
+            mc_3ph_t o2;
+            st2 = mc_ofs(&f, &g, &o2);
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); offsets 500 -300 1200 (+-100 noise): st %d after %d calls, found "
+               "%d %d %d, raw 10500 -300 1200 -> %d %d %d; omax 1000: st %d\n", "ofs", bad, st1, calls, t.off[0],
+               t.off[1], t.off[2], out.a, out.b, out.c, st2);
+        if (bad || st1 != 1 || calls != 1024 || abs(t.off[0] - 500) > 5 || abs(t.off[1] + 300) > 5 ||
+            abs(t.off[2] - 1200) > 5 || st2 != 2)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -2115,6 +2115,52 @@ int main(void)
     row("cur3sh", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_ofs_t oc = {3, 2000, 0, 0, {0, 0, 0}, 0, {0, 0, 0}}, oa = oc;
+        mc_3ph_t yc, ya;
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t x = in3[i];
+            if ((i & 63) == 3)
+                x.a = -32768;
+            if ((i & 31) == 0) {
+                static const int16_t sh[8] = {0, 1, 3, 4, 2, 14, 3, 1};
+                mc_ofs_t z = {sh[i >> 5], (frac16)(in2[i].alpha & 0x7fff), 0, 0, {0, 0, 0}, 0, {0, 0, 0}};
+                oc = oa = z;
+            }
+            if (i & 1)
+                x.a >>= 4, x.b >>= 5, x.c >>= 6;
+            cmp16(mc_ofs(&oc, &x, &yc), ASM(mc_ofs)(&oa, &x, &ya));
+            cmp16(yc.a, ya.a);
+            cmp16(yc.b, ya.b);
+            cmp16(yc.c, ya.c);
+            cmp16(oc.cnt, oa.cnt);
+            for (int16_t j = 0; j < 3; j++) {
+                cmp16(oc.off[j], oa.off[j]);
+                cmp16((int16_t)oc.sum[j], (int16_t)oa.sum[j]);
+                cmp16((int16_t)(oc.sum[j] >> 16), (int16_t)(oa.sum[j] >> 16));
+            }
+        }
+        mc_ofs_t z = {14, 2000, 0, 0, {0, 0, 0}, 0, {0, 0, 0}};
+        oc = oa = z;
+        TIME(sink = mc_ofs(&oc, &in3[i_], &yc), cc);
+        TIME(sink = ASM(mc_ofs)(&oa, &in3[i_], &ya), ca);
+    }
+    row("ofs (calibrating)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_ofs_t oc = {0, 2000, 1, 0, {300, -200, 32767}, 0, {0, 0, 0}}, oa = oc;
+        mc_3ph_t yc, ya;
+        TIME(sink = mc_ofs(&oc, &in3[i_], &yc), cc);
+        TIME(sink = ASM(mc_ofs)(&oa, &in3[i_], &ya), ca);
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_ofs(&oc, &in3[i], &yc), ASM(mc_ofs)(&oa, &in3[i], &ya));
+            cmp16(yc.a, ya.a);
+            cmp16(yc.b, ya.b);
+            cmp16(yc.c, ya.c);
+        }
+    }
+    row("ofs (running)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_1sh_t oc, oa;
         for (int16_t i = 0; i < N; i++) {
             mc_3ph_t d = {in3[i].a & 0x7fff, in3[i].b & 0x7fff, in3[i].c & 0x7fff};

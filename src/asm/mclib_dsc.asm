@@ -5310,6 +5310,122 @@ op_n2:
         move.w  X:(R2+4),Y0             ; fault
         rts
 
+; int16_t mc_ofs_asm(mc_ofs_t *o, const mc_3ph_t *raw, mc_3ph_t *out)
+; Word offsets: 0 sh, 1 omax, 2 st, 3 cnt, 4..6 off, 8 sum_a, 10 sum_b,
+; 12 sum_c (longs). out comes in A10, kept in R1.
+mc_ofs_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R1
+        lsra    R1
+        move.w  X:(R2+2),X0             ; st
+        tst.w   X0
+        bne     of_out
+        move.w  X:(R3+0),B
+        asr16   B,B                     ; raw, as a long
+        move.l  X:(R2+8),A
+        add     B,A
+        move.l  A10,X:(R2+8)
+        move.w  X:(R3+1),B
+        asr16   B,B                     ; raw, as a long
+        move.l  X:(R2+10),A
+        add     B,A
+        move.l  A10,X:(R2+10)
+        move.w  X:(R3+2),B
+        asr16   B,B                     ; raw, as a long
+        move.l  X:(R2+12),A
+        add     B,A
+        move.l  A10,X:(R2+12)
+        move.w  X:(R2+3),Y0
+        inc.w   Y0
+        move.w  Y0,X:(R2+3)             ; ++cnt
+        move.w  X:(R2),Y1               ; sh
+        move.l  #1,B
+        rep     Y1
+        asl     B                       ; 2^sh
+        move.w  Y0,A
+        asr16   A,A
+        cmp     B,A
+        blt     of_out
+        move.w  #1,X:(R2+2)
+        move.l  #1,B
+        rep     Y1
+        asl     B
+        asr     B                       ; 2^sh >> 1
+        move.l  X:(R2+8),A
+        add     B,A
+        rep     Y1
+        asr     A
+        move.w  A0,X0                   ; off
+        move.w  X0,X:(R2+4)
+        move.w  X0,A
+        abs     A
+        move.w  X:(R2+1),B              ; omax
+        cmp     B,A
+        ble     of_ok0
+        move.w  #2,X:(R2+2)
+of_ok0:
+        move.l  #1,B
+        rep     Y1
+        asl     B
+        asr     B                       ; 2^sh >> 1
+        move.l  X:(R2+10),A
+        add     B,A
+        rep     Y1
+        asr     A
+        move.w  A0,X0                   ; off
+        move.w  X0,X:(R2+5)
+        move.w  X0,A
+        abs     A
+        move.w  X:(R2+1),B              ; omax
+        cmp     B,A
+        ble     of_ok1
+        move.w  #2,X:(R2+2)
+of_ok1:
+        move.l  #1,B
+        rep     Y1
+        asl     B
+        asr     B                       ; 2^sh >> 1
+        move.l  X:(R2+12),A
+        add     B,A
+        rep     Y1
+        asr     A
+        move.w  A0,X0                   ; off
+        move.w  X0,X:(R2+6)
+        move.w  X0,A
+        abs     A
+        move.w  X:(R2+1),B              ; omax
+        cmp     B,A
+        ble     of_ok2
+        move.w  #2,X:(R2+2)
+of_ok2:
+of_out: move.w  X:(R2+2),X0
+        tst.w   X0
+        bne     of_corr
+        move.w  #0,X:(R1)
+        move.w  #0,X:(R1+1)
+        move.w  #0,X:(R1+2)
+        move.w  X0,Y0
+        rts
+of_corr:
+        move.w  X:(R3+0),A
+        move.w  X:(R2+4),B
+        sub     B,A
+        move.w  A,Y0                    ; saturated
+        move.w  Y0,X:(R1+0)
+        move.w  X:(R3+1),A
+        move.w  X:(R2+5),B
+        sub     B,A
+        move.w  A,Y0                    ; saturated
+        move.w  Y0,X:(R1+1)
+        move.w  X:(R3+2),A
+        move.w  X:(R2+6),B
+        sub     B,A
+        move.w  A,Y0                    ; saturated
+        move.w  Y0,X:(R1+2)
+        move.w  X:(R2+2),Y0             ; st
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

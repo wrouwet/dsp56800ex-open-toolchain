@@ -20,6 +20,7 @@ Built and tested with the open toolchain
 | `mc_sincos` | sin and cos of a Q15 angle (1.0 = pi), polynomial, error <= 3.5 LSB |
 | `mc_svm` | space-vector modulation, min-max (third-harmonic) injection |
 | `mc_cur3sh` | three-shunt current reconstruction (rebuilds the phase with the highest duty) |
+| `mc_ofs` | current-sensor offset calibration: rounded mean of 2^sh readings with the PWM off, plausibility check, then subtracted from every reading |
 | `mc_1sh_pwm`, `mc_1sh_cur` | single-shunt sensing: measurement windows from the duties, pulse shifting to a minimum window, ADC trigger times, validity flag; currents from the two samples |
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
 | `mc_dither` | PWM frequency dithering (spread spectrum): triangular plus pseudo-random (LFSR) period modulation, compare value that keeps the duty cycle |
@@ -138,6 +139,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | svm3l | 443 | 288 |
 | phvolt | 77 | 55 |
 | cur3sh | 132 | 69 |
+| ofs (calibrating / running) | 122 / 80 | 114 / 73 |
 | 1sh_pwm | 482 | 305 |
 | 1sh_cur | 79 | 60 |
 | deadtime | 824 | 215 |
@@ -266,6 +268,7 @@ host):
 | rsv | exact against the definition (100k random inputs); simulated resolver, carrier at fs/8 shifted 25 degrees in the windings: mc_atan2(ys, yc) within 1.78 LSB of the angle at 72 standstill angles (the carrier ripple is common to both channels and cancels); an open sine winding drops mag below a quarter in 21 samples |
 | smo | angle within 0.42 degrees of the rotor angle minus the predicted filter lag (three speeds, both directions) |
 | cur3sh | exact: consistent currents come back unchanged whatever the high-duty shunt read (300k cases, with ties) |
+| ofs | exact against the definition (300k random inputs and states, sh 0..14); offsets 500, -300, 1200 with +-100 LSB noise, sh 10: found 499, -298, 1199 after 1024 calls; with omax 1000 the 1200 offset gives st 2 |
 | 1sh_pwm, 1sh_cur | simulated DC-link current over the period (300k random duties and currents, with ties): every pulse keeps its width; where ok is set (94 %) both windows are >= tmin, the samples at t1 and t2 are i[imax] and -i[imin], and the three currents come back exactly |
 | deadtime | exact against the clamp definition over the whole current range |
 | dither | period, compare, triangle and LFSR exact against the definition (200k calls, random settings); LFSR runs through all 65535 states; +-4 % triangle plus +-2 % random lowers the highest spectral line near the carrier of a 50 % PWM by 9.6 dB |
