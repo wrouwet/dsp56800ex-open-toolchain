@@ -4131,6 +4131,118 @@ s3_mm1:
 s3_mm2:
         rts
 
+; frac16 mc_refgen_asm(mc_refgen_t *g)
+; mc_refgen_t, word offsets: 0 mode, 1 freq, 2 atgt, 3 arate, 4 offset,
+; 5 duty, 6 p, 7 amp, 8 y1, 9 y2, 10 y3. Every waveform ends in rg_w with
+; w in X0 (rg_sine for the sines: p in Y0, y in Y0).
+mc_refgen_asm:
+        lsra    R2
+        move.w  X:(R2+7),A              ; amp
+        move.w  X:(R2+2),B              ; atgt
+        move.w  X:(R2+3),X0             ; arate
+        cmp     B,A
+        bge     rg_down
+        add     X0,A
+        cmp     B,A
+        tgt     B,A
+        bra     rg_amp
+rg_down:
+        sub     X0,A
+        cmp     B,A
+        tlt     B,A
+rg_amp:
+        move.w  A1,X0
+        move.w  X0,X:(R2+7)
+        move.w  X:(R2+6),Y0             ; p
+        move.w  X:(R2),X0               ; mode
+        cmp.w   #1,X0
+        beq     rg_sin
+        cmp.w   #2,X0
+        beq     rg_sq
+        cmp.w   #3,X0
+        beq     rg_saw
+        cmp.w   #4,X0
+        beq     rg_tri
+        cmp.w   #5,X0
+        beq     rg_pul
+        cmp.w   #6,X0
+        beq     rg_3ph
+        move.w  X:(R2+4),A              ; static: offset + amp
+        move.w  X:(R2+7),X0
+        add     X0,A
+        move.w  A,Y0                    ; saturating
+        bra     rg_out
+rg_sin:
+        bsr     rg_sine
+        bra     rg_out
+rg_sq:
+        move.w  #32767,X0
+        tst.w   Y0
+        bge     rg_w
+        move.w  #-32767,X0
+        bra     rg_w
+rg_saw:
+        move.w  Y0,X0
+        bfchg   #$8000,X0
+        bra     rg_w
+rg_tri:
+        move.w  Y0,X0
+        tst.w   X0
+        bge     rg_t1
+        not.w   X0                      ; 65535 - p
+rg_t1:
+        move.w  X0,A
+        asl     A
+        move.w  A1,X0                   ; 2 p mod 2^16
+        bfchg   #$8000,X0
+        bra     rg_w
+rg_pul:
+        move.w  X:(R2+5),A
+        asl     A                       ; 2 duty
+        clr     B
+        move.w  Y0,B1                   ; p, unsigned
+        clr.w   X0
+        cmp     A,B
+        bge     rg_w
+        move.w  #32767,X0
+rg_w:
+        move.w  X:(R2+7),Y1             ; amp
+        mpy     X0,Y1,A
+        move.w  X:(R2+4),B              ; offset
+        add     B,A
+        move.w  A,Y0                    ; saturating
+        bra     rg_out
+rg_3ph:
+        bsr     rg_sine
+        move.w  Y0,X:(R2+8)
+        move.w  X:(R2+6),Y0
+        move.w  #21845,X0
+        sub     X0,Y0
+        bsr     rg_sine
+        move.w  Y0,X:(R2+9)
+        move.w  X:(R2+6),Y0
+        move.w  #21845,X0
+        add     X0,Y0
+        bsr     rg_sine
+        move.w  Y0,X:(R2+10)
+        move.w  X:(R2+8),Y0
+rg_out:
+        move.w  Y0,X:(R2+8)
+        move.w  X:(R2+6),X0
+        move.w  X:(R2+1),Y1
+        add     X0,Y1                   ; p + freq, wraps
+        move.w  Y1,X:(R2+6)
+        rts
+rg_sine:
+        jsr     sin_poly
+        move.w  A,X0                    ; saturating
+        move.w  X:(R2+7),Y1
+        mpy     X0,Y1,A
+        move.w  X:(R2+4),B
+        add     B,A
+        move.w  A,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

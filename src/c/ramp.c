@@ -1,4 +1,4 @@
-/* Ramp, flex ramp, foldback, V/f profile, exponential and plain moving average, inertia
+/* Ramp, flex ramp, reference generator, foldback, V/f profile, exponential and plain moving average, inertia
  * identification (see mclib.h). */
 #include "mc_internal.h"
 
@@ -143,4 +143,56 @@ frac16 mc_framp(mc_framp_t *r, frac16 target)
         r->state = -diff <= r->incr ? t : r->state - r->incr;
     r->reached = r->state == t;
     return (frac16)(r->state >> 16);
+}
+
+static frac16 rg_y(const mc_refgen_t *g, frac16 w)
+{
+    int64_t y = ((int64_t)g->offset * 65536 + 2 * (int32_t)g->amp * w) >> 16;
+    return (frac16)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+}
+
+frac16 mc_refgen(mc_refgen_t *g)
+{
+    int32_t a = g->amp;
+    if (a < g->atgt) {
+        a += g->arate;
+        a = a > g->atgt ? g->atgt : a;
+    } else {
+        a -= g->arate;
+        a = a < g->atgt ? g->atgt : a;
+    }
+    g->amp = (frac16)a;
+    uint16_t p = g->p;
+    frac16 w;
+    switch (g->mode) {
+    case 1:
+        w = mc_sin_q15((frac16)p);
+        break;
+    case 2:
+        w = p < 32768u ? 32767 : -32767;
+        break;
+    case 3:
+        w = (frac16)(p ^ 0x8000u);
+        break;
+    case 4:
+        w = (frac16)((uint16_t)(2 * (p < 32768u ? p : (uint16_t)~p)) ^ 0x8000u);
+        break;
+    case 5:
+        w = (uint32_t)p < 2 * (uint32_t)(uint16_t)g->duty ? 32767 : 0;
+        break;
+    case 6:
+        w = mc_sin_q15((frac16)p);
+        g->y2 = rg_y(g, mc_sin_q15((frac16)(uint16_t)(p - 21845u)));
+        g->y3 = rg_y(g, mc_sin_q15((frac16)(uint16_t)(p + 21845u)));
+        break;
+    default: {
+        int32_t y = (int32_t)g->offset + g->amp;
+        g->y1 = (frac16)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+        g->p = (uint16_t)(p + (uint16_t)g->freq);
+        return g->y1;
+    }
+    }
+    g->y1 = rg_y(g, w);
+    g->p = (uint16_t)(p + (uint16_t)g->freq);
+    return g->y1;
 }

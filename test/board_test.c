@@ -297,6 +297,29 @@ int main(void)
     row("framp", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_refgen_t gc = {1, 131, 26214, 40, 0, 8192, 0, 0, 0, 0, 0}, ga = gc;
+        for (int16_t i = 0; i < N; i++) {
+            cmp16(mc_refgen(&gc), ASM(mc_refgen)(&ga));
+            cmp16(gc.y2, ga.y2);
+            cmp16(gc.y3, ga.y3);
+            cmp16(gc.amp, ga.amp);
+            cmp16((frac16)gc.p, (frac16)ga.p);
+            if ((i & 7) == 7) {
+                gc.mode = ga.mode = (i >> 3) & 7;
+                gc.freq = ga.freq = in3[i].a;
+                gc.atgt = ga.atgt = in3[i].b;
+                gc.arate = ga.arate = in3[i].c & 0x7fff;
+                gc.offset = ga.offset = (i & 64) ? err[i] : (frac16)(err[i] >> 3);
+                gc.duty = ga.duty = in3[i].a & 0x7fff;
+            }
+        }
+        gc.mode = ga.mode = 1;
+        TIME(sink = mc_refgen(&gc), cc);
+        TIME(sink = ASM(mc_refgen)(&ga), ca);
+    }
+    row("refgen", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_foldback_t fc[3] = {{20000, 22369, 12, 32767, 0}, {-32768, 32767, 0, 32767, -32768},
                                {-1000, 32767, 15, -5000, -20000}};
         for (int16_t i = 0; i < N; i++) {

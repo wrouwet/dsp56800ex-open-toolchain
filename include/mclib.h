@@ -317,6 +317,29 @@ typedef struct {
 frac16 mc_framp(mc_framp_t *r, frac16 target);
 frac16 mc_framp_asm(mc_framp_t *r, frac16 target);
 
+/* Reference generator (TI DCL's REFGEN): test and commissioning
+ * waveforms from a 16-bit phase p (one period per 2^16), with the
+ * amplitude ramped toward atgt by arate per call (arate >= 0):
+ *   mode 0  static      y1 = sat16(offset + amp)
+ *   mode 1  sine        w = mc_sin_q15(p)        (sin(2 pi p / 2^16))
+ *   mode 2  square      w = p < 2^15 ? 32767 : -32767
+ *   mode 3  saw         w = p - 2^15
+ *   mode 4  triangle    w = (p < 2^15 ? 2 p : 2 (65535 - p)) - 2^15
+ *   mode 5  pulse       w = p < 2 duty ? 32767 : 0
+ *   mode 6  3-phase     y1, y2, y3 sines at p, p - 2^16 / 3, p + 2^16 / 3
+ *   (other modes as 0), y = sat16(floor((offset 2^16 + 2 amp w) / 2^16)),
+ * then p += freq (wraps; negative runs backwards). y2 and y3 change only
+ * in mode 6. Returns y1. Word offsets: 0 mode, 1 freq, 2 atgt, 3 arate,
+ * 4 offset, 5 duty, 6 p, 7 amp, 8 y1, 9 y2, 10 y3. */
+typedef struct {
+    int16_t mode, freq;
+    frac16 atgt, arate, offset, duty;
+    uint16_t p;
+    frac16 amp, y1, y2, y3;
+} mc_refgen_t;
+frac16 mc_refgen(mc_refgen_t *g);
+frac16 mc_refgen_asm(mc_refgen_t *g);
+
 /* Foldback (ST MC SDK, NXP): a limit derated linearly with temperature,
  * speed or bus voltage:
  *   x <= x0:  lim

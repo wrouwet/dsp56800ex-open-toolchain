@@ -2160,6 +2160,79 @@ int main(void)
         if (bad || llbad || asym > 1 || asym0 < 8000 || npbad || npmoved == 0)
             fail = 1;
     }
+    /* refgen: every mode with random settings against the definition
+     * (sines from mc_sincos); then a sine of freq 131 (period 500.3
+     * calls) ramping from 0 to amplitude 0.8 at 40 LSB per call: amp at
+     * 0.8 after ceil(26214 / 40) = 656 calls, 2 rising zero crossings in
+     * 1001 calls (1.0 expected per 500.3), peak within 4 LSB of 0.8; the
+     * three-phase mode sums to within 12 LSB of 0 (three sines of up to
+     * 3.5 LSB error and three floors). */
+    {
+        long bad = 0;
+        uint32_t s = 6464;
+#define SINQ(x) (mc_sincos((frac16)(x), &scr), scr.sin)
+        mc_sincos_t scr;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_refgen_t g = {k % 8, (int16_t)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(),
+                             (frac16)(PLCG() & 0x7fff), (uint16_t)PLCG(), (frac16)PLCG(), 0, 7, 9};
+            if (k & 8)
+                g.offset >>= 3, g.atgt >>= 1;
+            mc_refgen_t o = g;
+            frac16 r = mc_refgen(&g);
+            long a = o.amp < o.atgt ? (o.amp + o.arate > o.atgt ? o.atgt : o.amp + o.arate)
+                                    : (o.amp - o.arate < o.atgt ? o.atgt : o.amp - o.arate);
+            unsigned p = o.p;
+            long w = 0, y2 = 7, y3 = 9, y1;
+            switch (o.mode) {
+            case 1: w = SINQ(p); break;
+            case 2: w = p < 32768 ? 32767 : -32767; break;
+            case 3: w = (long)p - 32768; break;
+            case 4: w = (p < 32768 ? 2 * (long)p : 2 * (65535 - (long)p)) - 32768; break;
+            case 5: w = p < 2u * (unsigned)o.duty ? 32767 : 0; break;
+            case 6: w = SINQ(p); break;
+            }
+#define RGY(ww) fmin(fmax(floor(((double)o.offset * 65536 + 2.0 * a * (ww)) / 65536), -32768), 32767)
+            if (o.mode >= 1 && o.mode <= 6)
+                y1 = (long)RGY(w);
+            else
+                y1 = o.offset + a > 32767 ? 32767 : o.offset + a < -32768 ? -32768 : o.offset + a;
+            if (o.mode == 6) {
+                y2 = (long)RGY(SINQ((uint16_t)(p - 21845)));
+                y3 = (long)RGY(SINQ((uint16_t)(p + 21845)));
+            }
+#undef RGY
+            bad += r != y1 || g.y1 != y1 || g.y2 != y2 || g.y3 != y3 || g.amp != a ||
+                   g.p != (uint16_t)(p + (uint16_t)o.freq);
+        }
+#undef PLCG
+#undef SINQ
+        mc_refgen_t g = {1, 131, FRAC16(0.8), 40, 0, 0, 0, 0, 0, 0, 0};
+        int tamp = -1, zc = 0;
+        frac16 prev = 0, pk = 0;
+        for (int n = 0; n < 3000; n++) {
+            frac16 y = mc_refgen(&g);
+            if (g.amp == FRAC16(0.8) && tamp < 0)
+                tamp = n + 1;
+            if (n >= 1000 && n < 2001 && prev < 0 && y >= 0)
+                zc++;
+            if (n >= 1000)
+                pk = y > pk ? y : pk;
+            prev = y;
+        }
+        mc_refgen_t g3 = {6, 997, FRAC16(0.9), 32767, 0, 0, 0, 0, 0, 0, 0};
+        long sum3 = 0;
+        for (int n = 0; n < 5000; n++) {
+            mc_refgen(&g3);
+            long t = labs((long)g3.y1 + g3.y2 + g3.y3);
+            sum3 = t > sum3 ? t : sum3;
+        }
+        printf("%-14s %ld mismatches (300k random, all modes); amplitude reached after %d calls (656), %d rising "
+               "crossings in 1001 calls, peak %d (0.8 = 26214), three-phase sum within %ld LSB\n", "refgen", bad,
+               tamp, zc, pk, sum3);
+        if (bad || tamp != 656 || zc != 2 || abs(pk - 26214) > 4 || sum3 > 12)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
