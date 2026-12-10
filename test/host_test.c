@@ -1783,6 +1783,86 @@ int main(void)
         if (bad || changes[1] != 18 || changes[0] < 40 || early || offvalley)
             fail = 1;
     }
+    /* catch: random inputs and states against the definition; then a
+     * coasting rotor (back-EMF amplitude 0.3, noise 1 % of it, speed
+     * +0.02 and -0.011 pi per sample; emin 0.02, ncnt 32, sh 3): spinning
+     * must be reported after 32 samples with w within 2 % and th within
+     * 0.6 degree (the noise alone moves it up to 0.57); back-EMF 0.005 (below emin) must give standstill after
+     * 32 samples. */
+    {
+        long bad = 0;
+        uint32_t s = 4411;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_catch_t c = {(frac16)(PLCG() & 0x7fff), PLCG() & 15, 2 + (PLCG() & 15), (k & 3) ? 0 : PLCG() & 3,
+                            (k & 7) ? PLCG() % 41 - 20 : ((k & 8) ? 32767 : -32767), (frac16)PLCG(), 0, 0,
+                            (frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG())};
+            if (k & 16)
+                c.emin = (frac16)(c.emin >> 6);
+            mc_catch_t o = c;
+            frac16 va = (frac16)PLCG(), vb = (frac16)PLCG();
+            if (k & 32)
+                va >>= 7, vb >>= 7;
+            int st = mc_catch(&c, va, vb);
+            int big = (double)va * va + (double)vb * vb >= (double)o.emin * o.emin;
+            frac16 th = mc_atan2(vb, va), dth = (frac16)(uint16_t)(th - o.th);
+            int cnt = o.cnt, est = o.st;
+            int64_t w = o.w32;
+            if (est == 0) {
+                if (big) {
+                    cnt = cnt < 0 ? 0 : cnt;
+                    cnt += cnt < 32767;
+                    if (cnt == 2)
+                        w = (int64_t)dth * 65536;
+                    else if (cnt > 2)
+                        w += (int64_t)floor(((double)dth * 65536 - (double)o.w32) / (1 << o.sh));
+                    if (cnt >= o.ncnt)
+                        est = 1;
+                } else {
+                    cnt = cnt > 0 ? 0 : cnt;
+                    cnt -= cnt > -32767;
+                    if (cnt <= -o.ncnt)
+                        est = 2;
+                }
+            }
+            bad += st != est || c.st != est || c.cnt != cnt || c.th != th || c.dth != dth || c.w32 != w;
+        }
+#undef PLCG
+        int nst[3] = {-1, -1, -1}, sts[3];
+        double werr[2] = {0, 0}, therr[2] = {0, 0};
+        const double ws[3] = {0.02, -0.011, 0.02}, es[3] = {0.3, 0.3, 0.005};
+        for (int run = 0; run < 3; run++) {
+            mc_catch_t c = {FRAC16(0.02), 3, 32, 0, 0, 0, 0, 0, 0};
+            uint32_t s2 = 17 + run;
+            double th = 0.37;
+            for (int n = 0; n < 200 && c.st == 0; n++) {
+                th += ws[run];
+                double a = th * M_PI, nz[2];
+                for (int j = 0; j < 2; j++) {
+                    s2 = s2 * 1103515245u + 12345u;
+                    nz[j] = ((double)(s2 >> 16) / 65536 - 0.5) * 0.02 * es[run];
+                }
+                int st = mc_catch(&c, (frac16)lround((es[run] * cos(a) + nz[0]) * 32768),
+                                  (frac16)lround((es[run] * sin(a) + nz[1]) * 32768));
+                if (st && nst[run] < 0) {
+                    nst[run] = n + 1;
+                    if (run < 2) {
+                        werr[run] = fabs((c.w32 / 65536.0 / 32768) / ws[run] - 1);
+                        double e = remainder(q(c.th) - th, 2.0);
+                        therr[run] = fabs(e) * 180;
+                    }
+                }
+            }
+            sts[run] = c.st;
+        }
+        printf("%-14s %ld mismatches (300k random); spinning +0.02: st %d after %d, w within %.2f %%, th within "
+               "%.2f deg; -0.011: st %d after %d, w within %.2f %%, th within %.2f deg; 0.005 EMF: st %d after %d\n",
+               "catch", bad, sts[0], nst[0], werr[0] * 100, therr[0], sts[1], nst[1], werr[1] * 100, therr[1],
+               sts[2], nst[2]);
+        if (bad || sts[0] != 1 || sts[1] != 1 || sts[2] != 2 || nst[0] != 32 || nst[1] != 32 || nst[2] != 32 ||
+            werr[0] > 0.02 || werr[1] > 0.02 || therr[0] > 0.6 || therr[1] > 0.6)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

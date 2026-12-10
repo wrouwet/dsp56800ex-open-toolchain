@@ -650,6 +650,30 @@ typedef struct {
 frac16 mc_rse(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
 frac16 mc_rse_asm(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
 
+/* Catch spin (flying start) of a PMSM that is still turning: with the
+ * inverter off, the phase voltages are the back-EMF (TI's InstaSPIN and
+ * ST's MC SDK on-the-fly start). Per sample of the back-EMF in alpha-beta:
+ *   th   = mc_atan2(vb, va),  dth = th - th_prev (wraps),
+ *   big  = va^2 + vb^2 >= emin^2,
+ * and while st = 0:
+ *   big:    cnt = min(max(cnt, 0) + 1, 32767);
+ *           cnt = 2: w32 = dth 2^16;  cnt > 2: w32 += (dth 2^16 - w32) >> sh;
+ *           cnt >= ncnt: st = 1 (spinning: start the controller at th + w
+ *           with speed w = w32 >> 16, in pi per sample)
+ *   else:   cnt = max(min(cnt, 0) - 1, -32767);
+ *           cnt <= -ncnt: st = 2 (standstill: normal start)
+ * st 1 and 2 hold until the caller clears st and cnt; th and dth follow
+ * every call. sh 0..15, ncnt >= 2, emin >= 0. Returns st. Word offsets:
+ * 0 emin, 1 sh, 2 ncnt, 3 st, 4 cnt, 5 th, 6 dth, 8 w32. */
+typedef struct {
+    frac16 emin;
+    int16_t sh, ncnt, st, cnt;
+    frac16 th, dth, pad;
+    frac32 w32;
+} mc_catch_t;
+int16_t mc_catch(mc_catch_t *c, frac16 va, frac16 vb);
+int16_t mc_catch_asm(mc_catch_t *c, frac16 va, frac16 vb);
+
 /* Induction motor current model for indirect field orientation (TI
  * CUR_MOD, NXP AMCLIB ACIM rotor flux): magnetising current, slip and
  * the rotor-flux angle. Per call (id, iq: stator currents in the flux

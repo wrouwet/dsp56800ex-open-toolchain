@@ -1,5 +1,5 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
- * stator resistance estimate (see mclib.h). */
+ * stator resistance estimate, catch spin (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -157,4 +157,34 @@ frac16 mc_rse(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq)
     v = v > INT32_MAX ? INT32_MAX : v < 0 ? 0 : v;
     e->rs32 = (frac32)v;
     return (frac16)(e->rs32 >> 16);
+}
+
+int16_t mc_catch(mc_catch_t *c, frac16 va, frac16 vb)
+{
+    int big = (uint32_t)mc_mul(va, va) + (uint32_t)mc_mul(vb, vb) >= (uint32_t)mc_mul(c->emin, c->emin);
+    frac16 th = mc_atan2(vb, va);
+    c->dth = (frac16)((uint16_t)th - (uint16_t)c->th);
+    c->th = th;
+    if (c->st != 0)
+        return c->st;
+    if (big) {
+        if (c->cnt < 0)
+            c->cnt = 0;
+        if (c->cnt < 32767)
+            c->cnt++;
+        if (c->cnt == 2)
+            c->w32 = (frac32)c->dth * 65536;
+        else if (c->cnt > 2)
+            c->w32 += (frac32)(((int64_t)c->dth * 65536 - c->w32) >> c->sh);
+        if (c->cnt >= c->ncnt)
+            c->st = 1;
+    } else {
+        if (c->cnt > 0)
+            c->cnt = 0;
+        if (c->cnt > -32767)
+            c->cnt--;
+        if (c->cnt <= -c->ncnt)
+            c->st = 2;
+    }
+    return c->st;
 }

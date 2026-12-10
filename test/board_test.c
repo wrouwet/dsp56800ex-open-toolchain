@@ -1435,6 +1435,33 @@ int main(void)
     row("qrv", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 va = in3[i].a, vb = in3[i].b;
+            if (i & 2)
+                va >>= 7, vb >>= 7;
+            cmp16(mc_catch(&tc, va, vb), ASM(mc_catch)(&ta, va, vb));
+            cmp16(tc.cnt, ta.cnt);
+            cmp16(tc.th, ta.th);
+            cmp16(tc.dth, ta.dth);
+            cmp16((frac16)(tc.w32 >> 16), (frac16)(ta.w32 >> 16));
+            cmp16((frac16)tc.w32, (frac16)ta.w32);
+            if ((i & 15) == 15) {
+                tc.st = ta.st = (i & 48) ? 0 : 1;
+                tc.emin = ta.emin = in3[i].c & 0x3ff;
+                tc.sh = ta.sh = err[i] & 15;
+                tc.ncnt = ta.ncnt = 2 + (in3[i].a & 15);
+                tc.w32 = ta.w32 = (frac32)((uint32_t)(uint16_t)err[i] << 16 | (uint16_t)in3[i].b);
+                if ((i & 127) == 127)
+                    tc.cnt = ta.cnt = (i & 128) ? 32767 : -32767;
+            }
+        }
+        TIME(sink = mc_catch(&tc, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_catch)(&ta, in3[i_].a, in3[i_].b), ca);
+    }
+    row("catch", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
         for (int16_t i = 0; i < N; i++) {
             frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));

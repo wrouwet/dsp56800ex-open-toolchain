@@ -3675,6 +3675,82 @@ qv_store:
         move.w  Y0,X:(R2+3)
         rts
 
+; int16_t mc_catch_asm(mc_catch_t *c, frac16 va, frac16 vb)
+; mc_catch_t, word offsets: 0 emin, 1 sh, 2 ncnt, 3 st, 4 cnt, 5 th, 6 dth,
+; 8 w32 (long). mc_atan2_asm leaves R2 and X0 alone; X0 holds big across
+; it. The squares are compared doubled (36 bits), so nothing saturates.
+mc_catch_asm:
+        lsra    R2
+        move.w  Y0,A
+        move.w  Y1,Y0                   ; vb
+        move.w  A1,Y1                   ; va
+        move.w  X:(R2),X0               ; emin
+        mpy     X0,X0,B
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A
+        clr.w   X0
+        cmp     B,A
+        blt     ct_small
+        move.w  #1,X0
+ct_small:
+        jsr     mc_atan2_asm            ; th in Y0
+        move.w  X:(R2+5),Y1
+        move.w  Y0,X:(R2+5)
+        sub     Y1,Y0                   ; dth, wraps
+        move.w  Y0,X:(R2+6)
+        move.w  X:(R2+3),A              ; st
+        tst     A
+        bne     ct_ret
+        move.w  X:(R2+4),Y1             ; cnt
+        tst.w   X0
+        beq     ct_low
+        tst.w   Y1
+        bge     ct_pos
+        clr.w   Y1
+ct_pos:
+        cmp.w   #32767,Y1
+        bge     ct_psat
+        add.w   #1,Y1
+ct_psat:
+        move.w  Y0,A                    ; dth 2^16
+        cmp.w   #2,Y1
+        blt     ct_pchk
+        beq     ct_wset
+        move.l  X:(R2+8),B
+        sub     B,A
+        move.w  X:(R2+1),X0             ; sh
+        rep     X0
+        asr     A                       ; all 36 bits
+        add     B,A
+ct_wset:
+        move.l  A10,X:(R2+8)
+ct_pchk:
+        move.w  X:(R2+2),X0             ; ncnt
+        cmp.w   X0,Y1
+        blt     ct_store
+        move.w  #1,X:(R2+3)
+        bra     ct_store
+ct_low:
+        tst.w   Y1
+        ble     ct_neg
+        clr.w   Y1
+ct_neg:
+        cmp.w   #-32767,Y1
+        ble     ct_nsat
+        dec.w   Y1
+ct_nsat:
+        move.w  X:(R2+2),A
+        neg     A                       ; -ncnt
+        move.w  Y1,B
+        cmp     A,B
+        bgt     ct_store
+        move.w  #2,X:(R2+3)
+ct_store:
+        move.w  Y1,X:(R2+4)
+ct_ret:
+        move.w  X:(R2+3),Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
