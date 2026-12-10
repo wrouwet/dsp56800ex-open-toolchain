@@ -4919,6 +4919,70 @@ mp_q:
         sub     B,A
         rts
 
+; frac16 mc_soc_asm(mc_soc_t *s, frac16 i, frac16 v)
+; mc_soc_t, word offsets: 0 k, 1 irest, 2 nrest, 3 cnt, 4 kocv, 5 n,
+; 6 tab (long, bytes), 8 soc (long). mc_lut1d_asm leaves R0 and N alone:
+; R0 holds s, N holds v.
+mc_soc_asm:
+        lsra    R2
+        tfra    R2,R0
+        move.w  Y1,N                    ; v
+        move.w  X:(R0),X0               ; k
+        mpy     Y0,X0,A                 ; 2 k i, 36 bits
+        move.l  X:(R0+8),B
+        add     B,A
+        bsr     so_clamp
+        move.l  A10,X:(R0+8)
+        move.w  Y0,A
+        abs     A
+        move.w  X:(R0+1),B              ; irest
+        cmp     B,A
+        bge     so_move
+        move.w  X:(R0+3),X0             ; cnt
+        cmp.w   #32767,X0
+        bge     so_cnt
+        inc.w   X0
+        bra     so_cnt
+so_move:
+        clr.w   X0
+so_cnt:
+        move.w  X0,X:(R0+3)
+        move.w  X:(R0+2),Y1             ; nrest
+        cmp.w   Y1,X0
+        blt     so_ret
+        move.w  N,Y0
+        move.w  X:(R0+5),Y1             ; n
+        move.l  X:(R0+6),R2
+        jsr     mc_lut1d_asm            ; so
+        move.w  Y0,A
+        move.l  X:(R0+8),B
+        move.w  B1,B
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R0+4),Y0             ; kocv
+        mpy     X0,Y0,A
+        move.l  X:(R0+8),B
+        add     B,A
+        bsr     so_clamp
+        move.l  A10,X:(R0+8)
+so_ret:
+        move.l  X:(R0+8),A
+        move.w  A1,Y0
+        rts
+; A = clamp(A, 0, 2^31 - 1); uses B.
+so_clamp:
+        tst     A
+        bge     so_pos
+        clr     A
+        rts
+so_pos:
+        move.l  #$7fffffff,B
+        cmp     B,A
+        ble     so_cr
+        tfr     B,A
+so_cr:
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

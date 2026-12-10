@@ -86,6 +86,7 @@ Built and tested with the open toolchain
 | `mc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
 | `mc_lclad` | LCL filter active damping without a capacitor current sensor: virtual resistor from the low-passed difference of the capacitor voltage, taken off the inverter voltage |
 | `mc_cccv` | CC-CV charger control: two PIs, the lower output wins, the other tracks it |
+| `mc_soc` | battery state of charge: coulomb counter (Q31), pulled toward the SoC of an OCV table once the cell has rested for a number of calls |
 | `mc_mppt_po`, `mc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
 | `mc_spll1` | single-phase grid PLL: SOGI quadrature generator tuned to the PLL's frequency, then SRF PLL |
@@ -198,6 +199,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | droop (sh 4) | 348 | 150 |
 | lclad | 228 | 66 |
 | cccv | 1087 | 165 |
+| soc (at rest, with the table) | 554 | 229 |
 | mppt_po | 108 | 74 |
 | mppt_ic | 270 | 83 |
 | spll3 | 895 | 413 |
@@ -295,6 +297,7 @@ host):
 | droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
 | lclad | exact against the definition (300k random inputs and states); lossless LCL with the resonance at fs / 10, step of the inverter voltage: capacitor-voltage ringing after 150 samples 0.999 of the initial without damping, 0.0012 with kd 0.5 (kd 2 is unstable through the sample delay) |
 | cccv | simulated charge: i within 0.0004 of the set current (CC), v on the set voltage (CV) with 0.0003 overshoot, current tapering |
+| soc | exact against the definition (300k random inputs and states); 10000 calls at -0.5 count exactly 2 k i each; at rest a count 0.3 off reaches the OCV SoC within 2 LSB after 4585 calls (kocv 64), then 0.2 LSB off |
 | mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |
 | enc | theta within 1.01 LSB of pp 2^16 (count mod cpr) / cpr (truncation and the rounding of kth), w within 0.95 LSB of d pp 2^16 / cpr; 5 line counts (1000 .. 32767 counts), both directions, through the counter wrap |

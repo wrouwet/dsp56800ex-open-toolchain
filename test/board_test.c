@@ -1447,6 +1447,31 @@ int main(void)
     row("cccv", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 ocv[17];
+        for (int16_t j = 0; j < 17; j++)
+            ocv[j] = (frac16)(j == 16 ? 32767 : j * 2048);
+        mc_soc_t lc = {2, 328, 3, 0, 64, 4, ocv, 1288490189L}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 x = (i & 1) ? in3[i].a : in3[i].a >> 10, v = in3[i].b;
+            if ((i & 63) == 3)
+                x = -32768;
+            cmp16(mc_soc(&lc, x, v), ASM(mc_soc)(&la, x, v));
+            cmp16((frac16)lc.soc, (frac16)la.soc);
+            cmp16(lc.cnt, la.cnt);
+            if ((i & 15) == 15) {
+                lc.k = la.k = (i & 16) ? err[i] : err[i] >> 8;
+                lc.irest = la.irest = in3[i].c & 0x7fff;
+                lc.nrest = la.nrest = err[i] & 7;
+                lc.kocv = la.kocv = (i & 32) ? in3[i].c : in3[i].c >> 4;
+                lc.soc = la.soc = (frac32)((uint32_t)(in3[i].a & 0x7fff) << 16 | (uint16_t)err[i]);
+            }
+        }
+        TIME(sink = mc_soc(&lc, 0, in3[i_].b), cc);
+        TIME(sink = ASM(mc_soc)(&la, 0, in3[i_].b), ca);
+    }
+    row("soc (rest)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++)
             cmp16(mc_dab_phase(err[i]), ASM(mc_dab_phase)(err[i]));
         const frac16 edge[] = {0, 1, -1, 32767, -32767, -32768, 16384, -16384};

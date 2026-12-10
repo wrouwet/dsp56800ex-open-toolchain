@@ -1313,6 +1313,29 @@ typedef struct {
 frac16 mc_cccv(mc_cccv_t *c, frac16 ev, frac16 ei);
 frac16 mc_cccv_asm(mc_cccv_t *c, frac16 ev, frac16 ei);
 
+/* Battery state of charge (the coulomb counter with open-circuit voltage
+ * correction of TI's and NXP's battery chargers and BMS examples): the
+ * charge is counted every call; once the current has stayed below irest
+ * for nrest calls the cell is at rest, its voltage is its open-circuit
+ * voltage, and the count is pulled toward the SoC an OCV table gives:
+ *   soc = clamp(soc + 2 k i, 0, 2^31 - 1)          (Q31, k = Ts / capacity),
+ *   |i| < irest: cnt = min(cnt + 1, 32767), else cnt = 0,
+ *   cnt >= nrest: so  = mc_lut1d(tab, v, n)        (OCV -> SoC, Q15),
+ *                 soc = clamp(soc + 2 kocv sat(so - floor(soc / 2^16)), ..),
+ * i > 0 charges. Returns floor(soc / 2^16), 0 .. 32767 = 0 .. 100 %.
+ * Word offsets: 0 k, 1 irest, 2 nrest, 3 cnt, 4 kocv, 5 n, 6 tab (long),
+ * 8 soc (long). */
+typedef struct {
+    frac16 k, irest;
+    int16_t nrest, cnt;
+    frac16 kocv;
+    int16_t n;
+    const frac16 *tab;
+    frac32 soc;
+} mc_soc_t;
+frac16 mc_soc(mc_soc_t *s, frac16 i, frac16 v);
+frac16 mc_soc_asm(mc_soc_t *s, frac16 i, frac16 v);
+
 /* ---- MPPT, perturb and observe (TI MPPT_PNO) ---- */
 /* P = V I (Q15, saturated). If P rose, Vref steps the same way V moved,
  * if it fell, the other way (V not above the previous V counts as moving

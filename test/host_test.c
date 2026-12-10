@@ -2661,6 +2661,63 @@ int main(void)
         if (bad || rms > 0.03 || perr > 4)
             fail = 1;
     }
+    /* soc: random inputs and states against the definition; then a cell:
+     * linear OCV curve (table of 17), SoC start 0.9 while the counter
+     * starts at 0.6 (wrong by 0.3); discharge at 0.5 for 10000 calls must
+     * count exactly 2 k i per call, then at rest the count must converge
+     * to the OCV SoC within 2 LSB. */
+    {
+        static frac16 ocv[17];
+        for (int j = 0; j < 17; j++)
+            ocv[j] = (frac16)(j * 2048 > 32767 ? 32767 : j * 2048);     /* v -1..1 -> SoC 0..1 */
+        long bad = 0;
+        uint32_t s = 3131;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_soc_t t = {(frac16)PLCG(), (frac16)(PLCG() & 0x7fff), PLCG() & 7, (k & 6) ? PLCG() & 7 : 32767,
+                          (frac16)PLCG(), 4, ocv,
+                          (frac32)((uint32_t)(PLCG() & 0x7fff) << 16 | (uint32_t)(PLCG() & 0xffff))};
+            if (k & 1)
+                t.k >>= 8, t.kocv >>= 4;
+            mc_soc_t o = t;
+            frac16 i = (frac16)PLCG(), v = (frac16)PLCG();
+            if (k & 8)
+                i >>= 10;
+            if ((k & 63) == 0)
+                i = -32768, o.k = t.k = -32768;
+            frac16 r = mc_soc(&t, i, v);
+            int64_t q = (int64_t)o.soc + 2 * (int64_t)o.k * i;
+            q = q < 0 ? 0 : q > 0x7fffffff ? 0x7fffffff : q;
+            int cnt = labs(i) < o.irest ? (o.cnt < 32767 ? o.cnt + 1 : 32767) : 0;
+            if (cnt >= o.nrest) {
+                long e = (long)mc_lut1d(ocv, v, 4) - (long)(q >> 16);
+                e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+                q += 2 * (int64_t)o.kocv * e;
+                q = q < 0 ? 0 : q > 0x7fffffff ? 0x7fffffff : q;
+            }
+            bad += r != (frac16)(q >> 16) || t.soc != q || t.cnt != cnt;
+        }
+#undef PLCG
+        mc_soc_t t = {2, 328, 100, 0, 64, 4, ocv, (frac32)(0.6 * 2147483648.0)};
+        double cell = 0.9;
+        frac32 s0 = t.soc;
+        for (int n = 0; n < 10000; n++) {
+            cell -= 2.0 * 2 * 16384 / 2147483648.0;
+            mc_soc(&t, -16384, (frac16)lround((2 * cell - 1) * 32768));
+        }
+        long counted = (long)(s0 - t.soc);
+        int r = 0, conv = -1;
+        for (int n = 0; n < 20000; n++) {
+            r = mc_soc(&t, 0, (frac16)lround((2 * cell - 1) * 32768));
+            if (conv < 0 && fabs(r - cell * 32768) <= 2)
+                conv = n;
+        }
+        printf("%-14s %ld mismatches (300k random); 10000 calls at -0.5: counted %ld (exact %ld); at rest the "
+               "count (0.3 off) reaches the OCV SoC after %d calls, then %.1f LSB off\n", "soc", bad, counted,
+               10000L * 2 * 2 * 16384, conv, fabs(r - cell * 32768));
+        if (bad || counted != 10000L * 2 * 2 * 16384 || conv < 0 || fabs(r - cell * 32768) > 2)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
