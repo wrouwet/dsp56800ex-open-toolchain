@@ -904,6 +904,25 @@ void mc_ripple_asm(const mc_2ph_t *in, frac16 mod, frac16 udc, mc_2ph_t *out);
 frac16 mc_pfc_iref(frac16 vpi, frac16 vin, frac16 vrms);
 frac16 mc_pfc_iref_asm(frac16 vpi, frac16 vin, frac16 vrms);
 
+/* Boost PFC duty feedforward (TI's digital power PFC, Van de Sype's duty
+ * ratio feedforward): in CCM the boost needs d = 1 - (|vac| - vL) / vbus,
+ * with vL = L di/dt the voltage the inductor needs to follow the current
+ * reference. Feeding this forward leaves the current PI only the error,
+ * which removes the zero-crossing distortion of a PI-only loop:
+ *   di  = sat(iref - iprev), iprev = iref,
+ *   vL  = floor(kl di / 2^15)               kl = L / (Ts Vscale) in Q15,
+ *   r   = mc_div(sat(|vac| - vL), vbus),
+ *   dff = sat(32767 - r),
+ *   d   = clamp(floor(kff dff / 2^15) + dpi, dmin, dmax),
+ * dpi the current controller's output (the caller writes it), kff 0..1
+ * the feedforward share. Returns d. Word offsets: 0 kff, 1 kl, 2 dmin,
+ * 3 dmax, 4 iprev, 5 dpi. */
+typedef struct {
+    frac16 kff, kl, dmin, dmax, iprev, dpi;
+} mc_pffd_t;
+frac16 mc_pffd(mc_pffd_t *p, frac16 vac, frac16 vbus, frac16 iref);
+frac16 mc_pffd_asm(mc_pffd_t *p, frac16 vac, frac16 vbus, frac16 iref);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth

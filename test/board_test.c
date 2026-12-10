@@ -1299,6 +1299,29 @@ int main(void)
     row("pfc_iref", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_pffd_t lc = {32767, 16384, 0, 31130, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 vac = in3[i].a, vb = (i & 1) ? in3[i].b : (frac16)(in3[i].b & 0x7fff);
+            frac16 ir = (i & 2) ? in3[i].c : (frac16)(lc.iprev + (in3[i].c >> 6));
+            if ((i & 63) == 9)
+                vac = -32768, ir = 32767, lc.iprev = la.iprev = -32768;
+            lc.dpi = la.dpi = (i & 4) ? err[i] : err[i] >> 4;
+            cmp16(mc_pffd(&lc, vac, vb, ir), ASM(mc_pffd)(&la, vac, vb, ir));
+            cmp16(lc.iprev, la.iprev);
+            if ((i & 15) == 15) {
+                lc.kff = la.kff = in3[i].a;
+                lc.kl = la.kl = in3[i].b;
+                lc.dmin = la.dmin = (i & 16) ? -32768 : err[i] >> 2;
+                lc.dmax = la.dmax = (i & 32) ? 32767 : in3[i].c;
+            }
+        }
+        lc.dmin = la.dmin = 0, lc.dmax = la.dmax = 31130;
+        TIME(sink = mc_pffd(&lc, in3[i_].a, 26214, in3[i_].c), cc);
+        TIME(sink = ASM(mc_pffd)(&la, in3[i_].a, 26214, in3[i_].c), ca);
+    }
+    row("pffd", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {

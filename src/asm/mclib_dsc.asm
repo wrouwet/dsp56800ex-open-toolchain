@@ -4491,6 +4491,49 @@ sr_st:
         move.w  A1,Y0
         rts
 
+; frac16 mc_pffd_asm(mc_pffd_t *p, frac16 vac, frac16 vbus, frac16 iref)
+; mc_pffd_t, word offsets: 0 kff, 1 kl, 2 dmin, 3 dmax, 4 iprev, 5 dpi.
+; The products floored by 2^15 are the fractional products with the low
+; word cleared; mc_div_asm leaves R2 alone.
+mc_pffd_asm:
+        lsra    R2
+        move.w  Y1,N                    ; vbus
+        move.w  Y0,B
+        abs     B                       ; |vac|, 36 bits
+        move.w  A1,X0                   ; iref
+        move.w  X:(R2+4),Y0             ; iprev
+        move.w  X0,X:(R2+4)
+        move.w  X0,A
+        sub     Y0,A
+        move.w  A,X0                    ; di, saturated
+        move.w  X:(R2+1),Y0             ; kl
+        mpy     X0,Y0,A
+        move.w  #0,A0                   ; vL
+        sub     A,B
+        move.w  B,Y0                    ; sat(|vac| - vL)
+        move.w  N,Y1
+        jsr     mc_div_asm              ; r
+        move.w  #32767,A
+        sub     Y0,A
+        move.w  A,X0                    ; dff, saturated
+        move.w  X:(R2),Y0               ; kff
+        mpy     X0,Y0,A
+        move.w  #0,A0
+        move.w  X:(R2+5),Y0             ; dpi
+        add     Y0,A
+        move.w  X:(R2+3),B              ; dmax
+        cmp     B,A
+        ble     pf_lo
+        tfr     B,A
+pf_lo:
+        move.w  X:(R2+2),B              ; dmin
+        cmp     B,A
+        bge     pf_st
+        tfr     B,A
+pf_st:
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

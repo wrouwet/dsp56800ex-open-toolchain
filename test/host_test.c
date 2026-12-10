@@ -2420,6 +2420,60 @@ int main(void)
         if (bad || settled < 0 || settled > 1000 || rev || rev2 != 3 || off != 2500)
             fail = 1;
     }
+    /* pffd: random inputs and states against the definition; then a boost
+     * PFC simulated per PWM period, i += 2 (|vac| - (1 - d) vbus) (kl 0.5),
+     * vac 0.5 sin, vbus 0.8, 400 periods per mains cycle, iref 0.4 |sin|
+     * one period ahead, dpi = 0.3 (iref - i): rms current error over the
+     * second cycle with the feedforward and without (kff 0). */
+    {
+        long bad = 0;
+        uint32_t s = 7272;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_pffd_t t = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(),
+                           (frac16)PLCG()};
+            if (k & 1)
+                t.dmin = -32768, t.dmax = 32767;
+            mc_pffd_t o = t;
+            frac16 vac = (frac16)PLCG(), vb = (frac16)PLCG(), ir = (frac16)PLCG();
+            if (k & 2)
+                vb = (frac16)(PLCG() & 0x7fff);
+            if ((k & 63) == 0)
+                vac = -32768, ir = 32767, o.iprev = t.iprev = -32768;
+            frac16 r = mc_pffd(&t, vac, vb, ir);
+            long di = (long)ir - o.iprev;
+            di = di > 32767 ? 32767 : di < -32768 ? -32768 : di;
+            long vl = ((long)o.kl * di) >> 15, num = labs((long)vac) - vl;
+            num = num > 32767 ? 32767 : num < -32768 ? -32768 : num;
+            long q = mc_div((frac16)num, vb), dff = 32767 - q;
+            dff = dff > 32767 ? 32767 : dff;
+            long d = (((long)o.kff * dff) >> 15) + o.dpi;
+            d = d > o.dmax ? o.dmax : d;
+            d = d < o.dmin ? o.dmin : d;
+            bad += r != d || t.iprev != ir;
+        }
+#undef PLCG
+        double rms[2];
+        for (int ff = 0; ff < 2; ff++) {
+            mc_pffd_t t = {ff ? 32767 : 0, 16384, 0, 32767, 0, 0};
+            double i = 0, e2 = 0;
+            for (int n = 0; n < 800; n++) {
+                double vac = 0.5 * sin(2 * M_PI * n / 400);
+                double ir = 0.4 * fabs(sin(2 * M_PI * n / 400)), irn = 0.4 * fabs(sin(2 * M_PI * (n + 1) / 400));
+                if (n >= 400)
+                    e2 += (ir - i) * (ir - i);
+                t.dpi = (frac16)lround(fmax(fmin(0.3 * (ir - i), 0.99), -1) * 32768);
+                frac16 d = mc_pffd(&t, (frac16)lround(vac * 32768), FRAC16(0.8), (frac16)lround(irn * 32768));
+                i += 2 * (fabs(vac) - (1 - d / 32768.0) * 0.8);
+                i = fmax(i, 0);                         /* diode: no negative current */
+            }
+            rms[ff] = sqrt(e2 / 400) * 32768;
+        }
+        printf("%-14s %ld mismatches (300k random); simulated boost PFC, rms current error: %.1f LSB with "
+               "feedforward, %.0f LSB PI only\n", "pffd", bad, rms[1], rms[0]);
+        if (bad || rms[1] > 30 || rms[0] < 100 * rms[1])
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

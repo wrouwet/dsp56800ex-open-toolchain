@@ -1,7 +1,7 @@
 /* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency,
  * interleaved current balance, PSFB phase and dead times, peak current mode
  * duty, burst mode, QR valley switching, phase shedding, LLC synchronous
- * rectifier timing (see mclib.h). */
+ * rectifier timing, PFC duty feedforward (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -218,4 +218,25 @@ int16_t mc_srllc(mc_srllc_t *s, uint16_t per, int16_t tbd, frac16 i)
         t = s->tmin;
     s->ton = (int16_t)t;
     return s->ton;
+}
+
+static frac16 sat16(int32_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+frac16 mc_pffd(mc_pffd_t *p, frac16 vac, frac16 vbus, frac16 iref)
+{
+    int32_t a = vac < 0 ? -(int32_t)vac : vac;
+    frac16 di = sat16((int32_t)iref - p->iprev);
+    p->iprev = iref;
+    int32_t vl = ((int32_t)p->kl * di) >> 15;
+    frac16 r = mc_div(sat16(a - vl), vbus);
+    frac16 dff = sat16(32767 - (int32_t)r);
+    int32_t d = (((int32_t)p->kff * dff) >> 15) + p->dpi;
+    if (d > p->dmax)
+        d = p->dmax;
+    if (d < p->dmin)
+        d = p->dmin;
+    return (frac16)d;
 }
