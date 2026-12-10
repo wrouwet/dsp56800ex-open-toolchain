@@ -547,6 +547,36 @@ typedef struct {
 frac16 mc_dbeat(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e);
 frac16 mc_dbeat_asm(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e);
 
+/* Finite-set model-predictive current control (FCS-MPC) of a two-level
+ * inverter with one sample of delay compensation, the predictive control
+ * of Infineon's and TI's application examples: no modulator; the model
+ * i' = i - R Ts / L i + Ts / L (v - e) predicts the current at the end of
+ * the running period (with the vector already applied), then for each of
+ * the 7 vectors at the end of the next one, and the vector whose
+ * prediction lands closest to the reference (|.| + |.|) is applied next:
+ *   d = floor(vdc 21845 / 2^15) (2/3 vdc), h = d >> 1,
+ *   s = floor(d 28378 / 2^15); gd, gh, gs = floor(kv (d, h, s) / 2^15),
+ *   vector steps (ca, cb): V0 (0, 0), V1 (gd, 0), V2 (gh, gs),
+ *        V3 (-gh, gs), V4 (-gd, 0), V5 (-gh, -gs), V6 (gh, -gs),
+ *   f   = floor(kv e / 2^15), q(x) = x - floor(kr x / 2^15) - f  (per axis),
+ *   i1  = sat(q(i) + c(v))                  current after the running vector,
+ *   x   = sat(iref - q(i1)),
+ *   cost(k) = |xa - ca(k)| + |xb - cb(k)|, v = the first k with the least.
+ * kv = Ts / L and kr = R Ts / L in Q15 (0..32767), vdc >= 0, e the back
+ * EMF (or grid voltage) in alpha-beta. The caller writes vdc, ea, eb,
+ * ra, rb (reference); start with v = 0. Returns v (0..6, V1 at 0 degrees);
+ * i1, gd .. gs and cost are kept for inspection. Word offsets: 0 kv, 1 kr,
+ * 2 vdc, 3 ea, 4 eb, 5 ra, 6 rb, 7 v, 8 i1a, 9 i1b, 10 gd, 11 gh, 12 gs,
+ * 14 cost (long). */
+typedef struct {
+    frac16 kv, kr, vdc, ea, eb, ra, rb;
+    int16_t v;
+    frac16 i1a, i1b, gd, gh, gs, pad;
+    int32_t cost;
+} mc_mpc_t;
+int16_t mc_mpc(mc_mpc_t *m, frac16 ia, frac16 ib);
+int16_t mc_mpc_asm(mc_mpc_t *m, frac16 ia, frac16 ib);
+
 /* Field weakening (AMCLIB_FW, TI / ST flux weakening): a PI controller on
  * the voltage margin gives the d-axis current reference,
  *   |u| = mc_sqrt(min(2 (ud^2 + uq^2), 2^31 - 1))  (Q15),

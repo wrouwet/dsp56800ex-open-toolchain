@@ -4702,6 +4702,223 @@ dq_vst:
         move.w  Y1,X:(R2+6)
         rts
 
+; int16_t mc_mpc_asm(mc_mpc_t *m, frac16 ia, frac16 ib)
+; mc_mpc_t, word offsets: 0 kv, 1 kr, 2 vdc, 3 ea, 4 eb, 5 ra, 6 rb, 7 v,
+; 8 i1a, 9 i1b, 10 gd, 11 gh, 12 gs, 14 cost (long). The floored Q15
+; products are the high words of the fractional products (kv, kr >= 0,
+; so none is 2^31). R0, R1 hold ia, ib and then xa, xb; R3 the best
+; vector; N the step c(v) of the running vector's beta axis.
+mc_mpc_asm:
+        lsra    R2
+        move.w  Y0,R0
+        move.w  Y1,R1
+        move.w  X:(R2+2),Y0             ; vdc
+        move.w  #21845,X0
+        mpy     Y0,X0,A
+        move.w  A1,Y0                   ; d
+        move.w  X:(R2),X0               ; kv
+        mpy     Y0,X0,A
+        move.w  A1,X:(R2+10)            ; gd
+        move.w  Y0,A
+        asr     A
+        move.w  A1,Y1                   ; h
+        mpy     Y1,X0,A
+        move.w  A1,X:(R2+11)            ; gh
+        move.w  #28378,Y1
+        mpy     Y0,Y1,A
+        move.w  A1,Y1                   ; s
+        mpy     Y1,X0,A
+        move.w  A1,X:(R2+12)            ; gs
+        move.w  X:(R2+7),X0
+        bsr     mp_ab
+        move.w  Y0,R3
+        move.w  Y1,N
+        move.w  R0,X0
+        move.w  X:(R2+3),Y1
+        bsr     mp_q
+        move.w  R3,Y0
+        add     Y0,A
+        move.w  A,X0                    ; i1a, saturated
+        move.w  X0,X:(R2+8)
+        move.w  X:(R2+3),Y1
+        bsr     mp_q
+        move.w  X:(R2+5),B
+        sub     A,B
+        move.w  B,Y0                    ; xa, saturated
+        move.w  Y0,R0
+        move.w  R1,X0
+        move.w  X:(R2+4),Y1
+        bsr     mp_q
+        move.w  N,Y0
+        add     Y0,A
+        move.w  A,X0                    ; i1b
+        move.w  X0,X:(R2+9)
+        move.w  X:(R2+4),Y1
+        bsr     mp_q
+        move.w  X:(R2+6),B
+        sub     A,B
+        move.w  B,Y0                    ; xb
+        move.w  Y0,R1
+; the seven candidates unrolled: |xa - ca| + |xb - cb|, a step -g as + g
+        move.w  R0,A
+        abs     A
+        move.w  R1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(0)
+        move.l  A10,X:(R2+14)
+        clr.w   X0
+        move.w  X0,R3
+        move.w  R0,A
+        move.w  X:(R2+10),Y0
+        sub     Y0,A
+        abs     A
+        move.w  R1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(1)
+        move.l  X:(R2+14),B
+        cmp     B,A
+        bge     mp_s1
+        move.l  A10,X:(R2+14)
+        move.w  #1,X0
+        move.w  X0,R3
+mp_s1:
+        move.w  R0,A
+        move.w  X:(R2+11),Y0
+        sub     Y0,A
+        abs     A
+        move.w  R1,B
+        move.w  X:(R2+12),Y1
+        sub     Y1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(2)
+        move.l  X:(R2+14),B
+        cmp     B,A
+        bge     mp_s2
+        move.l  A10,X:(R2+14)
+        move.w  #2,X0
+        move.w  X0,R3
+mp_s2:
+        move.w  R0,A
+        move.w  X:(R2+11),Y0
+        add     Y0,A
+        abs     A
+        move.w  R1,B
+        move.w  X:(R2+12),Y1
+        sub     Y1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(3)
+        move.l  X:(R2+14),B
+        cmp     B,A
+        bge     mp_s3
+        move.l  A10,X:(R2+14)
+        move.w  #3,X0
+        move.w  X0,R3
+mp_s3:
+        move.w  R0,A
+        move.w  X:(R2+10),Y0
+        add     Y0,A
+        abs     A
+        move.w  R1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(4)
+        move.l  X:(R2+14),B
+        cmp     B,A
+        bge     mp_s4
+        move.l  A10,X:(R2+14)
+        move.w  #4,X0
+        move.w  X0,R3
+mp_s4:
+        move.w  R0,A
+        move.w  X:(R2+11),Y0
+        add     Y0,A
+        abs     A
+        move.w  R1,B
+        move.w  X:(R2+12),Y1
+        add     Y1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(5)
+        move.l  X:(R2+14),B
+        cmp     B,A
+        bge     mp_s5
+        move.l  A10,X:(R2+14)
+        move.w  #5,X0
+        move.w  X0,R3
+mp_s5:
+        move.w  R0,A
+        move.w  X:(R2+11),Y0
+        sub     Y0,A
+        abs     A
+        move.w  R1,B
+        move.w  X:(R2+12),Y1
+        add     Y1,B
+        abs     B
+        add     B,A
+        asr16   A,A                     ; cost(6)
+        move.l  X:(R2+14),B
+        cmp     B,A
+        bge     mp_s6
+        move.l  A10,X:(R2+14)
+        move.w  #6,X0
+        move.w  X0,R3
+mp_s6:
+        move.w  R3,Y0
+        move.w  Y0,X:(R2+7)
+        rts
+; Y0, Y1 = vector step of vector X0 (0..6); uses A.
+mp_ab:
+        clr.w   Y0
+        clr.w   Y1
+        tst.w   X0
+        beq     mp_ret
+        cmp.w   #1,X0
+        bne     mp_n4
+        move.w  X:(R2+10),Y0
+        rts
+mp_n4:
+        cmp.w   #4,X0
+        bne     mp_n2
+        move.w  X:(R2+10),A
+        neg     A
+        move.w  A1,Y0
+        rts
+mp_n2:
+        move.w  X:(R2+11),Y0
+        move.w  X:(R2+12),Y1
+        cmp.w   #2,X0
+        beq     mp_ret
+        cmp.w   #6,X0
+        beq     mp_negb
+        move.w  Y0,A
+        neg     A
+        move.w  A1,Y0
+        cmp.w   #3,X0
+        beq     mp_ret
+mp_negb:
+        move.w  Y1,A
+        neg     A
+        move.w  A1,Y1
+mp_ret:
+        rts
+; A = (x - floor(kr x / 2^15) - floor(kv e / 2^15)) 2^16, x in X0, e in
+; Y1; uses Y0, B.
+mp_q:
+        move.w  X:(R2+1),Y0             ; kr
+        mpy     X0,Y0,B
+        move.w  #0,B0
+        move.w  X0,A
+        sub     B,A
+        move.w  X:(R2),Y0               ; kv
+        mpy     Y1,Y0,B
+        move.w  #0,B0
+        sub     B,A
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

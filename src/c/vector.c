@@ -1,6 +1,6 @@
 /* Square root, dq vector limit, decoupling, field weakening, MTPA, MTPV,
- * deadbeat current control, torque estimate, direct torque control (see
- * mclib.h). */
+ * deadbeat and model-predictive current control, torque estimate, direct
+ * torque control (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_sqrt(frac32 x)
@@ -165,4 +165,36 @@ int16_t mc_dtq(mc_dtq_t *d, frac16 pa, frac16 pb, frac16 et)
     }
     d->sw = mc_dtq_tab[8 + d->v];
     return d->v;
+}
+
+static frac16 mpc_sat(int32_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+int16_t mc_mpc(mc_mpc_t *m, frac16 ia, frac16 ib)
+{
+    frac16 d = (frac16)(((int32_t)m->vdc * 21845) >> 15);
+    frac16 h = d >> 1, s = (frac16)(((int32_t)d * 28378) >> 15);
+    m->gd = (frac16)(((int32_t)m->kv * d) >> 15);
+    m->gh = (frac16)(((int32_t)m->kv * h) >> 15);
+    m->gs = (frac16)(((int32_t)m->kv * s) >> 15);
+    const int32_t ca[7] = {0, m->gd, m->gh, -m->gh, -m->gd, -m->gh, m->gh};
+    const int32_t cb[7] = {0, 0, m->gs, m->gs, 0, -m->gs, -m->gs};
+    int32_t fa = ((int32_t)m->kv * m->ea) >> 15, fb = ((int32_t)m->kv * m->eb) >> 15;
+    m->i1a = mpc_sat(ia - (((int32_t)m->kr * ia) >> 15) - fa + ca[m->v]);
+    m->i1b = mpc_sat(ib - (((int32_t)m->kr * ib) >> 15) - fb + cb[m->v]);
+    int32_t xa = mpc_sat(m->ra - (m->i1a - (((int32_t)m->kr * m->i1a) >> 15) - fa));
+    int32_t xb = mpc_sat(m->rb - (m->i1b - (((int32_t)m->kr * m->i1b) >> 15) - fb));
+    int16_t best = 0;
+    for (int16_t k = 0; k < 7; k++) {
+        int32_t ea = xa - ca[k], eb = xb - cb[k];
+        int32_t c = (ea < 0 ? -ea : ea) + (eb < 0 ? -eb : eb);
+        if (k == 0 || c < m->cost) {
+            m->cost = c;
+            best = k;
+        }
+    }
+    m->v = best;
+    return best;
 }

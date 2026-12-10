@@ -56,6 +56,7 @@ Built and tested with the open toolchain
 | `mc_torque` | PMSM / IPMSM electromagnetic torque estimate (magnet and reluctance torque) |
 | `mc_dtq` | direct torque control (Takahashi switching table): two-level flux and three-level torque hysteresis comparators, flux sector without atan2, zero vector one switch away; returns the inverter state |
 | `mc_dbeat` | deadbeat (predictive) current control of one axis, PWM delay compensated |
+| `mc_mpc` | finite-set model-predictive current control of a two-level inverter: RL + back-EMF model, one sample of delay compensation, the vector of the seven whose predicted current lands closest to the reference |
 | `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fwff` | feedforward field weakening: d current that puts the steady-state PMSM voltage on the limit, id = (sqrt((vmax/w)^2 - (lq iq)^2) - psi) / ld |
 | `mc_mtpv` | maximum torque per volt for an IPM in deep field weakening: d flux, d current and q-current limit on the voltage limit, no division by the saliency |
@@ -166,6 +167,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | torque | 339 | 51 |
 | dtq | 331 | 261 |
 | dbeat | 556 | 69 |
+| mpc | 831 | 562 |
 | fw | 883 | 392 |
 | mtpa | 380 | 294 |
 | fwff | 878 | 404 |
@@ -278,6 +280,7 @@ host):
 | torque | 1.92 LSB (in units of 2^sh LSB; 400k random cases, every shift); the MTPA point from mc_mtpa gives more torque than its neighbours on the same current circle (12 currents) |
 | dtq | exact against the definition (300k random inputs and states), sector right against atan2 away from the lines; idealised drive (flux step 0.01 per sample, band 0.01; torque band 0.005): flux 0.485 .. 0.515, torque 0.044 .. 0.053, mean 0.048 for 0.05, 0.32 switchings per sample |
 | dbeat | simulated RL load with back EMF and a one-sample PWM delay: on the reference exactly 2 samples after each step (within 1.5 LSB); with the inductance overestimated 1.3x it overshoots and settles in 12 samples, with 2.2x it oscillates, as predicted |
+| mpc | exact against the definition (300k random inputs and states); RL load with a rotating back EMF and the vector applied one sample late: rms current error 0.0207 against a reference of 0.5 (vector step 0.033), prediction within 3.2 LSB of the plant, 1.13 switchings per sample |
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
 | pffd | exact against the definition (300k random inputs and states, -32768 cases); simulated boost PFC with a P current loop: rms current error 18.7 LSB with the feedforward against 9268 LSB without |

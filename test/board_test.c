@@ -773,6 +773,34 @@ int main(void)
     row("dbeat", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_mpc_t lc = {1638, 33, 32767, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 ia = in3[i].a, ib = in3[i].b;
+            if (i & 1)
+                ia >>= 2, ib >>= 2;
+            if ((i & 63) == 7)
+                ia = ib = -32768;
+            lc.ea = la.ea = err[i];
+            lc.eb = la.eb = in3[i].c >> 1;
+            lc.ra = la.ra = in3[i ^ 1].a;
+            lc.rb = la.rb = (i & 2) ? in3[i ^ 1].b : in3[i ^ 1].b >> 3;
+            cmp16(mc_mpc(&lc, ia, ib), ASM(mc_mpc)(&la, ia, ib));
+            cmp16(lc.i1a, la.i1a);
+            cmp16(lc.i1b, la.i1b);
+            cmp16((frac16)lc.cost, (frac16)la.cost);
+            cmp16((frac16)(lc.cost >> 16), (frac16)(la.cost >> 16));
+            if ((i & 15) == 15) {
+                lc.kv = la.kv = (i & 16) ? in3[i].c & 0x7fff : in3[i].c & 0xfff;
+                lc.kr = la.kr = (i & 32) ? err[i] & 0x7fff : err[i] & 0xff;
+                lc.vdc = la.vdc = in3[i].a & 0x7fff;
+            }
+        }
+        TIME(sink = mc_mpc(&lc, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_mpc)(&la, in3[i_].a, in3[i_].b), ca);
+    }
+    row("mpc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             frac16 y = in2[i].alpha, x = in2[i].beta;
             cmp16(mc_atan2(y, x), ASM(mc_atan2)(y, x));

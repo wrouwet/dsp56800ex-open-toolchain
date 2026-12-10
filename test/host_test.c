@@ -2591,6 +2591,76 @@ int main(void)
             tmax > 0.06)
             fail = 1;
     }
+    /* mpc: random inputs and states against the definition; then an RL
+     * load with a rotating back EMF (0.3, one turn per 200 samples) and the
+     * vector applied one sample late, as the controller assumes: a rotating
+     * reference of 0.5 must be followed with a small rms error, and the
+     * prediction i1 must equal the plant's current one sample later. */
+    {
+        long bad = 0;
+        uint32_t s = 2323;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_mpc_t t = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                          (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), PLCG() % 7,
+                          0, 0, 0, 0, 0, 0, 0};
+            if (k & 1)
+                t.kv >>= 4, t.kr >>= 6;
+            mc_mpc_t o = t;
+            frac16 ia = (frac16)PLCG(), ib = (frac16)PLCG();
+            if ((k & 63) == 0)
+                ia = ib = -32768, o.ea = t.ea = 32767;
+            int r = mc_mpc(&t, ia, ib);
+            long d = ((long)o.vdc * 21845) >> 15, h = d >> 1, sv = (d * 28378) >> 15;
+            long gd = (o.kv * d) >> 15, gh = (o.kv * h) >> 15, gs = (o.kv * sv) >> 15;
+            long ca[7] = {0, gd, gh, -gh, -gd, -gh, gh}, cb[7] = {0, 0, gs, gs, 0, -gs, -gs};
+            long fa = ((long)o.kv * o.ea) >> 15, fb = ((long)o.kv * o.eb) >> 15;
+#define S16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (x))
+            long i1a = ia - (((long)o.kr * ia) >> 15) - fa + ca[o.v], i1b = ib - (((long)o.kr * ib) >> 15) - fb + cb[o.v];
+            i1a = S16(i1a), i1b = S16(i1b);
+            long xa = o.ra - (i1a - ((o.kr * i1a) >> 15) - fa), xb = o.rb - (i1b - ((o.kr * i1b) >> 15) - fb);
+            xa = S16(xa), xb = S16(xb);
+#undef S16
+            long bc = 0;
+            int bv = 0;
+            for (int j = 0; j < 7; j++) {
+                long c = labs(xa - ca[j]) + labs(xb - cb[j]);
+                if (j == 0 || c < bc)
+                    bc = c, bv = j;
+            }
+            bad += r != bv || t.v != bv || t.i1a != i1a || t.i1b != i1b || t.cost != bc || t.gd != gd ||
+                   t.gs != gs;
+        }
+#undef PLCG
+        mc_mpc_t t = {1638, 33, 32767, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        double ia = 0, ib = 0, e2 = 0, perr = 0;
+        int applied = 0, sw = 0;
+        static const int bits[7] = {0, 1, 3, 2, 6, 4, 5};
+        for (int n = 0; n < 2000; n++) {
+            double th = 2 * M_PI * n / 200, kv = 1638 / 32768.0, kr = 33 / 32768.0;
+            double ea = 0.3 * cos(th), eb = 0.3 * sin(th);
+            t.ea = (frac16)lround(ea * 32768), t.eb = (frac16)lround(eb * 32768);
+            t.ra = (frac16)lround(0.5 * cos(th + 2 * M_PI / 200) * 32768);
+            t.rb = (frac16)lround(0.5 * sin(th + 2 * M_PI / 200) * 32768);
+            if (n >= 1000)
+                e2 += pow(ia - 0.5 * cos(th), 2) + pow(ib - 0.5 * sin(th), 2);
+            int v = mc_mpc(&t, (frac16)lround(ia * 32768), (frac16)lround(ib * 32768));
+            double va = applied ? 2.0 / 3 * cos((applied - 1) * M_PI / 3) : 0;
+            double vb = applied ? 2.0 / 3 * sin((applied - 1) * M_PI / 3) : 0;
+            ia += kv * (va - ea) - kr * ia;
+            ib += kv * (vb - eb) - kr * ib;
+            if (n >= 1000)
+                perr = fmax(perr, fmax(fabs(ia * 32768 - t.i1a), fabs(ib * 32768 - t.i1b)));
+            sw += __builtin_popcount((unsigned)(bits[v] ^ bits[applied]));
+            applied = v;
+        }
+        double rms = sqrt(e2 / 1000);
+        printf("%-14s %ld mismatches (300k random); RL load + rotating EMF, one-sample delay: rms current "
+               "error %.4f (step 2/3 kv = %.4f), prediction within %.1f LSB, %.2f switchings per sample\n", "mpc",
+               bad, rms, 2.0 / 3 * 1638 / 32768, perr, sw / 2000.0);
+        if (bad || rms > 0.03 || perr > 4)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
