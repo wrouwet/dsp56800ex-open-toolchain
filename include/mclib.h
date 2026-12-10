@@ -909,6 +909,35 @@ typedef struct {
 int16_t mc_stall(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w);
 int16_t mc_stall_asm(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w);
 
+/* Open-phase detection (motor phase loss: broken wire, connector or a
+ * switch that does not conduct; the phase-loss check of ST's and
+ * Infineon's drive software): each phase's mean absolute current is
+ * compared with the average of the three. Per call:
+ *   for each phase x: ax = min(|i_x|, 32767),
+ *     M_x += ((ax 2^16) - M_x) >> sh        (Q31 low-pass, floored;
+ *                                            m_x = M_x >> 16)
+ *   s = (m_a + m_b + m_c) >> 2
+ *   s < imin: all counters 0 (too little current to judge)
+ *   else thr = kr s >> 15, and for each phase: m_x < thr ->
+ *     cnt_x = min(cnt_x + 1, 32767), fault |= 1 << x once cnt_x >= n;
+ *     else cnt_x = 0
+ * kr = 4 r / 3 for a phase whose mean is below r of the average (r 0.3:
+ * 13107). The low-pass should span a few electrical periods
+ * (2^sh samples). fault (bit 0 a, 1 b, 2 c) latches until the caller
+ * clears it. sh 0..15, M_x in 0 .. 2^31 - 1 (start at 0). Returns
+ * fault. Word offsets: 0 sh, 1 kr, 2 imin, 3 n, 4 fault, 5..7 cnt,
+ * 8 Ma, 10 Mb, 12 Mc (longs). */
+typedef struct {
+    int16_t sh;
+    frac16 kr, imin;
+    int16_t n;
+    uint16_t fault;
+    int16_t cnt[3];
+    frac32 M[3];
+} mc_ophase_t;
+uint16_t mc_ophase(mc_ophase_t *o, const mc_3ph_t *i);
+uint16_t mc_ophase_asm(mc_ophase_t *o, const mc_3ph_t *i);
+
 /* Initial rotor position detection by inductive saliency (IPD, the
  * standstill start of Microchip's and Infineon's sensorless PMSM
  * software): six short voltage pulses along 0, 60, .. 300 degrees, ip[k]

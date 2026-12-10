@@ -5205,6 +5205,111 @@ lt_out: move.w  A0,Y0
         move.w  Y0,X:(R2+5)
         rts
 
+; uint16_t mc_ophase_asm(mc_ophase_t *o, const mc_3ph_t *i)
+; Word offsets: 0 sh, 1 kr, 2 imin, 3 n, 4 fault, 5..7 cnt, 8 Ma, 10 Mb,
+; 12 Mc (longs). The low-passes stay inside 32 bits, so the 36-bit
+; accumulators give the C's sums.
+mc_ophase_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),X0               ; sh
+        move.w  X:(R3+0),A
+        abs     A
+        move.w  A,Y0                    ; |i|, saturated
+        move.w  Y0,B
+        move.l  X:(R2+8),A
+        sub     A,B
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2+8)
+        move.w  X:(R3+1),A
+        abs     A
+        move.w  A,Y0                    ; |i|, saturated
+        move.w  Y0,B
+        move.l  X:(R2+10),A
+        sub     A,B
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2+10)
+        move.w  X:(R3+2),A
+        abs     A
+        move.w  A,Y0                    ; |i|, saturated
+        move.w  Y0,B
+        move.l  X:(R2+12),A
+        sub     A,B
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2+12)
+        move.w  X:(R2+9),A
+        move.w  X:(R2+11),X0
+        add     X0,A
+        move.w  X:(R2+13),X0
+        add     X0,A
+        asr     A
+        asr     A
+        move.w  A1,Y1                   ; s
+        move.w  X:(R2+2),X0             ; imin
+        cmp.w   X0,Y1
+        bge     op_on
+        move.w  #0,X:(R2+5)
+        move.w  #0,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        move.w  X:(R2+4),Y0
+        rts
+op_on:  move.w  X:(R2+1),X0             ; kr
+        mpy     X0,Y1,A
+        move.w  A1,Y1                   ; thr
+        move.w  X:(R2+9),X0         ; m
+        move.w  X:(R2+5),Y0             ; cnt
+        cmp.w   Y1,X0
+        bge     op_r0
+        cmp.w   #32767,Y0
+        beq     op_c0
+        inc.w   Y0
+op_c0:  move.w  Y0,X:(R2+5)
+        move.w  X:(R2+3),X0             ; n
+        cmp.w   X0,Y0
+        blt     op_n0
+        bfset   #1,X:(R2+4)
+        bra     op_n0
+op_r0:  move.w  #0,X:(R2+5)
+op_n0:
+        move.w  X:(R2+11),X0         ; m
+        move.w  X:(R2+6),Y0             ; cnt
+        cmp.w   Y1,X0
+        bge     op_r1
+        cmp.w   #32767,Y0
+        beq     op_c1
+        inc.w   Y0
+op_c1:  move.w  Y0,X:(R2+6)
+        move.w  X:(R2+3),X0             ; n
+        cmp.w   X0,Y0
+        blt     op_n1
+        bfset   #2,X:(R2+4)
+        bra     op_n1
+op_r1:  move.w  #0,X:(R2+6)
+op_n1:
+        move.w  X:(R2+13),X0         ; m
+        move.w  X:(R2+7),Y0             ; cnt
+        cmp.w   Y1,X0
+        bge     op_r2
+        cmp.w   #32767,Y0
+        beq     op_c2
+        inc.w   Y0
+op_c2:  move.w  Y0,X:(R2+7)
+        move.w  X:(R2+3),X0             ; n
+        cmp.w   X0,Y0
+        blt     op_n2
+        bfset   #4,X:(R2+4)
+        bra     op_n2
+op_r2:  move.w  #0,X:(R2+7)
+op_n2:
+        move.w  X:(R2+4),Y0             ; fault
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

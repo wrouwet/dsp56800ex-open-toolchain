@@ -2985,6 +2985,86 @@ int main(void)
         if (bad || set[0] < 0 || set[1] < 0 || set[0] > 500 || set[1] > 500 || emax > 600 || sqrt(ew / nn) > 8)
             fail = 1;
     }
+    /* ophase: random inputs and states against the definition written out
+     * again here; then 50 Hz currents at 10 kHz (amplitude 0.5, +-200 LSB
+     * noise, one phase 20 % low): no fault in 2 s; phase b opens (ia = -ic):
+     * detection time; and nothing at amplitude 0.02 (below imin). */
+    {
+        long bad = 0;
+        uint32_t s = 8181;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_ophase_t t = {(int16_t)(PLCG() & 15), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 7),
+                             (uint16_t)(PLCG() & 7), {(int16_t)PLCG(), (int16_t)PLCG(), (int16_t)PLCG()}, {0, 0, 0}};
+            for (int j = 0; j < 3; j++) {
+                t.M[j] = (frac32)(((uint32_t)PLCG() << 16 | (uint16_t)PLCG()) & 0x7fffffff);
+                if ((k & 7) == 1)
+                    t.cnt[j] = 32767;
+            }
+            if (k & 2)
+                t.imin = (frac16)(t.imin & 0x3fff), t.kr = (frac16)(t.kr & 0x7fff);
+            mc_3ph_t in = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+            if ((k & 63) == 0)
+                in.b = -32768;
+            mc_ophase_t o = t;
+            uint16_t r = mc_ophase(&t, &in);
+            int64_t m[3], x[3] = {in.a, in.b, in.c}, M[3];
+            for (int j = 0; j < 3; j++) {
+                int64_t ax = x[j] < 0 ? -x[j] : x[j];
+                ax = ax > 32767 ? 32767 : ax;
+                M[j] = o.M[j] + ((ax * 65536 - o.M[j]) >> o.sh);
+                m[j] = M[j] >> 16;
+            }
+            int64_t sm = (m[0] + m[1] + m[2]) >> 2, cnt[3] = {o.cnt[0], o.cnt[1], o.cnt[2]};
+            unsigned fault = o.fault;
+            if (sm < o.imin) {
+                cnt[0] = cnt[1] = cnt[2] = 0;
+            } else {
+                int64_t thr = (o.kr * sm) >> 15;
+                for (int j = 0; j < 3; j++) {
+                    if (m[j] < thr) {
+                        cnt[j] += cnt[j] < 32767;
+                        if (cnt[j] >= o.n)
+                            fault |= 1u << j;
+                    } else {
+                        cnt[j] = 0;
+                    }
+                }
+            }
+            int ok = r == fault && t.fault == fault;
+            for (int j = 0; j < 3; j++)
+                ok &= t.M[j] == M[j] && t.cnt[j] == cnt[j];
+            bad += !ok;
+        }
+        int falsef = 0, det = -1, lowf = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_ophase_t t = {9, 13107, 1000, 200, 0, {0, 0, 0}, {0, 0, 0}};
+            double amp = run ? 0.02 : 0.5;
+            for (int n = 0; n < 40000; n++) {
+                double ph = 2 * M_PI * 50 * n / 10000;
+                double a = amp * sin(ph), b = 0.8 * amp * sin(ph - 2 * M_PI / 3), c = amp * sin(ph + 2 * M_PI / 3);
+                if (n >= 20000)
+                    a = amp * sin(ph + M_PI / 6), b = 0, c = -a;
+                mc_3ph_t in = {(frac16)lround(a * 32768 + PLCG() % 401 - 200), (frac16)lround(b * 32768 + PLCG() % 401 - 200),
+                               (frac16)lround(c * 32768 + PLCG() % 401 - 200)};
+                uint16_t f = mc_ophase(&t, &in);
+                if (run == 1)
+                    lowf |= f;
+                else if (n < 20000)
+                    falsef |= f;
+                else if (det < 0 && f == 2)
+                    det = n - 20000;
+                else if (f & 5)
+                    falsef |= f;
+            }
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); healthy (one phase 20 %% low, noise) 2 s: fault %u; phase b open: "
+               "detected after %d samples (%.1f periods); amplitude 0.02: fault %u\n", "ophase", bad, falsef, det,
+               det / 200.0, lowf);
+        if (bad || falsef || det < 0 || det > 2000 || lowf)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

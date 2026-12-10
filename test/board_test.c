@@ -1764,6 +1764,35 @@ int main(void)
     row("stall", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_ophase_t pc = {9, 13107, 1000, 3, 0, {0, 0, 0}, {0, 0, 0}}, pa = pc;
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t x = in3[i];
+            if ((i & 63) == 7)
+                x.a = -32768;
+            if ((i & 64) && (i & 15) < 12)
+                x.b = (frac16)(x.b >> 9);                   /* phase b nearly open */
+            if ((i & 31) == 0) {
+                pc.sh = pa.sh = err[i] & 15;
+                pc.kr = pa.kr = (i & 32) ? (frac16)(in2[i].alpha & 0x7fff) : 13107;
+                pc.imin = pa.imin = (frac16)(in2[i].beta >> 2);
+                pc.n = pa.n = err[i] & 7;
+                pc.fault = pa.fault = 0;
+                if ((i & 127) == 96)
+                    pc.cnt[2] = pa.cnt[2] = 32767;
+            }
+            cmp16((int16_t)mc_ophase(&pc, &x), (int16_t)ASM(mc_ophase)(&pa, &x));
+            for (int16_t j = 0; j < 3; j++) {
+                cmp16(pc.cnt[j], pa.cnt[j]);
+                cmp16((int16_t)pc.M[j], (int16_t)pa.M[j]);
+                cmp16((int16_t)(pc.M[j] >> 16), (int16_t)(pa.M[j] >> 16));
+            }
+        }
+        TIME(sink = (frac16)mc_ophase(&pc, &in3[i_]), cc);
+        TIME(sink = (frac16)ASM(mc_ophase)(&pa, &in3[i_]), ca);
+    }
+    row("ophase", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         frac16 ip[6];
         for (int16_t i = 0; i < N; i++) {
             int16_t j = i ^ 1;

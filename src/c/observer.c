@@ -1,6 +1,6 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
  * stator resistance estimate, catch spin, stall detection, initial position
- * detection, load torque observer (see mclib.h). */
+ * detection, load torque observer, open-phase detection (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -130,6 +130,33 @@ frac16 mc_ltob(mc_ltob_t *o, frac16 w, frac16 iq)
     o->wh = (frac16)(o->W >> 16);
     o->tl = sat16l(o->T >> (16 - o->sh));
     return o->tl;
+}
+
+uint16_t mc_ophase(mc_ophase_t *o, const mc_3ph_t *i)
+{
+    frac16 in[3] = {i->a, i->b, i->c}, m[3];
+    for (int16_t k = 0; k < 3; k++) {
+        frac16 ax = in[k] == -32768 ? 32767 : (frac16)(in[k] < 0 ? -in[k] : in[k]);
+        o->M[k] = (frac32)(o->M[k] + ((((int64_t)ax << 16) - o->M[k]) >> o->sh));
+        m[k] = (frac16)(o->M[k] >> 16);
+    }
+    int32_t s = ((int32_t)m[0] + m[1] + m[2]) >> 2;
+    if (s < o->imin) {
+        o->cnt[0] = o->cnt[1] = o->cnt[2] = 0;
+        return o->fault;
+    }
+    int32_t thr = ((int32_t)o->kr * s) >> 15;
+    for (int16_t k = 0; k < 3; k++) {
+        if (m[k] < thr) {
+            if (o->cnt[k] < 32767)
+                o->cnt[k]++;
+            if (o->cnt[k] >= o->n)
+                o->fault |= (uint16_t)(1u << k);
+        } else {
+            o->cnt[k] = 0;
+        }
+    }
+    return o->fault;
 }
 
 frac16 mc_mras(mc_mras_t *m)
