@@ -1,4 +1,4 @@
-/* Ramp, foldback, V/f profile, exponential and plain moving average, inertia
+/* Ramp, flex ramp, foldback, V/f profile, exponential and plain moving average, inertia
  * identification (see mclib.h). */
 #include "mc_internal.h"
 
@@ -124,4 +124,23 @@ frac16 mc_jid(mc_jid_t *j, frac16 w)
     int32_t te = (int32_t)j->tb + (j->ph ? -(int32_t)j->tq : j->tq);
     j->te = te > 32767 ? 32767 : te < -32768 ? -32768 : (frac16)te;
     return j->te;
+}
+
+frac16 mc_framp(mc_framp_t *r, frac16 target)
+{
+    int32_t t = (int32_t)target * 65536;
+    if (target != r->tprev) {
+        r->tprev = target;
+        int64_t dd = (int64_t)t - r->state;
+        uint32_t d = (uint32_t)(dd < 0 ? -dd : dd);
+        uint32_t q = d / (uint16_t)r->n + (d % (uint16_t)r->n != 0);
+        r->incr = q > (uint32_t)r->imax ? r->imax : (frac32)q;
+    }
+    int64_t diff = (int64_t)t - r->state;
+    if (diff > 0)
+        r->state = diff <= r->incr ? t : r->state + r->incr;
+    else
+        r->state = -diff <= r->incr ? t : r->state - r->incr;
+    r->reached = r->state == t;
+    return (frac16)(r->state >> 16);
 }

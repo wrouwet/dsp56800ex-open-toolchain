@@ -31,6 +31,7 @@ Built and tested with the open toolchain
 | `mc_rc` | plug-in repetitive controller: internal model of every harmonic of an N-sample period, zero-phase Q filter, phase lead, caller-supplied delay buffer |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
+| `mc_framp` | flex ramp (GFLIB_FlexRamp): reaches each new target in n calls, step computed once per target change, steepest step limited |
 | `mc_foldback` | foldback: a limit derated linearly above a threshold (temperature, speed, bus voltage), with a floor |
 | `mc_vhz` | V/f profile with low-speed boost and angle integration (induction motor scalar control) |
 | `mc_revup` | open-loop start-up: speed ramp (Q31) and integrated angle |
@@ -130,6 +131,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | rc | 468 | 169 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
+| framp | 659 | 600 |
 | foldback | 39 | 39 |
 | vhz | 351 | 76 |
 | revup | 200 | 53 |
@@ -281,6 +283,7 @@ host):
 | brake | exact against the definition (200k random inputs and states); DC bus fed by a regenerating drive: held below 0.8501 (von 0.85) while the resistor is cool; with sustained regeneration the thermal image blocks the chopper after 51372 calls (the bus rises) and releases it after cooling |
 | prechg | exact against the definition (300k random inputs and states, counter at 32767); bus charged through a resistor (tau 50 calls, 7 LSB noise): relay closes once after 150 calls with a 0.038 step on 0.8; a bus load holding it below vok ends in the fault state after tmax; a supply dip opens the relay and charges again |
 | jid | exact against the definition (200k random states, phase ends included); simulated drive with load torque, friction and +-4 LSB speed noise: J = 1000, 2000, 4000 estimated within 0.05 % |
+| framp | exact against the definition (300k random inputs and states); a step reached in exactly n = 1000 calls, in 1844 = ceil(d / imax) with the step limited, and n calls after a target change half way. Cycles: target changing on every call, so each call divides (32 bits by 16) |
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |

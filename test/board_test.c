@@ -259,6 +259,26 @@ int main(void)
     row("ramp", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_framp_t fc = {0, 7, 0, 0, 0x7fffffffL, 0, 0}, fa = fc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 tg = (i & 3) == 0 ? in3[i].a : fc.tprev;
+            cmp16(mc_framp(&fc, tg), ASM(mc_framp)(&fa, tg));
+            cmp16(fc.reached, fa.reached);
+            cmp16((frac16)fc.incr, (frac16)fa.incr);
+            cmp16((frac16)(fc.incr >> 16), (frac16)(fa.incr >> 16));
+            cmp16((frac16)fc.state, (frac16)fa.state);
+            if ((i & 15) == 15) {
+                fc.n = fa.n = (i & 16) ? 1 + (in3[i].b & 0x7ffe) : 1 + (in3[i].b & 7);
+                fc.imax = fa.imax = (frac32)((uint32_t)(uint16_t)(err[i] & 0x7fff) << 16 | (uint16_t)in3[i].c) >>
+                                    (in3[i].a & 15);
+            }
+        }
+        TIME(sink = mc_framp(&fc, in3[i_ & 1].a), cc);
+        TIME(sink = ASM(mc_framp)(&fa, in3[i_ & 1].a), ca);
+    }
+    row("framp", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_foldback_t fc[3] = {{20000, 22369, 12, 32767, 0}, {-32768, 32767, 0, 32767, -32768},
                                {-1000, 32767, 15, -5000, -20000}};
         for (int16_t i = 0; i < N; i++) {

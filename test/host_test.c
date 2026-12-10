@@ -1985,6 +1985,57 @@ int main(void)
         if (bad || when[0] >= 0 || when[1] != 100 || when[2] != 100 || when[3] >= 0)
             fail = 1;
     }
+    /* framp: random inputs and states against the definition; then a step
+     * of 0.9 with n 1000 must be reached in exactly 1000 calls, with
+     * imax 2^20 in ceil(0.9 2^31 / 2^20) = 1844, and a new target half way
+     * must be reached n calls after it changed. */
+    {
+        long bad = 0;
+        uint32_t s = 5150;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_framp_t r = {(frac16)PLCG(), (k & 1) ? 1 + (PLCG() & 0x7ffe) : 1 + (PLCG() & 15), 0, 0,
+                            (frac32)((uint32_t)(PLCG() & 0x7fff) << 16 | (uint32_t)(PLCG() & 0xffff)), 0,
+                            (frac32)((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff))};
+            if (k & 2)
+                r.imax >>= PLCG() & 31;
+            if (k & 4)
+                r.incr = (frac32)((uint32_t)(PLCG() & 0x7fff) << 16 | (uint32_t)(PLCG() & 0xffff)) >> (PLCG() & 31);
+            mc_framp_t o = r;
+            frac16 tg = (k & 8) ? o.tprev : (frac16)PLCG();
+            frac16 y = mc_framp(&r, tg);
+            int64_t t = (int64_t)tg * 65536, incr = o.incr, st = o.state;
+            if (tg != o.tprev) {
+                int64_t d = llabs(t - st);
+                int64_t q = (d + o.n - 1) / o.n;
+                incr = q > o.imax ? o.imax : q;
+            }
+            if (t > st)
+                st = t - st <= incr ? t : st + incr;
+            else
+                st = st - t <= incr ? t : st - incr;
+            bad += y != (frac16)(st >> 16) || r.state != st || r.incr != incr || r.tprev != tg ||
+                   r.reached != (st == t);
+        }
+#undef PLCG
+        int nrun[3] = {-1, -1, -1};
+        for (int run = 0; run < 3; run++) {
+            mc_framp_t r = {0, 1000, 0, 0, run == 1 ? 1 << 20 : INT32_MAX, 0, 0};
+            frac16 tg = FRAC16(0.9);
+            int changed = 0;
+            for (int n = 0; n < 5000; n++) {
+                if (run == 2 && n == 500)
+                    tg = FRAC16(-0.3), changed = n;
+                mc_framp(&r, tg);
+                if (r.reached && nrun[run] < 0)
+                    nrun[run] = n + 1 - changed;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); step reached after %d calls (n 1000), %d with imax 2^20 "
+               "(1844), new target half way after %d\n", "framp", bad, nrun[0], nrun[1], nrun[2]);
+        if (bad || nrun[0] != 1000 || nrun[1] != 1844 || nrun[2] != 1000)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

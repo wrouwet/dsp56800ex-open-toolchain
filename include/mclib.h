@@ -282,6 +282,23 @@ typedef struct {
 frac16 mc_ramp(mc_ramp_t *r, frac16 target);
 frac16 mc_ramp_asm(mc_ramp_t *r, frac16 target);
 
+/* Ramp that reaches each new target in n calls (GFLIB_FlexRamp): when the
+ * target changes, the step is computed once from the distance left,
+ *   d    = |target 2^16 - state|                     (32 bits, unsigned),
+ *   incr = min(ceil(d / n), imax),
+ * and every call moves state by incr toward target 2^16, stopping on it:
+ *   reached = state == target 2^16,  returns state >> 16.
+ * A target change in the middle of a ramp starts a new one from where the
+ * state is. n 1..32767, imax >= 0 (the steepest allowed step). Word
+ * offsets: 0 tprev, 1 n, 2 reached, 4 imax, 6 incr, 8 state (longs). */
+typedef struct {
+    frac16 tprev;
+    int16_t n, reached, pad;
+    frac32 imax, incr, state;
+} mc_framp_t;
+frac16 mc_framp(mc_framp_t *r, frac16 target);
+frac16 mc_framp_asm(mc_framp_t *r, frac16 target);
+
 /* Foldback (ST MC SDK, NXP): a limit derated linearly with temperature,
  * speed or bus voltage:
  *   x <= x0:  lim

@@ -3887,6 +3887,94 @@ sl_ret:
         move.w  X:(R2+6),Y0
         rts
 
+; frac16 mc_framp_asm(mc_framp_t *r, frac16 target)
+; mc_framp_t, word offsets: 0 tprev, 1 n, 2 reached, 4 imax, 6 incr,
+; 8 state (longs). d / n in two 16-bit stages of restoring division,
+; fr_div16, with the remainder in A1 and the quotient in A0.
+mc_framp_asm:
+        lsra    R2
+        move.w  X:(R2),X0               ; tprev
+        cmp.w   X0,Y0
+        beq     fr_step
+        move.w  Y0,X:(R2)
+        move.w  Y0,A
+        move.l  X:(R2+8),B              ; state
+        sub     B,A
+        abs     A                       ; d < 2^32
+        move.w  A0,Y0                   ; low half
+        move.w  A1,X0
+        clr     A
+        move.w  X0,A0                   ; high half, remainder 0
+        move.w  X:(R2+1),X0             ; n
+        dec.w   X0
+        move.w  X0,B
+        move.w  #$FFFF,B0               ; n 2^16 - 1
+        bsr     fr_div16
+        move.w  A0,Y1                   ; high quotient
+        move.w  Y0,A0
+        bsr     fr_div16
+        move.w  A0,Y0                   ; low quotient
+        move.w  A1,X0                   ; remainder
+        clr     B
+        move.w  Y1,B1
+        move.w  Y0,B0
+        tst.w   X0
+        beq     fr_exact
+        clr     A
+        move.w  #1,A0
+        add     A,B                     ; ceil
+fr_exact:
+        move.l  X:(R2+4),A              ; imax
+        cmp     A,B
+        ble     fr_keep
+        tfr     A,B
+fr_keep:
+        move.l  B10,X:(R2+6)            ; incr
+fr_step:
+        move.w  X:(R2),A                ; target 2^16
+        move.l  X:(R2+8),B              ; state
+        cmp     A,B
+        bge     fr_down
+        sub     B,A                     ; target 2^16 - state
+        move.l  X:(R2+6),B
+        cmp     B,A
+        ble     fr_hit
+        move.l  X:(R2+8),A
+        add     B,A
+        bra     fr_store
+fr_down:
+        sub     A,B
+        tfr     B,A                     ; state - target 2^16
+        move.l  X:(R2+6),B
+        cmp     B,A
+        ble     fr_hit
+        move.l  X:(R2+8),A
+        sub     B,A
+        bra     fr_store
+fr_hit:
+        move.w  X:(R2),A
+fr_store:
+        move.l  A10,X:(R2+8)
+        move.w  #0,X:(R2+2)
+        move.w  X:(R2),B
+        cmp     A,B
+        bne     fr_ret
+        move.w  #1,X:(R2+2)
+fr_ret:
+        move.w  A1,Y0
+        rts
+fr_div16:
+        move.w  #16,X0
+fr_dloop:
+        asl     A
+        cmp     B,A
+        ble     fr_dskip
+        sub     B,A                     ; - n 2^16 + 1: quotient bit
+fr_dskip:
+        dec.w   X0
+        bne     fr_dloop
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
