@@ -4983,6 +4983,129 @@ so_pos:
 so_cr:
         rts
 
+; frac16 mc_sinc_asm(mc_sinc_t *f, uint16_t bits)
+; mc_sinc_t, word offsets: 0 ndec, 1 sh, 2 cnt, 3 y, 4 off, 6 i1, 8 i2,
+; 10 i3, 12 d1, 14 d2, 16 d3 (longs). The integrators sit in A, B, C:
+; their sums are mod 2^36 there, and the low 32 bits are the C's mod 2^32
+; ones. lsl.w moves each bit into the carry and adc Y,A (Y = 0) adds it.
+mc_sinc_asm:
+        lsra    R2
+        adda    #2,SP
+        move.l  C10,X:(SP)
+        move.w  Y0,X0                   ; bits
+        clr.w   Y0
+        clr.w   Y1
+        move.l  X:(R2+6),A              ; i1
+        move.l  X:(R2+8),B              ; i2
+        move.l  X:(R2+10),C             ; i3
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        lsl.w   X0
+        adc     Y,A
+        add     A,B
+        add     B,C
+        move.l  A10,X:(R2+6)
+        move.l  B10,X:(R2+8)
+        move.l  C10,X:(R2+10)
+        move.w  X:(R2+2),X0
+        inc.w   X0                      ; ++cnt
+        move.w  X:(R2),Y0               ; ndec
+        cmp.w   Y0,X0
+        blt     sn_hold
+        move.w  #0,X:(R2+2)
+        move.l  X:(R2+12),A
+        move.l  C10,X:(R2+12)           ; d1 = i3
+        sub     A,C                     ; c1
+        move.l  X:(R2+14),A
+        move.l  C10,X:(R2+14)           ; d2 = c1
+        sub     A,C                     ; c2
+        move.l  X:(R2+16),A
+        move.l  C10,X:(R2+16)           ; d3 = c2
+        sub     A,C                     ; c3
+        move.l  X:(R2+4),A
+        sub     A,C                     ; c3 - off
+        sxt.l   C,A                     ; as int32
+        asll.l  #8,A
+        move.w  X:(R2+1),Y0             ; sh
+        asrr.l  Y0,A
+        move.l  #32767,B
+        cmp     B,A
+        ble     sn_lo
+        tfr     B,A
+sn_lo:  move.l  #-32768,B
+        cmp     B,A
+        bge     sn_out
+        tfr     B,A
+sn_out: move.w  A0,Y0
+        move.w  Y0,X:(R2+3)
+        move.l  X:(SP),C
+        suba    #2,SP
+        rts
+sn_hold:
+        move.w  X0,X:(R2+2)
+        move.w  X:(R2+3),Y0             ; y
+        move.l  X:(SP),C
+        suba    #2,SP
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

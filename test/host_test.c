@@ -2718,6 +2718,82 @@ int main(void)
         if (bad || counted != 10000L * 2 * 2 * 16384 || conv < 0 || fabs(r - cell * 32768) > 2)
             fail = 1;
     }
+    /* sinc: every output of ndec 1..8 on random bit streams (several
+     * densities, all ones through the integrators' wrap) against the
+     * direct convolution with the sinc^3 impulse response; then a sine of
+     * 0.7 through a second-order sigma-delta modulator, OSR 64, against
+     * the input delayed by the filter's group delay. */
+    {
+        long bad = 0, outs = 0;
+        uint32_t s = 4242;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        static uint8_t bitv[16 * 2000];
+        static int64_t h[3 * 256];
+        for (int nd = 1; nd <= 8; nd++) {
+            int osr = 16 * nd, sh = 0;
+            while ((2048L * nd * nd * nd >> sh) > 128)
+                sh++;
+            int hn = 3 * osr - 2;
+            for (int k = 0; k < hn; k++) {      /* boxcar * boxcar * boxcar */
+                int64_t v = 0;
+                for (int a = 0; a < osr; a++)
+                    for (int b = 0; b < osr; b++)
+                        v += (k - a - b >= 0 && k - a - b < osr);
+                h[k] = v;
+            }
+            for (int run = 0; run < 4; run++) {
+                mc_sinc_t f = {(int16_t)nd, (int16_t)sh, 0, 0, 2048u * nd * nd * nd, 0, 0, 0, 0, 0, 0};
+                int words = run == 3 ? 2000 : 600, thr = run == 0 ? 32768 : run == 1 ? 6000 : 60000;
+                for (int w = 0; w < words; w++) {
+                    uint16_t wd = 0;
+                    for (int j = 0; j < 16; j++) {
+                        int b = run == 3 ? 1 : (PLCG() & 0xffff) < thr;
+                        bitv[16 * w + j] = (uint8_t)b;
+                        wd = (uint16_t)(wd | b << (15 - j));
+                    }
+                    frac16 y = mc_sinc(&f, wd);
+                    if ((w + 1) % nd)
+                        continue;
+                    int last = 16 * w + 15;
+                    int64_t c = 0;
+                    for (int k = 0; k < hn && last - k >= 0; k++)
+                        c += h[k] * bitv[last - k];
+                    int64_t v = ((c - 2048L * nd * nd * nd) * 256) >> sh;
+                    v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+                    bad += y != v || f.cnt != 0;
+                    outs++;
+                }
+            }
+        }
+#undef PLCG
+        /* second-order modulator (two integrators, 1-bit quantizer) */
+        mc_sinc_t f = {4, 10, 0, 0, 2048u * 64, 0, 0, 0, 0, 0, 0};
+        double u1 = 0, u2 = 0, emax = 0, esum = 0;
+        int ne = 0, prevb = 0;
+        const double fin = 1.0 / (64 * 200.0);  /* cycles per bit: 200 outputs per period */
+        for (int w = 0; w < 4 * 2000; w++) {
+            uint16_t wd = 0;
+            for (int j = 0; j < 16; j++) {
+                double x = 0.7 * sin(2 * M_PI * fin * (16 * w + j)), q = prevb ? 1 : -1;
+                u1 += x - q;
+                u2 += u1 - q;
+                prevb = u2 >= 0;
+                wd = (uint16_t)(wd | prevb << (15 - j));
+            }
+            frac16 y = mc_sinc(&f, wd);
+            if ((w & 3) != 3 || w < 40)
+                continue;
+            double tc = 16 * w + 15 - 3 * 63 / 2.0, ref = 0.7 * sin(2 * M_PI * fin * tc) * 32768;
+            double e = fabs(y - ref);
+            emax = e > emax ? e : emax;
+            esum += e * e;
+            ne++;
+        }
+        printf("%-14s %ld mismatches (%ld outputs, ndec 1..8); sigma-delta sine 0.7, OSR 64: error rms %.1f LSB, "
+               "max %.1f LSB\n", "sinc", bad, outs, sqrt(esum / ne), emax);
+        if (bad || sqrt(esum / ne) > 5 || emax > 30)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

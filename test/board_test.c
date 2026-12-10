@@ -1965,6 +1965,34 @@ int main(void)
     row("goertzel", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_sinc_t fc, fa;
+        for (int16_t i = 0; i < N; i++) {
+            if ((i & 63) == 0) {
+                static const int16_t nd[4] = {1, 3, 5, 8}, sh[4] = {4, 9, 11, 13};
+                int16_t m = i >> 6;
+                mc_sinc_t z = {nd[m], sh[m], 0, 0, 2048UL * nd[m] * nd[m] * nd[m], 0, 0, 0, 0, 0, 0};
+                fc = fa = z;
+            }
+            uint16_t w = (uint16_t)err[i];
+            if ((i >> 6) == 1)
+                w &= (uint16_t)(in3[i].a & in3[i].b);      /* sparse: toward -1 */
+            else if ((i >> 6) == 3)
+                w = (i & 32) ? 0xffff : w | (uint16_t)in3[i].a;
+            cmp16(mc_sinc(&fc, w), ASM(mc_sinc)(&fa, w));
+            cmp16(fc.cnt, fa.cnt);
+            cmp16((frac16)fc.i3, (frac16)fa.i3);
+            cmp16((frac16)(fc.i3 >> 16), (frac16)(fa.i3 >> 16));
+            cmp16((frac16)fc.d3, (frac16)fa.d3);
+            cmp16((frac16)(fc.d3 >> 16), (frac16)(fa.d3 >> 16));
+        }
+        mc_sinc_t z = {1, 4, 0, 0, 2048, 0, 0, 0, 0, 0, 0};
+        fc = fa = z;
+        TIME(sink = mc_sinc(&fc, (uint16_t)err[i_]), cc);
+        TIME(sink = ASM(mc_sinc)(&fa, (uint16_t)err[i_]), ca);
+    }
+    row("sinc (ndec 1)", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             mc_3ph_t d = in3[(i + 1) & (N - 1)];
             if (i & 4)

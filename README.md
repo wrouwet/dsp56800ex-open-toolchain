@@ -110,6 +110,7 @@ Built and tested with the open toolchain
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
 | `mc_fir` | FIR filter (GDFLIB_FilterFIR): doubled delay line so the taps never wrap, one MAC per tap with two parallel reads, rounded output |
 | `mc_goertzel`, `mc_goertzel_get` | Goertzel single-bin DFT (harmonics, grid impedance, frequency response), Q31 states and coefficients |
+| `mc_sinc` | sinc3 decimation filter for a sigma-delta modulator's bit stream (isolated current and voltage sensing without a hardware filter), 16 bits per call, OSR 16..128 |
 
 Formats are in [include/mclib.h](include/mclib.h): frac16 is Q15, frac32
 Q31; products are exact and sums saturate like the 56800EX's MAC followed
@@ -223,6 +224,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | jid (per sample) | 104 | 80 |
 | notch (design) | 324 | 218 |
 | fir (16 taps) | 967 | 84 |
+| goertzel (per sample) | 252 | 41 |
+| sinc (16 bits, new output every call) | 892 | 252 |
 
 All functions: 0 mismatches between C and assembly, and the board's checksum
 of the C outputs equals the host build's.
@@ -322,7 +325,7 @@ host):
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | fir | exact against a plain ring buffer (400 random filters of 1..16 taps, 500 samples each); 31-tap windowed-sinc lowpass: -0.013 dB at 0.02 fs, -64.3 dB at 0.3 fs |
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |
-| goertzel (per sample) | 260 | 41 |
+| sinc | exact against the direct convolution with the sinc^3 impulse response (10324 outputs, ndec 1..8, random streams of three densities and all ones through the integrators' wrap); sine of 0.7 through a second-order sigma-delta modulator at OSR 64: error 3.5 LSB rms, 19.3 LSB max (includes the 2.8 LSB droop of sinc^3 at fs / 200) |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |
 | dsogi | exact against the definition (100k random states); unbalanced grid (0.6 positive, 0.2 negative sequence): both sequences within 13 LSB after 3 cycles; 10 % negative-sequence 5th harmonic leaks through by about 12 % of its amplitude (the SOGI's band-pass with k = sqrt 2) |
 | spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |

@@ -501,6 +501,32 @@ void mc_goertzel_asm(mc_goertzel_t *g, frac16 x);
 void mc_goertzel_get(const mc_goertzel_t *g, mc_2ph_t *out);
 void mc_goertzel_get_asm(const mc_goertzel_t *g, mc_2ph_t *out);
 
+/* Sinc3 decimation filter for a sigma-delta modulator's bit stream
+ * (isolated current and voltage sensing: TI's SDFM, ST's DFSDM and
+ * Infineon's DSADC do this in hardware; this is the software filter for
+ * parts without one, fed from SPI or a capture). Each call takes 16
+ * bits, oldest in bit 15, and updates three integrators per bit (mod
+ * 2^32):
+ *   i1 += b, i2 += i1, i3 += i2
+ * Every ndec calls (OSR = 16 ndec bits) the three combs run (mod 2^32):
+ *   c1 = i3 - d1, d1 = i3, c2 = c1 - d2, d2 = c1, c3 = c2 - d3, d3 = c2
+ *   y = sat16((((int32) (c3 - off)) 2^8) >> sh), cnt = 0
+ * c3 counts OSR^3 at a stream of ones; off = OSR^3 / 2 = 2048 ndec^3
+ * centres it, and sh = log2(off) - 7 gives full scale (ndec 1: sh 4,
+ * 2: 7, 4: 10, 8: 13). Returns y, held between decimations (cnt is 0
+ * on a call with a new one). The response is sinc^3 with zeros at
+ * multiples of fs / OSR and a group delay of 3 (OSR - 1) / 2 bits.
+ * ndec 1..8, sh 0..15, start from all zeros (the first two outputs
+ * are the transient). Word offsets: 0 ndec, 1 sh, 2 cnt, 3 y, 4 off,
+ * 6 i1, 8 i2, 10 i3, 12 d1, 14 d2, 16 d3 (longs). */
+typedef struct {
+    int16_t ndec, sh, cnt;
+    frac16 y;
+    uint32_t off, i1, i2, i3, d1, d2, d3;
+} mc_sinc_t;
+frac16 mc_sinc(mc_sinc_t *f, uint16_t bits);
+frac16 mc_sinc_asm(mc_sinc_t *f, uint16_t bits);
+
 /* ---- square root and vector limit (GFLIB_Sqrt, GFLIB_VectorLimit) ---- */
 /* floor(sqrt(x)) of a non-negative Q31 value, as Q15 (x < 0 gives 0). */
 frac16 mc_sqrt(frac32 x);

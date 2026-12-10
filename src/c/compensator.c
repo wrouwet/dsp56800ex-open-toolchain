@@ -1,4 +1,4 @@
-/* 2P2Z and 3P3Z compensators, notch design, FIR filter (see mclib.h). The sum is kept in 64 bits:
+/* 2P2Z and 3P3Z compensators, notch design, FIR filter, Goertzel, sinc3 decimator (see mclib.h). The sum is kept in 64 bits:
  * on the 56800EX it fits the 36-bit accumulator (up to 7 terms of 2^30). */
 #include "mc_internal.h"
 
@@ -64,6 +64,30 @@ void mc_goertzel_get(const mc_goertzel_t *g, mc_2ph_t *out)
     int64_t re = ((int64_t)g->s1 - gz_m(g->c, g->s2)) >> 16;
     out->alpha = re > 32767 ? 32767 : re < -32768 ? -32768 : (frac16)re;
     out->beta = (frac16)(gz_m(g->sn, g->s2) >> 16);    /* c, sn < 1: fits */
+}
+
+frac16 mc_sinc(mc_sinc_t *f, uint16_t bits)
+{
+    uint32_t i1 = f->i1, i2 = f->i2, i3 = f->i3;
+    for (int16_t k = 0; k < 16; k++) {
+        i1 += bits >> 15;
+        bits = (uint16_t)(bits << 1);
+        i2 += i1;
+        i3 += i2;
+    }
+    f->i1 = i1;
+    f->i2 = i2;
+    f->i3 = i3;
+    if (++f->cnt < f->ndec)
+        return f->y;
+    f->cnt = 0;
+    uint32_t c1 = i3 - f->d1, c2 = c1 - f->d2, c3 = c2 - f->d3;
+    f->d1 = i3;
+    f->d2 = c1;
+    f->d3 = c2;
+    int64_t v = ((int64_t)(int32_t)(c3 - f->off) * 256) >> f->sh;
+    f->y = v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+    return f->y;
 }
 
 frac16 mc_fir(mc_fir_t *f, frac16 x)
