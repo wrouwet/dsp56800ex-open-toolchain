@@ -1370,6 +1370,29 @@ int main(void)
     row("pcmc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_burst_t uc = {3277, 4260, 6554, 3, 5, 1, 0, 0, 0}, ua = uc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 u = (i & 1) ? err[i] : (frac16)(in3[i].a >> 2);
+            cmp16(mc_burst(&uc, u), ASM(mc_burst)(&ua, u));
+            cmp16(uc.en, ua.en);
+            cmp16(uc.cnt, ua.cnt);
+            cmp16(uc.nb, ua.nb);
+            if ((i & 15) == 15) {
+                uc.uoff = ua.uoff = in3[i].a;
+                uc.uon = ua.uon = in3[i].b;
+                uc.umin = ua.umin = in3[i].c;
+                uc.minon = ua.minon = err[i] & 7;
+                uc.minoff = ua.minoff = in3[i].a & 7;
+                if ((i & 127) == 127)
+                    uc.cnt = ua.cnt = 32767;
+            }
+        }
+        TIME(sink = mc_burst(&uc, err[i_]), cc);
+        TIME(sink = ASM(mc_burst)(&ua, err[i_]), ca);
+    }
+    row("burst", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
         for (int16_t i = 0; i < N; i++) {
             frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));

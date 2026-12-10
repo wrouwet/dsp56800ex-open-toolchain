@@ -3489,6 +3489,56 @@ bk_store:
         move.w  Y1,Y0
         rts
 
+; frac16 mc_burst_asm(mc_burst_t *b, frac16 u)
+; mc_burst_t, word offsets: 0 uoff, 1 uon, 2 umin, 3 minon, 4 minoff, 5 en,
+; 6 cnt, 7 nb, 8 d.
+mc_burst_asm:
+        lsra    R2
+        move.w  X:(R2+6),Y1             ; cnt
+        cmp.w   #32767,Y1
+        bge     bu_sat
+        add.w   #1,Y1
+bu_sat:
+        move.w  X:(R2+5),X0             ; en
+        tst.w   X0
+        beq     bu_off
+        move.w  X:(R2),X0               ; uoff
+        cmp.w   X0,Y0
+        bge     bu_keep
+        move.w  X:(R2+3),X0             ; minon
+        cmp.w   X0,Y1
+        blt     bu_keep
+        move.w  #0,X:(R2+5)
+        clr.w   Y1
+        bra     bu_keep
+bu_off:
+        move.w  X:(R2+1),X0             ; uon
+        cmp.w   X0,Y0
+        ble     bu_keep
+        move.w  X:(R2+4),X0             ; minoff
+        cmp.w   X0,Y1
+        blt     bu_keep
+        move.w  #1,X:(R2+5)
+        clr.w   Y1
+        move.w  X:(R2+7),X0
+        add.w   #1,X0                   ; nb, wraps
+        move.w  X0,X:(R2+7)
+bu_keep:
+        move.w  Y1,X:(R2+6)
+        move.w  X:(R2+5),X0
+        tst.w   X0
+        beq     bu_zero
+        move.w  X:(R2+2),X0             ; umin
+        cmp.w   X0,Y0
+        bgt     bu_out
+        move.w  X0,Y0
+        bra     bu_out
+bu_zero:
+        clr.w   Y0
+bu_out:
+        move.w  Y0,X:(R2+8)
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

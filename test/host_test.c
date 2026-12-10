@@ -1671,6 +1671,68 @@ int main(void)
         if (bad || err[0] > 2 || pkerr > 2 || prederr > 1.5 || swing < 3000)
             fail = 1;
     }
+    /* burst: random inputs and states against the definition; then a
+     * buck-like stage (output cap, load current, delivered current = 1.2 d)
+     * under a PI voltage loop (kp 4) with the integrator frozen while off:
+     * at 3 % load the stage must burst with the minimum on and off times
+     * respected and the output within 1 % of the reference (the ripple is
+     * about (uon - uoff) / kp); at 50 % load it must never stop. */
+    {
+        long bad = 0;
+        uint32_t s = 9050;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_burst_t b = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), PLCG() & 15, PLCG() & 15,
+                            PLCG() & 1, (k & 7) ? PLCG() & 31 : 32767, (frac16)PLCG(), 0};
+            mc_burst_t o = b;
+            frac16 u = (frac16)PLCG();
+            frac16 d = mc_burst(&b, u);
+            int cnt = o.cnt < 32767 ? o.cnt + 1 : 32767, en = o.en, nb = o.nb;
+            if (en) {
+                if (u < o.uoff && cnt >= o.minon)
+                    en = 0, cnt = 0;
+            } else if (u > o.uon && cnt >= o.minoff)
+                en = 1, cnt = 0, nb = (int16_t)(nb + 1);
+            int de = en ? (u > o.umin ? u : o.umin) : 0;
+            bad += d != de || b.d != de || b.en != en || b.cnt != cnt || b.nb != nb;
+        }
+#undef PLCG
+        int bursts[2], short_on = 0, short_off = 0;
+        double verr[2];
+        for (int run = 0; run < 2; run++) {
+            mc_burst_t b = {FRAC16(0.10), FRAC16(0.13), FRAC16(0.2), 20, 20, 1, 0, 0, 0};
+            double v = 0.5, integ = 0, il = run ? 0.5 : 0.03, err = 0;
+            int len = 0, prev = 1;
+            for (int n = 0; n < 200000; n++) {
+                double e = 0.5 - v, u = 4 * e + integ;
+                if (b.en)
+                    integ = fmin(fmax(integ + 0.002 * e, 0), 1);
+                u = fmin(fmax(u, -0.99), 0.99);
+                frac16 d = mc_burst(&b, (frac16)lround(u * 32768));
+                v += 0.002 * (1.2 * q(d) - il);
+                if (b.en != prev) {
+                    if (n > 1000 && prev && len < 20)
+                        short_on++;
+                    if (n > 1000 && !prev && len < 20)
+                        short_off++;
+                    len = 0;
+                }
+                len++;
+                prev = b.en;
+                if (n == 1000)
+                    b.nb = 0;
+                if (n > 100000)
+                    err = fmax(err, fabs(v - 0.5));
+            }
+            bursts[run] = b.nb;
+            verr[run] = err;
+        }
+        printf("%-14s %ld mismatches (300k random); 3 %% load: %d bursts, output within %.4f, %d short on, "
+               "%d short off; 50 %% load: %d bursts, output within %.4f\n", "burst", bad, bursts[0], verr[0],
+               short_on, short_off, bursts[1], verr[1]);
+        if (bad || bursts[0] < 100 || verr[0] > 0.005 || short_on || short_off || bursts[1] != 0)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

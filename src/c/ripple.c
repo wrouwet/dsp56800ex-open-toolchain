@@ -1,6 +1,6 @@
 /* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency,
  * interleaved current balance, PSFB phase and dead times, peak current mode
- * duty (see mclib.h). */
+ * duty, burst mode (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -132,4 +132,19 @@ void mc_ilbal(mc_ilbal_t *c)
         int64_t v = (((int64_t)mc_mul(c->kb, (frac16)e) << c->sh) >> 15) + c->d;
         c->dk[k] = v > c->dmax ? c->dmax : v < 0 ? 0 : (frac16)v;
     }
+}
+
+frac16 mc_burst(mc_burst_t *b, frac16 u)
+{
+    if (b->cnt < 32767)
+        b->cnt++;
+    if (b->en) {
+        if (u < b->uoff && b->cnt >= b->minon)
+            b->en = 0, b->cnt = 0;
+    } else if (u > b->uon && b->cnt >= b->minoff) {
+        b->en = 1, b->cnt = 0;
+        b->nb = (int16_t)(b->nb + 1);
+    }
+    b->d = b->en ? (u > b->umin ? u : b->umin) : 0;
+    return b->d;
 }

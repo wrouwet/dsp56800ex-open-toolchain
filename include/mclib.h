@@ -831,6 +831,26 @@ typedef struct {
 frac16 mc_pcmc(mc_pcmc_t *c, frac16 iref, frac16 i0);
 frac16 mc_pcmc_asm(mc_pcmc_t *c, frac16 iref, frac16 i0);
 
+/* Light-load burst mode (TI's LLC and PFC burst mode, Infineon's and ST's
+ * resonant controllers): when the voltage loop asks for less than the
+ * converter can deliver efficiently, the switching stops and restarts in
+ * bursts at a fixed floor duty. Per call with the loop output u:
+ *   cnt = min(cnt + 1, 32767)
+ *   en and u < uoff and cnt >= minon:   en = 0, cnt = 0
+ *   !en and u > uon and cnt >= minoff:  en = 1, cnt = 0, nb += 1 (wraps)
+ *   d = en ? max(u, umin) : 0
+ * uoff < uon, umin around uon (the burst power level). Freeze or clamp the
+ * loop's integrator while off (as mc_pi's limits do) so u rises as the
+ * output droops. nb counts bursts. Returns d. Word offsets: 0 uoff, 1 uon,
+ * 2 umin, 3 minon, 4 minoff, 5 en, 6 cnt, 7 nb, 8 d. */
+typedef struct {
+    frac16 uoff, uon, umin;
+    int16_t minon, minoff, en, cnt, nb;
+    frac16 d;
+} mc_burst_t;
+frac16 mc_burst(mc_burst_t *b, frac16 u);
+frac16 mc_burst_asm(mc_burst_t *b, frac16 u);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current
