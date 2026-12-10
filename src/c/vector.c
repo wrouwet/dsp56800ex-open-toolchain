@@ -1,4 +1,5 @@
-/* Square root, dq vector limit and dq decoupling (see mclib.h). */
+/* Square root, dq vector limit, decoupling, field weakening, MTPA, MTPV,
+ * deadbeat current control and torque estimate (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_sqrt(frac32 x)
@@ -94,4 +95,33 @@ frac16 mc_torque(const mc_torque_t *k, const mc_dq_t *i)
 {
     frac16 f = sat_q30((int64_t)k->psi * 32768 + mc_mul(k->dl, i->d));
     return sat_q30((int64_t)mc_mul(f, i->q) << k->sh);
+}
+
+static int32_t gain_sh(frac16 g, frac16 x, int16_t sh)
+{
+    int64_t v = 2 * (int64_t)g * x;
+    for (int16_t k = 0; k < sh; k++) {
+        v *= 2;
+        v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    }
+    return (int32_t)(v >> 16);
+}
+
+frac16 mc_mtpv(mc_mtpv_t *m, frac16 w)
+{
+    int32_t q = mc_div(m->vmax, w);
+    q = q < 0 ? -q : q;
+    frac16 f = (frac16)(q > 32767 ? 32767 : q);
+    m->f = f;
+    frac16 kf = (frac16)(mc_mul(m->k, f) >> 15);
+    frac16 h = mc_sqrt((mc_mul(m->psi, m->psi) >> 3) + mc_mul(kf, kf));
+    frac16 den = (frac16)((m->psi >> 2) + h);
+    m->psid = (frac16)-mc_div((frac16)(mc_mul(kf, f) >> 16), den);
+    m->psiq = mc_sqrt(2 * (mc_mul(f, f) - mc_mul(m->psid, m->psid)));
+    int32_t dv = (int32_t)m->psid - m->psi;
+    dv = dv < -32768 ? -32768 : dv;
+    int32_t id = gain_sh(m->kd, (frac16)dv, m->sh);
+    m->id = (frac16)(id > 0 ? 0 : id < m->idmin ? m->idmin : id);
+    m->iqmax = (frac16)gain_sh(m->kq, m->psiq, m->sh);
+    return m->id;
 }

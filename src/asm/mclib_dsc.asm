@@ -3751,6 +3751,87 @@ ct_ret:
         move.w  X:(R2+3),Y0
         rts
 
+; frac16 mc_mtpv_asm(mc_mtpv_t *m, frac16 w)
+; mc_mtpv_t, word offsets: 0 vmax, 1 psi, 2 k, 3 kd, 4 kq, 5 sh, 6 idmin,
+; 7 f, 8 psid, 9 psiq, 10 iqmax, 11 id. mc_div_asm and mc_sqrt_asm leave R2
+; alone; psid and psiq hold kf f / 2^16 and kf until they are known.
+mc_mtpv_asm:
+        lsra    R2
+        move.w  Y0,Y1                   ; w
+        move.w  X:(R2),Y0               ; vmax
+        jsr     mc_div_asm
+        move.w  Y0,A
+        abs     A
+        move.w  A,X:(R2+7)              ; f, saturating (32768 -> 32767)
+        move.w  X:(R2+7),Y0
+        move.w  X:(R2+2),X0             ; k
+        mpy     X0,Y0,A
+        move.w  A1,Y1                   ; kf
+        move.w  Y1,X:(R2+9)
+        mpy     Y1,Y0,A
+        asr     A
+        move.w  A1,X0
+        move.w  X0,X:(R2+8)             ; floor(kf f / 2^16)
+        move.w  X:(R2+1),X0             ; psi
+        mpy     X0,X0,A
+        rep     #4
+        asr     A                       ; floor(psi^2 / 8)
+        mpy     Y1,Y1,B
+        asr     B                       ; kf^2
+        add     B,A
+        jsr     mc_sqrt_asm             ; h
+        move.w  X:(R2+1),A
+        asr     A
+        asr     A
+        add     Y0,A
+        move.w  A1,Y1                   ; (psi >> 2) + h
+        move.w  X:(R2+8),Y0
+        jsr     mc_div_asm
+        move.w  Y0,A
+        neg     A
+        move.w  A1,Y0                   ; psid
+        move.w  Y0,X:(R2+8)
+        move.w  X:(R2+7),X0             ; f
+        mpy     X0,X0,A
+        mac     -Y0,Y0,A
+        jsr     mc_sqrt_asm
+        move.w  Y0,X:(R2+9)             ; psiq
+        move.w  X:(R2+4),X0             ; kq
+        mpy     X0,Y0,A
+        bsr     mv_gain
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+10)            ; iqmax
+        move.w  X:(R2+8),A              ; psid
+        move.w  X:(R2+1),X0             ; psi
+        sub     X0,A
+        sat     A,A
+        move.w  A1,Y0
+        move.w  X:(R2+3),X0             ; kd
+        mpy     X0,Y0,A
+        bsr     mv_gain
+        move.w  A1,Y0
+        move.w  Y0,A
+        clr     B
+        cmp     B,A
+        tgt     B,A                     ; min(., 0)
+        move.w  X:(R2+6),B              ; idmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+11)
+        rts
+mv_gain:
+        move.w  X:(R2+5),Y1             ; sh
+        tst.w   Y1
+        beq     mv_out
+mv_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     mv_shift
+mv_out:
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

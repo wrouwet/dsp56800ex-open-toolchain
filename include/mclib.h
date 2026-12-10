@@ -516,6 +516,34 @@ typedef struct {
 frac16 mc_fwff(mc_fwff_t *f, frac16 w, frac16 iq);
 frac16 mc_fwff_asm(mc_fwff_t *f, frac16 w, frac16 iq);
 
+/* Maximum torque per volt (MTPV) for an IPM in deep field weakening (the
+ * MTPV limit of ST's MC SDK and of Infineon's and TI's flux-weakening
+ * designs): at speed w the flux magnitude is limited to f = vmax / w, and
+ * the torque on that circle peaks at the d flux
+ *   psid = (psi - sqrt(psi^2 + 8 k^2 f^2)) / (4 k)
+ *        = -2 k f^2 / (psi + sqrt(psi^2 + 8 k^2 f^2)),   k = 1 - ld / lq
+ * (0 for an SPM, k = 0: there id = -psi / ld). The second form, scaled by
+ * 1/4, has no division by k and nothing above 1. With every step floored:
+ *   f    = min(|mc_div(vmax, w)|, 32767),
+ *   kf   = floor(2 k f / 2^16),
+ *   h    = mc_sqrt(floor(psi^2 / 8) + kf^2),
+ *   psid = -mc_div(floor(kf f / 2^16), (psi >> 2) + h),
+ *   psiq = mc_sqrt(2 (f^2 - psid^2)),
+ *   id   = clamp(g(kd, sat16(psid - psi)), idmin, 0),
+ *   iqmax = g(kq, psiq),
+ * g(a, x) = (2 a x doubled sh times, saturating) >> 16, as in mc_fwff:
+ * kd 2^sh = 2^15 / ld, kq 2^sh = 2^15 / lq. Beyond the MTPV speed the
+ * reference should follow id with |iq| <= iqmax; more q current only
+ * costs torque. psi, k >= 0. Returns id. Word offsets: 0 vmax, 1 psi,
+ * 2 k, 3 kd, 4 kq, 5 sh, 6 idmin, 7 f, 8 psid, 9 psiq, 10 iqmax, 11 id. */
+typedef struct {
+    frac16 vmax, psi, k, kd, kq;
+    int16_t sh;
+    frac16 idmin, f, psid, psiq, iqmax, id;
+} mc_mtpv_t;
+frac16 mc_mtpv(mc_mtpv_t *m, frac16 w);
+frac16 mc_mtpv_asm(mc_mtpv_t *m, frac16 w);
+
 /* PMSM electromagnetic torque estimate (ST MC SDK, TI FOC torque
  * estimation): Te = 3/2 p (psi + (Ld - Lq) id) iq. With psi and
  * dl = Ld - Lq scaled together (dl < 0 for an interior PMSM),

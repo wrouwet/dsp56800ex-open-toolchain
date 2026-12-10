@@ -1863,6 +1863,74 @@ int main(void)
             werr[0] > 0.02 || werr[1] > 0.02 || therr[0] > 0.6 || therr[1] > 0.6)
             fail = 1;
     }
+    /* mtpv: random inputs against the definition (built on mc_div and
+     * mc_sqrt); then an IPM with ld 0.5, lq 1, psi 0.5 (k 0.5) over flux
+     * limits f 0.1 .. 1: psid within 4 LSB (four floored steps) of the exact MTPV flux, and no
+     * point on the flux circle (searched in steps of 0.001 degree) with
+     * more than 0.03 % more torque (1 LSB is 0.03 % of f = 0.1); id and iqmax within 4 LSB of
+     * (psid - psi) / ld and psiq / lq; an SPM (k 0) gives psid 0. */
+    {
+        long bad = 0;
+        uint32_t s = 3133;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int n = 0; n < 200000; n++) {
+            mc_mtpv_t m = {(frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(),
+                           (frac16)PLCG(), PLCG() & 3, (frac16)(PLCG() | 0x8000), 0, 0, 0, 0, 0};
+            if (n & 1)
+                m.k >>= PLCG() & 15;
+            frac16 w = (n & 2) ? (frac16)PLCG() : (frac16)(PLCG() >> 6);
+            frac16 id = mc_mtpv(&m, w);
+            long q = labs(mc_div(m.vmax, w));
+            long f = q > 32767 ? 32767 : q;
+            long kf = (long)floor(2.0 * m.k * f / 65536);
+            frac16 h = mc_sqrt((frac32)((long)floor((double)m.psi * m.psi / 8) + kf * kf));
+            long psid = -mc_div((frac16)floor((double)kf * f / 65536), (frac16)((m.psi >> 2) + h));
+            frac16 psiq = mc_sqrt((frac32)(2 * ((double)f * f - (double)psid * psid)));
+            double g[2];
+            long x[2] = {psid - m.psi < -32768 ? -32768 : psid - m.psi, psiq}, a[2] = {m.kd, m.kq};
+            for (int j = 0; j < 2; j++) {
+                double v = 2.0 * a[j] * x[j];
+                for (int k = 0; k < m.sh; k++)
+                    v = fmin(fmax(2 * v, -2147483648.0), 2147483647.0);
+                g[j] = floor(v / 65536);
+            }
+            double ide = fmin(fmax(g[0], m.idmin), 0);
+            bad += m.f != f || m.psid != psid || m.psiq != psiq || id != ide || m.id != ide || m.iqmax != g[1];
+        }
+#undef PLCG
+        double perr = 0, topt = 0, cerr = 0;
+        frac16 spm = -1;
+        for (int j = 0; j <= 90; j++) {
+            double fl = 0.1 + j * 0.01, ld = 0.5, lq = 1, psi = 0.5, k = 1 - ld / lq;
+            mc_mtpv_t m = {FRAC16(0.1), FRAC16(0.5), FRAC16(0.5), 16384, 8192, 2, -32768, 0, 0, 0, 0, 0};
+            long wl = lround(0.1 / fl * 32768);
+            if (wl > 32767)
+                continue;
+            frac16 w = (frac16)wl;
+            mc_mtpv(&m, w);
+            double f = q(m.f), pd = (psi - sqrt(psi * psi + 8 * k * k * f * f)) / (4 * k);
+            perr = fmax(perr, fabs(q(m.psid) - pd) * 32768);
+            double tbest = 0;
+            for (int t = 0; t <= 180000; t++) {
+                double th = t * 0.001 * M_PI / 180, d = f * cos(th), qq = f * sin(th);
+                tbest = fmax(tbest, qq * (d * (1 / lq - 1 / ld) + psi / ld));
+            }
+            double d = q(m.psid), qq = q(m.psiq), tm = qq * (d * (1 / lq - 1 / ld) + psi / ld);
+            topt = fmax(topt, tbest / tm - 1);
+            cerr = fmax(cerr, fabs(q(m.id) - fmax((d - psi) / ld, -1)) * 32768);
+            cerr = fmax(cerr, fabs(q(m.iqmax) - fmin(qq / lq, 1)) * 32768);
+            if (j == 50) {
+                m.k = 0;
+                mc_mtpv(&m, w);
+                spm = m.psid;
+            }
+        }
+        printf("%-14s %ld mismatches (200k random); IPM: psid within %.2f LSB of exact, best torque on the "
+               "circle %.4f %% above, id and iqmax within %.2f LSB; SPM psid %d\n", "mtpv", bad, perr, topt * 100,
+               cerr, spm);
+        if (bad || perr > 4 || topt > 3e-4 || cerr > 4 || spm != 0)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

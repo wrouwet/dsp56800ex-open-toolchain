@@ -54,6 +54,7 @@ Built and tested with the open toolchain
 | `mc_dbeat` | deadbeat (predictive) current control of one axis, PWM delay compensated |
 | `mc_mtpa` | maximum torque per ampere: d-axis current for an interior PMSM |
 | `mc_fwff` | feedforward field weakening: d current that puts the steady-state PMSM voltage on the limit, id = (sqrt((vmax/w)^2 - (lq iq)^2) - psi) / ld |
+| `mc_mtpv` | maximum torque per volt for an IPM in deep field weakening: d flux, d current and q-current limit on the voltage limit, no division by the saliency |
 | `mc_fw` | field weakening: PI on the voltage margin gives the d-axis current reference |
 | `mc_bemfdq` | sensorless back-EMF observer in the estimated dq frame, returns the angle error |
 | `mc_flux` | rotor-flux observer, voltage model with a leaky integrator (also induction motors: with l = sigma Ls the angle is the rotor-flux angle) |
@@ -153,6 +154,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | fw | 883 | 392 |
 | mtpa | 380 | 294 |
 | fwff | 878 | 404 |
+| mtpv | 1913 | 989 |
 | bemfdq | 2253 | 849 |
 | smo | 2055 | 778 |
 | flux | 1340 | 801 |
@@ -236,6 +238,7 @@ host):
 | speed | settles within 1 LSB of step x 2^gsh, through the wrap-around, both directions |
 | mtpa | 1.00 LSB against the closed form; 0.89 LSB against a brute-force torque-per-ampere search |
 | fwff | exact against the definition (200k random inputs); interior PMSM swept over speed and iq: on the 90 points with id between idmin and 0 the steady-state voltage is within 1.7 LSB of vmax, and with id = 0 it stays inside the limit |
+| mtpv | exact against the definition (200k random inputs); IPM (ld 0.5, lq 1, psi 0.5) for flux limits 0.1 .. 1: d flux within 3.96 LSB of the exact MTPV point, best torque on the flux circle at most 0.015 % higher; SPM gives d flux 0 |
 | fw | id stays 0 with voltage margin; at the limit settles on the id that puts the voltage at ulim (-0.1673 vs -0.1673) |
 | atan2 | 0.82 LSB |
 | div | exact against trunc(x 2^15 / y) with saturation: every x for 600 divisors (all small ones, the edges) and 10^7 random pairs; under 1 LSB from x / y |

@@ -1587,6 +1587,30 @@ int main(void)
     row("fwff", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_mtpv_t mc = {3277, 16384, 16384, 16384, 8192, 2, -32768, 0, 0, 0, 0, 0}, ma = mc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 w = (i & 1) ? in3[i].a : (frac16)(in3[i].a >> 6);
+            cmp16(mc_mtpv(&mc, w), ASM(mc_mtpv)(&ma, w));
+            cmp16(mc.f, ma.f);
+            cmp16(mc.psid, ma.psid);
+            cmp16(mc.psiq, ma.psiq);
+            cmp16(mc.iqmax, ma.iqmax);
+            if ((i & 15) == 15) {
+                mc.vmax = ma.vmax = in3[i].b;
+                mc.psi = ma.psi = in3[i].c & 0x7fff;
+                mc.k = ma.k = (frac16)((err[i] & 0x7fff) >> (in3[i].a & 15));
+                mc.kd = ma.kd = in3[i].a;
+                mc.kq = ma.kq = err[i];
+                mc.sh = ma.sh = in3[i].b & 3;
+                mc.idmin = ma.idmin = (frac16)(in3[i].c | 0x8000);
+            }
+        }
+        TIME(sink = mc_mtpv(&mc, in3[i_].a), cc);
+        TIME(sink = ASM(mc_mtpv)(&ma, in3[i_].a), ca);
+    }
+    row("mtpv", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_df22_t fc, fa;
         for (int16_t i = 0; i < N; i++) {
             frac16 r = (frac16)(in3[i].a & 0x7fff);
