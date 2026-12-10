@@ -195,6 +195,24 @@ int main(void)
         TIME(ASM(mc_phvolt)(&dt[i_], 30000, &o2a), ca);
     }
     row("phvolt", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_3ph_t uc, ua;
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t v = {in3[i].a, in3[i].b, in3[i].c};
+            if (i & 1)
+                v.b = (frac16)(v.a + (in3[i].b >> 4)), v.c = (frac16)(v.a - (in3[i].c >> 4));
+            frac16 dnp = (i & 2) ? err[i] : (frac16)(err[i] >> 5);
+            cmp16(mc_svm3l(&v, dnp, &uc), ASM(mc_svm3l)(&v, dnp, &ua));
+            cmp16(uc.a, ua.a);
+            cmp16(uc.b, ua.b);
+            cmp16(uc.c, ua.c);
+        }
+        TIME(sink = mc_svm3l(&in3[i_], err[i_], &uc), cc);
+        TIME(sink = ASM(mc_svm3l)(&in3[i_], err[i_], &ua), ca);
+    }
+    row("svm3l", cc, ca, loop, bad - b0);
+    b0 = bad;
     {
         static mc_2ph_t small[N];
         for (int16_t i = 0; i < N; i++) {

@@ -4010,6 +4010,127 @@ fi_dec:
         move.w  A,Y0                    ; saturating
         rts
 
+; frac16 mc_svm3l_asm(const mc_3ph_t *v, frac16 dnp, mc_3ph_t *u)
+; w goes to u first and is read back from there; dnp stays in Y0 until
+; the offset is built.
+mc_svm3l_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),A
+        move.w  X:(R2+1),B
+        cmp     B,A
+        tlt     B,A
+        move.w  X:(R2+2),B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y1                   ; max v
+        move.w  X:(R2),A
+        move.w  X:(R2+1),B
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+2),B
+        cmp     B,A
+        tgt     B,A                     ; min v
+        move.w  Y1,B
+        add     B,A
+        asr     A
+        move.w  #0,A0
+        neg     A                       ; c1, up to 32768
+        tfr     A,B
+        move.w  X:(R2),X0
+        add     X0,B
+        move.w  B,X0                    ; saturating
+        move.w  X0,X:(R3)
+        tfr     A,B
+        move.w  X:(R2+1),X0
+        add     X0,B
+        move.w  B,X0
+        move.w  X0,X:(R3+1)
+        tfr     A,B
+        move.w  X:(R2+2),X0
+        add     X0,B
+        move.w  B,X0
+        move.w  X0,X:(R3+2)
+        move.w  X:(R3),X0
+        bfclr   #$8000,X0
+        move.w  X0,A                    ; max x
+        move.w  X0,B                    ; min x
+        move.w  X:(R3+1),X0
+        bsr     s3_mm
+        move.w  X:(R3+2),X0
+        bsr     s3_mm
+        add     B,A
+        asr     A
+        move.w  A1,X0
+        move.w  #16384,A
+        sub     X0,A                    ; c2
+        add     Y0,A                    ; off = c2 + dnp
+        move.w  X:(R3),B
+        move.w  X:(R3+1),Y1
+        cmp     Y1,B
+        bge     s3_m1
+        move.w  Y1,B
+s3_m1:
+        move.w  X:(R3+2),Y1
+        cmp     Y1,B
+        bge     s3_m2
+        move.w  Y1,B
+s3_m2:
+        move.w  B1,Y1                   ; max w
+        move.w  X:(R3),B
+        move.w  X:(R3+1),X0
+        cmp     X0,B
+        ble     s3_n1
+        move.w  X0,B
+s3_n1:
+        move.w  X:(R3+2),X0
+        cmp     X0,B
+        ble     s3_n2
+        move.w  X0,B
+s3_n2:
+        move.w  B1,X0                   ; min w
+        tfr     A,B
+        add     Y1,B
+        move.w  #32767,Y0
+        cmp     Y0,B
+        ble     s3_hi
+        move.w  Y0,A
+        sub     Y1,A                    ; 32767 - max w
+s3_hi:
+        tfr     A,B
+        add     X0,B
+        move.w  #-32768,Y0
+        cmp     Y0,B
+        bge     s3_lo
+        move.w  Y0,A
+        sub     X0,A                    ; -32768 - min w
+s3_lo:
+        move.w  X:(R3),B
+        add     A,B
+        move.w  B1,X0
+        move.w  X0,X:(R3)
+        move.w  X:(R3+1),B
+        add     A,B
+        move.w  B1,X0
+        move.w  X0,X:(R3+1)
+        move.w  X:(R3+2),B
+        add     A,B
+        move.w  B1,X0
+        move.w  X0,X:(R3+2)
+        move.w  A,Y0                    ; saturating
+        rts
+s3_mm:
+        bfclr   #$8000,X0
+        cmp     X0,A
+        bge     s3_mm1
+        move.w  X0,A
+s3_mm1:
+        cmp     X0,B
+        ble     s3_mm2
+        move.w  X0,B
+s3_mm2:
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

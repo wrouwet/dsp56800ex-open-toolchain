@@ -1,4 +1,5 @@
-/* Space-vector modulation: min-max injection, DPWM, sine PWM (see mclib.h). */
+/* Space-vector modulation: min-max injection, DPWM, sine PWM, three-level
+ * NPC (see mclib.h). */
 #include "mc_internal.h"
 
 static int32_t sat16(int32_t v)
@@ -89,4 +90,33 @@ void mc_phvolt(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out)
     frac16 v = mc_q30_to_q15(18919L * duty->b - 18919L * duty->c);
     out->alpha = (frac16)(mc_mul(u, udc) >> 15);
     out->beta = (frac16)(mc_mul(v, udc) >> 15);
+}
+
+static frac16 max3(frac16 a, frac16 b, frac16 c)
+{
+    frac16 m = a > b ? a : b;
+    return m > c ? m : c;
+}
+
+static frac16 min3(frac16 a, frac16 b, frac16 c)
+{
+    frac16 m = a < b ? a : b;
+    return m < c ? m : c;
+}
+
+frac16 mc_svm3l(const mc_3ph_t *v, frac16 dnp, mc_3ph_t *u)
+{
+    int32_t c1 = -(((int32_t)max3(v->a, v->b, v->c) + min3(v->a, v->b, v->c)) >> 1);
+    frac16 wa = (frac16)sat16(v->a + c1), wb = (frac16)sat16(v->b + c1), wc = (frac16)sat16(v->c + c1);
+    frac16 xa = wa & 0x7fff, xb = wb & 0x7fff, xc = wc & 0x7fff;
+    int32_t off = 16384 - (((int32_t)max3(xa, xb, xc) + min3(xa, xb, xc)) >> 1) + dnp;
+    frac16 wmax = max3(wa, wb, wc), wmin = min3(wa, wb, wc);
+    if (wmax + off > 32767)
+        off = 32767 - (int32_t)wmax;
+    if (wmin + off < -32768)
+        off = -32768 - (int32_t)wmin;
+    u->a = (frac16)(wa + off);
+    u->b = (frac16)(wb + off);
+    u->c = (frac16)(wc + off);
+    return (frac16)sat16(off);
 }

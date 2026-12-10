@@ -119,6 +119,24 @@ void mc_svm_dpwm_asm(const mc_2ph_t *in, int16_t mode, mc_3ph_t *duty);
 frac16 mc_svm_ovm(const mc_2ph_t *in, mc_3ph_t *duty);
 frac16 mc_svm_ovm_asm(const mc_2ph_t *in, mc_3ph_t *duty);
 
+/* Three-level NPC (and T-type) modulation equivalent to nearest-three-
+ * vector SVM, done with phase-disposition carriers (TI's and Infineon's
+ * three-level inverter designs): phase references v in units of Vdc / 2,
+ * levels -1, 0, +1, one carrier per band. Two zero-sequence offsets:
+ *   c1  = -((max v + min v) >> 1),   w = sat16(v + c1)   (as two-level SVM),
+ *   x   = w & 0x7fff                  (position inside its band),
+ *   c2  = 16384 - ((max x + min x) >> 1)
+ * centres the switching inside the bands, so the redundant small vector
+ * gets equal time at both ends of the carrier period. dnp moves the zero
+ * sequence further, for neutral-point balancing (from the caller's
+ * capacitor-voltage loop), as far as the levels allow:
+ *   off = c2 + dnp,  32767 - max w if above,  -32768 - min w if below,
+ *   u   = w + off.
+ * A phase with u >= 0 switches between 0 and +1 with duty u, one with
+ * u < 0 between -1 and 0 with duty -u at -1. Returns sat16(off). */
+frac16 mc_svm3l(const mc_3ph_t *v, frac16 dnp, mc_3ph_t *u);
+frac16 mc_svm3l_asm(const mc_3ph_t *v, frac16 dnp, mc_3ph_t *u);
+
 /* Phase voltages from the duty cycles (TI PHASE_VOLTAGE_CALC, NXP/ST
  * observers' voltage input): duties 0 .. 32767, udc Q15; out alpha-beta
  * in the scale of udc:

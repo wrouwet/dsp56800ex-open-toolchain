@@ -2087,6 +2087,79 @@ int main(void)
         if (bad || fabs(gdb[0]) > 0.05 || gdb[1] > -40)
             fail = 1;
     }
+    /* svm3l: random references and dnp against the definition; then
+     * balanced references (amplitude 0.05 .. 1.15 of Vdc / 2, every 0.5
+     * degree) with dnp 0: line voltages unchanged, and the redundant small
+     * vector at the two ends of the carrier period (32768 - max x' and
+     * min x' of the final band positions) equal within 1 LSB, against up
+     * to half a period apart without c2; with dnp 4000 the line voltages
+     * stay and the offset moves by 4000 where the levels leave room. */
+    {
+        long bad = 0;
+        uint32_t s = 3303;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_3ph_t v = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()}, u;
+            if (k & 1)
+                v.b = (frac16)(v.a + (PLCG() >> 4)), v.c = (frac16)(v.a - (PLCG() >> 4));
+            frac16 dnp = (k & 2) ? (frac16)PLCG() : (frac16)(PLCG() >> 5);
+            frac16 r = mc_svm3l(&v, dnp, &u);
+            long vv[3] = {v.a, v.b, v.c}, w[3], x[3];
+            long mx = vv[0], mn = vv[0];
+            for (int j = 1; j < 3; j++)
+                mx = vv[j] > mx ? vv[j] : mx, mn = vv[j] < mn ? vv[j] : mn;
+            long c1 = -(long)floor((mx + mn) / 2.0);
+            for (int j = 0; j < 3; j++) {
+                w[j] = vv[j] + c1;
+                w[j] = w[j] > 32767 ? 32767 : w[j] < -32768 ? -32768 : w[j];
+                x[j] = ((w[j] % 32768) + 32768) % 32768;
+            }
+            long xm = x[0], xn = x[0], wm = w[0], wn = w[0];
+            for (int j = 1; j < 3; j++) {
+                xm = x[j] > xm ? x[j] : xm, xn = x[j] < xn ? x[j] : xn;
+                wm = w[j] > wm ? w[j] : wm, wn = w[j] < wn ? w[j] : wn;
+            }
+            long off = 16384 - (long)floor((xm + xn) / 2.0) + dnp;
+            if (wm + off > 32767)
+                off = 32767 - wm;
+            if (wn + off < -32768)
+                off = -32768 - wn;
+            long re = off > 32767 ? 32767 : off < -32768 ? -32768 : off;
+            bad += u.a != w[0] + off || u.b != w[1] + off || u.c != w[2] + off || r != re;
+        }
+#undef PLCG
+        long llbad = 0, asym = 0, asym0 = 0, npbad = 0, npmoved = 0, nppts = 0;
+        for (int ia = 1; ia <= 23; ia++) {
+            double m = ia * 0.05;
+            for (int t = 0; t < 720; t++) {
+                double th = t * M_PI / 360;
+                mc_3ph_t v = {(frac16)lround(m * cos(th) * 32767), (frac16)lround(m * cos(th - 2 * M_PI / 3) * 32767),
+                              (frac16)lround(m * cos(th + 2 * M_PI / 3) * 32767)}, u, un;
+                frac16 o = mc_svm3l(&v, 0, &u);
+                llbad += (u.a - u.b) != (v.a - v.b) || (u.b - u.c) != (v.b - v.c);
+                long xs[3] = {u.a & 0x7fff, u.b & 0x7fff, u.c & 0x7fff};
+                long xm = xs[0], xn = xs[0];
+                for (int j = 1; j < 3; j++)
+                    xm = xs[j] > xm ? xs[j] : xm, xn = xs[j] < xn ? xs[j] : xn;
+                asym = labs(32768 - xm - xn) > asym ? labs(32768 - xm - xn) : asym;
+                long w[3] = {u.a - o, u.b - o, u.c - o}, ym = 0, yn = 32767;
+                for (int j = 0; j < 3; j++) {
+                    long y = w[j] & 0x7fff;
+                    ym = y > ym ? y : ym, yn = y < yn ? y : yn;
+                }
+                asym0 = labs(32768 - ym - yn) > asym0 ? labs(32768 - ym - yn) : asym0;
+                frac16 o2 = mc_svm3l(&v, 4000, &un);
+                npbad += (un.a - un.b) != (v.a - v.b);
+                nppts++;
+                npmoved += o2 - o == 4000;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); balanced 0.05 .. 1.15: line voltages changed %ld, redundant "
+               "vector ends differ by %ld LSB (%ld without c2); dnp 4000: offset moved fully in %ld of %ld, line "
+               "voltages changed %ld\n", "svm3l", bad, llbad, asym, asym0, npmoved, nppts, npbad);
+        if (bad || llbad || asym > 1 || asym0 < 8000 || npbad || npmoved == 0)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

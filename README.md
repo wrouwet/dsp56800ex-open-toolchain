@@ -25,6 +25,7 @@ Built and tested with the open toolchain
 | `mc_dither` | PWM frequency dithering (spread spectrum): triangular plus pseudo-random (LFSR) period modulation, compare value that keeps the duty cycle |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_svm_ovm` | space-vector modulation with overmodulation (minimum phase error): alpha-beta in units of Udc, the vector is shortened to the hexagon, its angle kept; returns the gain applied |
+| `mc_svm3l` | three-level NPC / T-type modulation equal to nearest-three-vector SVM: two zero-sequence offsets for phase-disposition carriers, neutral-point balancing offset within the levels |
 | `mc_phvolt` | phase voltages (alpha-beta) from the duty cycles and the bus voltage, the voltage input of observers |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
@@ -120,6 +121,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sincos | 184 | 147 |
 | svm | 415 | 108 |
 | svm_ovm (outside, inside the hexagon) | 542, 535 | 154, 144 |
+| svm3l | 443 | 288 |
 | phvolt | 77 | 55 |
 | cur3sh | 132 | 69 |
 | 1sh_pwm | 482 | 305 |
@@ -220,6 +222,7 @@ host):
 | sincos | 3.48 LSB |
 | svm | 1.87 LSB |
 | svm_ovm | within 1.44 LSB of the definition inside the hexagon, 2.24 LSB outside; outside, the duties span the full bus and the produced vector keeps the angle within 0.004 degrees |
+| svm3l | exact against the definition (300k random inputs); balanced references 0.05 .. 1.15 every 0.5 degree: line voltages unchanged, redundant small vector equal at both ends of the period within 1 LSB (15742 LSB apart without the second offset); a neutral-point offset leaves the line voltages alone |
 | phvolt | within 2.65 LSB of the formula in double (rounded 2/3, 1/3, 1/sqrt3 and two floors); duties from svm_ovm give alpha-beta back within 3 LSB |
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
