@@ -3832,6 +3832,61 @@ mv_shift:
 mv_out:
         rts
 
+; int16_t mc_stall_asm(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w)
+; mc_stall_t, word offsets: 0 kemf, 1 klo, 2 khm, 3 wmin, 4 nmax, 5 cnt,
+; 6 fault. The squares are compared doubled, in 36 bits.
+mc_stall_asm:
+        lsra    R2
+        move.w  A1,X0                   ; w
+        move.w  X0,A
+        abs     A                       ; |w|, 32768 for -32768
+        move.w  X:(R2+3),B              ; wmin
+        cmp     B,A
+        blt     sl_ret
+        mpy     Y0,Y0,B
+        mac     Y1,Y1,B                 ; 2 (ea^2 + eb^2)
+        move.w  X:(R2),Y0               ; kemf
+        mpy     X0,Y0,A
+        move.w  A,Y0                    ; x, saturating (only 32768)
+        move.w  Y0,A
+        abs     A
+        move.w  A,Y0                    ; ax
+        move.w  X:(R2+1),X0             ; klo
+        mpy     X0,Y0,A
+        move.w  A1,Y1                   ; lo
+        move.w  X:(R2+2),X0             ; khm
+        mpy     X0,Y0,A
+        move.w  A1,X0
+        move.w  Y0,A
+        add     X0,A
+        move.w  A,Y0                    ; hi, saturating
+        mpy     Y1,Y1,A
+        cmp     A,B
+        blt     sl_bad
+        mpy     Y0,Y0,A
+        cmp     A,B
+        bgt     sl_bad
+        move.w  X:(R2+5),Y0             ; cnt
+        tst.w   Y0
+        ble     sl_ret
+        dec.w   Y0
+        bra     sl_st
+sl_bad:
+        move.w  X:(R2+5),Y0
+        cmp.w   #32767,Y0
+        bge     sl_chk
+        add.w   #1,Y0
+sl_chk:
+        move.w  X:(R2+4),X0             ; nmax
+        cmp.w   X0,Y0
+        blt     sl_st
+        move.w  #1,X:(R2+6)
+sl_st:
+        move.w  Y0,X:(R2+5)
+sl_ret:
+        move.w  X:(R2+6),Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

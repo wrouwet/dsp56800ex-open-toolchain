@@ -1462,6 +1462,30 @@ int main(void)
     row("catch", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_stall_t lc = {26214, 16384, 16384, 1638, 20, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 ea = in3[i].a, eb = in3[i].b, w = in3[i].c;
+            if (i & 2)
+                ea >>= 3, eb >>= 3;
+            cmp16(mc_stall(&lc, ea, eb, w), ASM(mc_stall)(&la, ea, eb, w));
+            cmp16(lc.cnt, la.cnt);
+            if ((i & 15) == 15) {
+                lc.kemf = la.kemf = err[i];
+                lc.klo = la.klo = in3[i].a & 0x7fff;
+                lc.khm = la.khm = in3[i].b & 0x7fff;
+                lc.wmin = la.wmin = in3[i].c & 0xfff;
+                lc.nmax = la.nmax = 1 + (err[i] & 31);
+                lc.fault = la.fault = 0;
+                if ((i & 127) == 127)
+                    lc.cnt = la.cnt = 32767;
+            }
+        }
+        TIME(sink = mc_stall(&lc, in3[i_].a, in3[i_].b, in3[i_].c), cc);
+        TIME(sink = ASM(mc_stall)(&la, in3[i_].a, in3[i_].b, in3[i_].c), ca);
+    }
+    row("stall", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
         for (int16_t i = 0; i < N; i++) {
             frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));

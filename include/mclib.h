@@ -702,6 +702,28 @@ typedef struct {
 int16_t mc_catch(mc_catch_t *c, frac16 va, frac16 vb);
 int16_t mc_catch_asm(mc_catch_t *c, frac16 va, frac16 vb);
 
+/* Observer plausibility and stall detection (the reliability check of
+ * ST's MC SDK sensorless observers, TI's motor stall detection): a
+ * sensorless observer can report a speed while the rotor is locked or the
+ * estimate has diverged; the back-EMF it sees then does not match the
+ * speed. Per call with the estimated back-EMF ea, eb and speed w:
+ *   |w| < wmin: nothing (too slow to judge),
+ *   ax   = min(|floor(2 kemf w / 2^16)|, 32767)      expected amplitude,
+ *   lo   = floor(2 klo ax / 2^16),
+ *   hi   = min(ax + floor(2 khm ax / 2^16), 32767),
+ *   bad  = ea^2 + eb^2 < lo^2  or  ea^2 + eb^2 > hi^2,
+ *   bad:  cnt = min(cnt + 1, 32767), cnt >= nmax: fault = 1 (latched),
+ *   else: cnt = max(cnt - 1, 0).
+ * The amplitude must lie in [klo, 1 + khm] times the expected one; the
+ * leaky counter tolerates short glitches. klo, khm >= 0. Returns fault.
+ * Word offsets: 0 kemf, 1 klo, 2 khm, 3 wmin, 4 nmax, 5 cnt, 6 fault. */
+typedef struct {
+    frac16 kemf, klo, khm, wmin;
+    int16_t nmax, cnt, fault;
+} mc_stall_t;
+int16_t mc_stall(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w);
+int16_t mc_stall_asm(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w);
+
 /* Induction motor current model for indirect field orientation (TI
  * CUR_MOD, NXP AMCLIB ACIM rotor flux): magnetising current, slip and
  * the rotor-flux angle. Per call (id, iq: stator currents in the flux

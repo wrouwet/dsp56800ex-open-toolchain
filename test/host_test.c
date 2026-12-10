@@ -1931,6 +1931,60 @@ int main(void)
         if (bad || perr > 4 || topt > 3e-4 || cerr > 4 || spm != 0)
             fail = 1;
     }
+    /* stall: random inputs and states against the definition; then an
+     * observer at speed 0.3 (kemf 0.8, band 0.5 .. 1.5) with 15 % amplitude
+     * noise: no fault in 100k samples; a locked rotor (back-EMF 5 % of the
+     * expected) and a diverged estimate (speed reported 2.5 times too
+     * high) must fault after nmax = 100 samples; a locked rotor below wmin
+     * must not. */
+    {
+        long bad = 0;
+        uint32_t s = 2718;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_stall_t t = {(frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                            (frac16)((k & 1) ? PLCG() & 0x7fff : PLCG() & 1023), 1 + (PLCG() & 31),
+                            (k & 7) ? PLCG() & 31 : 32767, PLCG() & 1};
+            mc_stall_t o = t;
+            frac16 w = (frac16)PLCG(), ea = (frac16)PLCG(), eb = (frac16)PLCG();
+            if (k & 2)
+                ea >>= PLCG() & 7, eb >>= PLCG() & 7;
+            int r = mc_stall(&t, ea, eb, w);
+            int cnt = o.cnt, flt = o.fault;
+            if (labs(w) >= o.wmin) {
+                double ax = fmin(fabs(floor(2.0 * o.kemf * w / 65536)), 32767);
+                double lo = floor(2.0 * o.klo * ax / 65536), hi = fmin(ax + floor(2.0 * o.khm * ax / 65536), 32767);
+                double e2 = (double)ea * ea + (double)eb * eb;
+                if (e2 < lo * lo || e2 > hi * hi) {
+                    cnt += cnt < 32767;
+                    if (cnt >= o.nmax)
+                        flt = 1;
+                } else if (cnt > 0)
+                    cnt--;
+            }
+            bad += r != flt || t.fault != flt || t.cnt != cnt;
+        }
+#undef PLCG
+        int when[4];
+        const double amp[4] = {1, 0.05, 0.4, 0.05}, wr[4] = {0.3, 0.3, 0.75, 0.03};
+        for (int run = 0; run < 4; run++) {
+            mc_stall_t t = {FRAC16(0.8), FRAC16(0.5), FRAC16(0.5), FRAC16(0.05), 100, 0, 0};
+            uint32_t s2 = 1 + run;
+            when[run] = -1;
+            for (int n = 0; n < 100000 && when[run] < 0; n++) {
+                s2 = s2 * 1103515245u + 12345u;
+                double a = 0.8 * 0.3 * amp[run] * (1 + 0.3 * ((double)(s2 >> 16) / 65536 - 0.5)), th = n * 0.01;
+                if (mc_stall(&t, (frac16)lround(a * cos(th) * 32768), (frac16)lround(a * sin(th) * 32768),
+                             FRAC16(wr[run])))
+                    when[run] = n + 1;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); running: fault %s; locked rotor: fault after %d; "
+               "diverged: after %d; locked below wmin: %s\n", "stall", bad, when[0] < 0 ? "never" : "YES",
+               when[1], when[2], when[3] < 0 ? "never" : "YES");
+        if (bad || when[0] >= 0 || when[1] != 100 || when[2] != 100 || when[3] >= 0)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

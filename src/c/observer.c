@@ -1,5 +1,5 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
- * stator resistance estimate, catch spin (see mclib.h). */
+ * stator resistance estimate, catch spin, stall detection (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -187,4 +187,25 @@ int16_t mc_catch(mc_catch_t *c, frac16 va, frac16 vb)
             c->st = 2;
     }
     return c->st;
+}
+
+int16_t mc_stall(mc_stall_t *s, frac16 ea, frac16 eb, frac16 w)
+{
+    if ((w < 0 ? -(int32_t)w : w) < s->wmin)
+        return s->fault;
+    int32_t x = mc_mul(s->kemf, w) >> 15;
+    x = x < 0 ? -x : x;
+    uint32_t ax = x > 32767 ? 32767 : (uint32_t)x;
+    uint32_t lo = (uint32_t)(mc_mul(s->klo, (frac16)ax) >> 15);
+    uint32_t hi = ax + (uint32_t)(mc_mul(s->khm, (frac16)ax) >> 15);
+    hi = hi > 32767 ? 32767 : hi;
+    uint32_t e2 = (uint32_t)mc_mul(ea, ea) + (uint32_t)mc_mul(eb, eb);
+    if (e2 < lo * lo || e2 > hi * hi) {
+        if (s->cnt < 32767)
+            s->cnt++;
+        if (s->cnt >= s->nmax)
+            s->fault = 1;
+    } else if (s->cnt > 0)
+        s->cnt--;
+    return s->fault;
 }
