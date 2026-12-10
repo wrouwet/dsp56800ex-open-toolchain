@@ -954,6 +954,29 @@ typedef struct {
 int16_t mc_llc(mc_llc_t *c, frac16 u);
 int16_t mc_llc_asm(mc_llc_t *c, frac16 u);
 
+/* Adaptive synchronous-rectifier timing for an LLC converter (the SR
+ * on-time tracking of TI's and Infineon's digital LLC controllers): the SR
+ * gate should end just before the secondary current reaches zero. Each
+ * half cycle the capture hardware reports the body-diode conduction tbd
+ * after the SR turned off (ticks), or tbd < 0 when the current reversed
+ * (the SR stayed on too long). Per call with the switching period per
+ * (ticks) and the load current i:
+ *   i > ion: en = 1;  i < ioff: en = 0  (ioff <= ion, hysteresis),
+ *   en = 0: ton = tmin, return 0,
+ *   tbd < 0: ton -= kdn,  else tbd > tgt: ton += kup,
+ *   ton = max(min(ton, floor(per / 2) - tdead), tmin)  (32-bit sums),
+ * returns ton. A small kup creeps up on the conduction end, a large kdn
+ * backs off at once from a reversal; tgt leaves a short diode
+ * conduction as margin. tdead >= 0, kup, kdn >= 0. Word offsets: 0 tgt, 1 kup, 2 kdn, 3 tmin,
+ * 4 tdead, 5 ion, 6 ioff, 7 en, 8 ton. */
+typedef struct {
+    int16_t tgt, kup, kdn, tmin, tdead;
+    frac16 ion, ioff;
+    int16_t en, ton;
+} mc_srllc_t;
+int16_t mc_srllc(mc_srllc_t *s, uint16_t per, int16_t tbd, frac16 i);
+int16_t mc_srllc_asm(mc_srllc_t *s, uint16_t per, int16_t tbd, frac16 i);
+
 /* Phase-shifted full bridge (TI PSFB DC-DC reference design, Infineon and
  * Microchip PSFB notes): the phase shift between the leading and the
  * lagging leg from the voltage/current controller, dead times that follow

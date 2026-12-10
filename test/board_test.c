@@ -1385,6 +1385,29 @@ int main(void)
     row("llc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_srllc_t lc = {4, 2, 40, 50, 30, 3277, 1638, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            uint16_t per = (i & 1) ? (uint16_t)in3[i].a : 2000 + (in3[i].a & 255);
+            int16_t tbd = (i & 2) ? err[i] : err[i] >> 8;
+            frac16 x = (i & 4) ? in3[i].b : in3[i].b >> 2;
+            cmp16(mc_srllc(&lc, per, tbd, x), ASM(mc_srllc)(&la, per, tbd, x));
+            cmp16(lc.en, la.en);
+            cmp16(lc.ton, la.ton);
+            if ((i & 15) == 15) {
+                lc.tgt = la.tgt = in3[i].c & 63;
+                lc.kup = la.kup = (i & 16) ? in3[i].c & 0x7fff : in3[i].c & 15;
+                lc.kdn = la.kdn = err[i] & 0x7fff;
+                lc.tmin = la.tmin = (i & 32) ? in3[i].a : in3[i].a & 255;
+                lc.tdead = la.tdead = (i & 64) ? in3[i].b & 0x7fff : in3[i].b & 63;
+                lc.ton = la.ton = err[i];
+            }
+        }
+        TIME(sink = mc_srllc(&lc, 2000, err[i_], in3[i_].b), cc);
+        TIME(sink = ASM(mc_srllc)(&la, 2000, err[i_], in3[i_].b), ca);
+    }
+    row("srllc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_psfb_t pc = {200, 1800, 120, -60, 400, -300, 1500, 3000, 0, 0, 0, 0}, pa = pc;
         for (int16_t i = 0; i < N; i++) {
             frac16 u = err[i], il = in3[i].a >> (i & 3);

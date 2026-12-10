@@ -4431,6 +4431,66 @@ sh_ret:
         move.w  X:(R2+4),Y0
         rts
 
+; int16_t mc_srllc_asm(mc_srllc_t *s, uint16_t per, int16_t tbd, frac16 i)
+; mc_srllc_t, word offsets: 0 tgt, 1 kup, 2 kdn, 3 tmin, 4 tdead, 5 ion,
+; 6 ioff, 7 en, 8 ton. per is unsigned: loaded into B1 after clr B. The
+; sums run in A x 2^16 with a zero low word, so the clamps are exact.
+mc_srllc_asm:
+        lsra    R2
+        move.w  A1,X0                   ; i
+        move.w  X:(R2+5),A              ; ion
+        cmp     X0,A
+        blt     sr_on
+        move.w  X:(R2+6),A              ; ioff
+        cmp     X0,A
+        bgt     sr_off
+        move.w  X:(R2+7),A
+        tst     A
+        beq     sr_idle
+        bra     sr_run
+sr_on:
+        move.w  #1,X:(R2+7)
+        bra     sr_run
+sr_off:
+        move.w  #0,X:(R2+7)
+sr_idle:
+        move.w  X:(R2+3),X0
+        move.w  X0,X:(R2+8)
+        clr.w   Y0
+        rts
+sr_run:
+        clr     B
+        move.w  Y0,B1                   ; per, unsigned
+        asr     B
+        move.w  #0,B0
+        move.w  X:(R2+4),X0             ; tdead
+        sub     X0,B                    ; tmax
+        move.w  X:(R2+8),A              ; ton
+        tst.w   Y1
+        bge     sr_np
+        move.w  X:(R2+2),X0             ; kdn
+        sub     X0,A
+        bra     sr_cl
+sr_np:
+        move.w  X:(R2),X0               ; tgt
+        cmp.w   X0,Y1
+        ble     sr_cl
+        move.w  X:(R2+1),X0             ; kup
+        add     X0,A
+sr_cl:
+        cmp     B,A
+        ble     sr_lo
+        tfr     B,A
+sr_lo:
+        move.w  X:(R2+3),B              ; tmin
+        cmp     B,A
+        bge     sr_st
+        tfr     B,A
+sr_st:
+        move.w  A1,X:(R2+8)
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

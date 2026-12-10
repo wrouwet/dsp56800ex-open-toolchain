@@ -2359,6 +2359,67 @@ int main(void)
             dn[3] != 2590 || dn[2] != 3090 || dn[1] != 3590)
             fail = 1;
     }
+    /* srllc: random inputs and states against the definition; then a
+     * simulated secondary: the current conducts tc ticks per half period,
+     * the body diode for tc - ton when ton < tc, a reversal when ton > tc.
+     * Enabled by a load step, ton must settle within tgt + kup below tc
+     * without a reversal; a 10 % drop of tc must give ceil(90 / kdn) = 3 reversals;
+     * then the load falls below ioff and the SR switches off. */
+    {
+        long bad = 0;
+        uint32_t s = 6161;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_srllc_t t = {PLCG() & 63, PLCG() & ((k & 1) ? 0x7fff : 15), PLCG() & ((k & 2) ? 0x7fff : 63),
+                            (k & 4) ? (frac16)PLCG() : PLCG() & 255, (k & 8) ? PLCG() & 0x7fff : PLCG() & 63,
+                            (frac16)PLCG(), (frac16)PLCG(), PLCG() & 1, (frac16)PLCG()};
+            if (t.ioff > t.ion) {
+                frac16 x = t.ion;
+                t.ion = t.ioff, t.ioff = x;
+            }
+            mc_srllc_t o = t;
+            uint16_t per = (uint16_t)PLCG();
+            int16_t tbd = (frac16)PLCG() >> (PLCG() & 15);
+            frac16 i = (frac16)PLCG();
+            int r = mc_srllc(&t, per, tbd, i);
+            int en = i > o.ion ? 1 : i < o.ioff ? 0 : o.en, ton;
+            if (!en)
+                ton = o.tmin;
+            else {
+                long x = o.ton, tmax = (long)(per >> 1) - o.tdead;
+                if (tbd < 0)
+                    x -= o.kdn;
+                else if (tbd > o.tgt)
+                    x += o.kup;
+                x = x > tmax ? tmax : x;
+                ton = x < o.tmin ? o.tmin : (int)x;
+            }
+            bad += r != (en ? ton : 0) || t.en != en || t.ton != ton;
+        }
+#undef PLCG
+        mc_srllc_t t = {4, 2, 40, 50, 30, FRAC16(0.1), FRAC16(0.05), 0, 0};
+        int tc = 900, rev = 0, rev2 = 0, settled = -1, r = 0, off = -1;
+        for (int n = 0; n < 3000; n++) {
+            int tbd = r == 0 ? 0 : r < tc ? tc - r : -1;
+            frac16 i = n < 100 ? FRAC16(0.02) : n < 2500 ? FRAC16(0.3) : FRAC16(0.03);
+            if (n == 1500)
+                tc = 810;
+            r = mc_srllc(&t, 2000, tbd, i);
+            if (tbd < 0)
+                n < 1500 ? rev++ : rev2++;
+            if (settled < 0 && n < 1500 && r >= tc - t.tgt - t.kup)
+                settled = n;
+            if (n == 1499 && (r < tc - t.tgt - t.kup || r > tc))
+                settled = 99999;
+            if (off < 0 && n >= 2500 && r == 0)
+                off = n;
+        }
+        printf("%-14s %ld mismatches (300k random); simulated SR: settled at call %d, %d reversals; "
+               "conduction -10 %%: %d reversal(s), ton %d; off at call %d\n", "srllc", bad, settled, rev, rev2,
+               t.ton, off);
+        if (bad || settled < 0 || settled > 1000 || rev || rev2 != 3 || off != 2500)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -75,6 +75,7 @@ Built and tested with the open toolchain
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_llc` | LLC resonant converter: switching period from the voltage loop, burst mode with hysteresis at light load |
+| `mc_srllc` | LLC synchronous-rectifier timing: SR on-time creeps up on the end of conduction from the body-diode time, backs off at once after a current reversal, clamped to half the period minus dead time; enable with hysteresis on the load |
 | `mc_psfb` | phase-shifted full bridge: phase shift from the controller, leading- and lagging-leg dead times that follow the load, synchronous-rectifier enable with hysteresis |
 | `mc_ilbal` | interleaved converter current sharing: per-phase duty trim against the phase average (2 or 4 phases) |
 | `mc_shed` | phase shedding for interleaved converters: phases added at once when the load needs them, dropped after a dwell time below the threshold minus hysteresis, active phases spread evenly over the period |
@@ -181,6 +182,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
 | llc | 49 | 50 (the compiler finds essentially the same code) |
+| srllc | 73 | 66 |
 | psfb | 88 | 74 |
 | ilbal (4 phases) | 987 | 212 |
 | shed (4 phases) | 246 | 160 |
@@ -274,6 +276,7 @@ host):
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | llc | period exact for every u; a slow pass down and up through the burst band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
+| srllc | exact against the definition (300k random inputs and states); simulated secondary (900 ticks of conduction, kup 2, tgt 4): within tgt + kup of the end after 522 calls, no reversal; conduction 10 % shorter: three reversals (ceil(90 / kdn 40)), then none; off at the first call below ioff |
 | psfb | phase and both dead times exact for every u and il (negative dead-time spans); a slow pass down and up through the rectifier band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
 | ilbal | 0 mismatches against the definition (200k random cases, 1/2/4 phases, every shift); four phases with gains 0.8 .. 1.2: current spread 0.1200 -> 0.0403, ratio 0.336 against the predicted 1/3 |
 | shed | exact against the definition (300k random inputs and states, 1 to 8 phases, counter at 32767); load ramp 0 to 1 and back with 4 phases of 0.25: added at 0.25, 0.5, 0.75 with no delay, dropped 50 calls (dwell) after the load falls below 0.73, 0.48, 0.23, six changes in all (no chatter); 3-phase offsets 0, 1/3, 2/3 |
