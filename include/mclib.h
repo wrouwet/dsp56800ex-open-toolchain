@@ -1065,6 +1065,27 @@ typedef struct {
 void mc_ilbal(mc_ilbal_t *c);
 void mc_ilbal_asm(mc_ilbal_t *c);
 
+/* Phase shedding for an interleaved converter (TI's and Microchip's
+ * interleaved PFC and multiphase buck): phases are added at once when the
+ * load needs them and dropped only after it has stayed low for dwell
+ * calls, one phase per call, and the active phases are spread evenly over
+ * the period. Per call with the total current i:
+ *   i > n ion and n < nmax:                n += 1, cnt = 0,
+ *   else i < (n - 1) ion - hyst and n > 1:  cnt = min(cnt + 1, 32767),
+ *                                         cnt >= dwell: n -= 1, cnt = 0,
+ *   else cnt = 0,
+ *   ph[k] = k floor(65536 / n) (wraps; ph[0] = 0) for k < n, 0 up to nmax,
+ * the phase offsets as fractions of the period. ion is the current one
+ * phase should carry at most, hyst >= 0; nmax 1..8, start with n = 1.
+ * Returns n. Word offsets: 0 nmax, 1 ion, 2 hyst, 3 dwell, 4 n, 5 cnt. */
+typedef struct {
+    int16_t nmax;
+    frac16 ion, hyst;
+    int16_t dwell, n, cnt;
+} mc_shed_t;
+int16_t mc_shed(mc_shed_t *s, frac16 i, uint16_t *ph);
+int16_t mc_shed_asm(mc_shed_t *s, frac16 i, uint16_t *ph);
+
 /* ---- PID with filtered derivative (GFLIB_CtrlPIDpAW, TI DCL_PID) ---- */
 /* u = kp e 2^sh + I + D with I as in mc_pi (I += ki e 2^sh, clamped) and
  * D = sat(c D1 + kd (e - e1)) in Q15 (c: derivative filter pole, 0..1);

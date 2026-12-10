@@ -1,6 +1,6 @@
 /* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency,
  * interleaved current balance, PSFB phase and dead times, peak current mode
- * duty, burst mode, QR valley switching (see mclib.h). */
+ * duty, burst mode, QR valley switching, phase shedding (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -165,4 +165,33 @@ int16_t mc_qrv(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring)
     int32_t t = valley(n, tdem, tring);
     q->toff = t > 32767 ? 32767 : (int16_t)t;
     return q->toff;
+}
+
+/* floor(65536 / n), n = 2..8 */
+const uint16_t mc_shed_tab[9] = {0, 0, 32768, 21845, 16384, 13107, 10922, 9362, 8192};
+
+int16_t mc_shed(mc_shed_t *s, frac16 i, uint16_t *ph)
+{
+    int32_t nion = (int32_t)s->n * s->ion;
+    if (s->n < s->nmax && i > nion) {
+        s->n++;
+        s->cnt = 0;
+    } else if (s->n > 1 && i < nion - s->ion - s->hyst) {
+        if (s->cnt < 32767)
+            s->cnt++;
+        if (s->cnt >= s->dwell) {
+            s->n--;
+            s->cnt = 0;
+        }
+    } else
+        s->cnt = 0;
+    uint16_t per = mc_shed_tab[s->n], a = 0;
+    int16_t k;
+    for (k = 0; k < s->n; k++) {
+        ph[k] = a;
+        a += per;
+    }
+    for (; k < s->nmax; k++)
+        ph[k] = 0;
+    return s->n;
 }

@@ -2302,6 +2302,63 @@ int main(void)
         if (bad || worst > 0.1 || flips || worstn > 2 || flipsn)
             fail = 1;
     }
+    /* shed: random inputs and states against the definition; then a load
+     * ramp from 0 to 1 and back with ion 0.25 and 4 phases: the phase
+     * count must rise at once at 0.25, 0.5, 0.75 and fall dwell calls after
+     * the load is below the thresholds minus hyst, with no chatter. */
+    {
+        long bad = 0;
+        uint32_t s = 4242;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            int nmax = 1 + (PLCG() & 7);
+            mc_shed_t t = {nmax, (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & ((k & 1) ? 0x7fff : 0x3ff)),
+                           (k & 2) ? PLCG() & 15 : PLCG() & 0x7fff, 1 + PLCG() % nmax,
+                           (k & 12) ? PLCG() & 15 : 32767};
+            if (k & 16)
+                t.ion >>= PLCG() & 7;
+            mc_shed_t o = t;
+            frac16 i = (frac16)PLCG();
+            uint16_t ph[8];
+            int r = mc_shed(&t, i, ph);
+            int n = o.n, cnt = o.cnt;
+            if (n < o.nmax && i > (long)n * o.ion)
+                n++, cnt = 0;
+            else if (n > 1 && i < (long)(n - 1) * o.ion - o.hyst) {
+                cnt += cnt < 32767;
+                if (cnt >= o.dwell)
+                    n--, cnt = 0;
+            } else
+                cnt = 0;
+            bad += r != n || t.n != n || t.cnt != cnt;
+            for (int j = 0; j < nmax; j++)
+                bad += ph[j] != (j < n ? (uint16_t)(j * (n == 1 ? 0 : 65536 / n)) : 0);
+        }
+#undef PLCG
+        mc_shed_t t = {4, FRAC16(0.25), FRAC16(0.02), 50, 1, 0};
+        uint16_t ph[4];
+        int up[4] = {0}, dn[4] = {0}, changes = 0, last = 1, ok3 = 1;
+        for (int n = 0; n < 4000; n++) {
+            double load = n < 2000 ? n / 2000.0 : (4000 - n) / 2000.0;
+            int r = mc_shed(&t, (frac16)lround(fmin(load, 0.99997) * 32768), ph);
+            if (r > last)
+                up[r - 1] = n;
+            if (r < last)
+                dn[r] = n;
+            changes += r != last;
+            last = r;
+            if (r == 3 && (ph[1] != 21845 || ph[2] != 43690 || ph[3] != 0))
+                ok3 = 0;
+        }
+        /* rises after 0.25 * 2000 = 500, 1000, 1500; falls when the load is
+         * below 0.73, 0.48, 0.23 (from n = 2541, 3041, 3541) for 50 calls */
+        printf("%-14s %ld mismatches (300k random); load ramp: up at %d %d %d, down at %d %d %d, %d changes, "
+               "3-phase offsets %s\n", "shed", bad, up[1], up[2], up[3], dn[3], dn[2], dn[1], changes,
+               ok3 ? "ok" : "WRONG");
+        if (bad || up[1] != 501 || up[2] != 1001 || up[3] != 1501 || changes != 6 || !ok3 ||
+            dn[3] != 2590 || dn[2] != 3090 || dn[1] != 3590)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

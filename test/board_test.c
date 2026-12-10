@@ -1663,6 +1663,31 @@ int main(void)
     row("ilbal (4)", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_shed_t lc = {4, 8192, 400, 3, 1, 0}, la = lc;
+        uint16_t pc[8], pa[8];
+        for (int16_t i = 0; i < N; i++) {
+            frac16 x = (i & 1) ? in3[i].a : (frac16)(in3[i].a & 0x7fff);
+            int16_t nm = lc.nmax;
+            cmp16(mc_shed(&lc, x, pc), ASM(mc_shed)(&la, x, pa));
+            cmp16(lc.cnt, la.cnt);
+            for (int16_t k = 0; k < nm; k++)
+                cmp16((frac16)pc[k], (frac16)pa[k]);
+            if ((i & 15) == 15) {
+                lc.nmax = la.nmax = 1 + (err[i] & 7);
+                lc.n = la.n = 1 + (uint16_t)in3[i].b % (uint16_t)lc.nmax;
+                lc.ion = la.ion = (in3[i].c & 0x7fff) >> (err[i] >> 3 & 7);
+                lc.hyst = la.hyst = in3[i].b & 0x7ff;
+                lc.dwell = la.dwell = (err[i] >> 6) & 7;
+                if ((i & 127) == 127)
+                    lc.cnt = la.cnt = 32767;
+            }
+        }
+        TIME(sink = mc_shed(&lc, in3[i_].a, pc), cc);
+        TIME(sink = ASM(mc_shed)(&la, in3[i_].a, pa), ca);
+    }
+    row("shed", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_mtpa((frac16)(in3[i].a & 0x3fff), in3[i].b), ASM(mc_mtpa)((frac16)(in3[i].a & 0x3fff), in3[i].b));
             cmp16(mc_mtpa(in3[i].c, err[i]), ASM(mc_mtpa)(in3[i].c, err[i]));     /* clamps, saturates */

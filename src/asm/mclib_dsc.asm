@@ -4363,6 +4363,74 @@ ip_go:
         jsr     mc_atan2_asm
         rts
 
+; int16_t mc_shed_asm(mc_shed_t *s, frac16 i, uint16_t *ph)
+; mc_shed_t, word offsets: 0 nmax, 1 ion, 2 hyst, 3 dwell, 4 n, 5 cnt.
+; The thresholds are built in A as value x 2^16 (n ion < 2^18, no
+; overflow) and compared with i x 2^16 in B.
+mc_shed_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+4),X0             ; n
+        move.w  X:(R2+1),Y1             ; ion
+        clr     A
+        rep     X0
+        add     Y1,A                    ; n ion
+        move.w  Y0,B                    ; i
+        move.w  X:(R2),Y0               ; nmax
+        cmp.w   Y0,X0
+        bge     sh_down
+        cmp     A,B
+        ble     sh_down
+        inc.w   X0
+        clr.w   Y0
+        bra     sh_store
+sh_down:
+        cmp.w   #1,X0
+        ble     sh_rst
+        sub     Y1,A
+        move.w  X:(R2+2),Y0             ; hyst
+        sub     Y0,A
+        cmp     A,B
+        bge     sh_rst
+        move.w  X:(R2+5),Y0             ; cnt
+        cmp.w   #32767,Y0
+        bge     sh_sat
+        inc.w   Y0
+sh_sat:
+        move.w  X:(R2+3),Y1             ; dwell
+        cmp.w   Y1,Y0
+        blt     sh_store
+        dec.w   X0
+sh_rst:
+        clr.w   Y0
+sh_store:
+        move.w  X0,X:(R2+4)
+        move.w  Y0,X:(R2+5)
+        clr     A
+        move.w  X0,A0
+        move.l  A10,R1
+        move.l  #mc_shed_tab,R0
+        adda    R1,R0
+        move.w  X:(R0),Y1               ; per
+        clr.w   Y0
+sh_act:
+        move.w  Y0,X:(R3)+
+        add     Y1,Y0
+        dec.w   X0
+        bne     sh_act
+        move.w  X:(R2),Y0
+        move.w  X:(R2+4),Y1
+        sub     Y1,Y0                   ; nmax - n
+        tst.w   Y0
+        ble     sh_ret
+sh_in:
+        move.w  X0,X:(R3)+              ; X0 = 0
+        dec.w   Y0
+        bne     sh_in
+sh_ret:
+        move.w  X:(R2+4),Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
