@@ -851,6 +851,29 @@ typedef struct {
 frac16 mc_burst(mc_burst_t *b, frac16 u);
 frac16 mc_burst_asm(mc_burst_t *b, frac16 u);
 
+/* Valley switching for a quasi-resonant flyback with valley lock (the
+ * valley selection with hysteresis of Infineon's and ST's QR controllers
+ * and TI's valley-switching flyback; it stops valley hopping, audible as
+ * noise, when the load sits between two valleys). All times in timer
+ * ticks, 0..32767: treq the off time the loop asks for (period minus on
+ * time), tdem the demagnetization time, tring the ringing period after
+ * it. Valley v (v >= 1) lies at
+ *   tv(v) = tdem + floor(tring / 2) + (v - 1) tring          (32 bits),
+ *   k     = smallest v in 1..nmax with tv(v) >= treq, else nmax,
+ *   n     = clamp(n, 1, nmax),
+ *   k > n:                                         n = k,
+ *   k < n and treq + h <= tv(n - 1):               n = k,
+ *   toff  = min(tv(n), 32767).
+ * A later valley is taken at once (the period never ends early), an
+ * earlier one only when treq has dropped h ticks below the previous
+ * valley. nmax 1..15, h >= 0. Returns toff. Word offsets: 0 nmax, 1 h,
+ * 2 n, 3 toff. */
+typedef struct {
+    int16_t nmax, h, n, toff;
+} mc_qrv_t;
+int16_t mc_qrv(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring);
+int16_t mc_qrv_asm(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

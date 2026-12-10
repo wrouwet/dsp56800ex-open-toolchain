@@ -3609,6 +3609,72 @@ pc_out:
 pc_ret:
         rts
 
+; int16_t mc_qrv_asm(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring)
+; mc_qrv_t, word offsets: 0 nmax, 1 h, 2 n, 3 toff (holds treq until the
+; end). Valley times stay in the accumulators with half a tick in the low
+; word when tring is odd, which leaves every comparison with an integer
+; unchanged.
+mc_qrv_asm:
+        lsra    R2
+        move.w  A1,X0                   ; tring
+        move.w  Y0,X:(R2+3)             ; treq
+        move.w  X0,B
+        asr     B
+        move.w  Y1,A
+        add     A,B                     ; tv(1)
+        move.w  Y0,A                    ; treq
+        move.w  X:(R2),Y0               ; nmax
+        move.w  #1,Y1                   ; k
+qv_find:
+        cmp.w   Y0,Y1
+        bge     qv_found
+        cmp     B,A
+        ble     qv_found                ; tv(k) >= treq
+        add     X0,B
+        add.w   #1,Y1
+        bra     qv_find
+qv_found:
+        move.w  X:(R2+2),A              ; n
+        cmp     Y0,A
+        ble     qv_nhi
+        move.w  Y0,A
+qv_nhi:
+        tst     A
+        bgt     qv_nlo
+        move.w  #1,A
+qv_nlo:
+        move.w  A1,Y0                   ; n, clamped
+        cmp.w   Y0,Y1
+        bge     qv_store                ; k >= n: n = k
+        move.w  Y0,X:(R2+2)
+        tfr     B,A
+        sub     Y1,Y0
+        dec.w   Y0                      ; n - 1 - k
+qv_up:
+        tst.w   Y0
+        beq     qv_cmp
+        add     X0,A
+        dec.w   Y0
+        bra     qv_up
+qv_cmp:
+        move.w  X:(R2+3),Y0             ; treq
+        sub     Y0,A
+        move.w  X:(R2+1),Y0             ; h
+        sub     Y0,A
+        tst     A
+        bge     qv_store                ; treq + h <= tv(n - 1): n = k
+        add     Y0,A
+        move.w  X:(R2+3),Y0
+        add     Y0,A
+        add     X0,A
+        tfr     A,B                     ; tv(n)
+        move.w  X:(R2+2),Y1             ; n
+qv_store:
+        move.w  Y1,X:(R2+2)
+        move.w  B,Y0                    ; saturates at 32767
+        move.w  Y0,X:(R2+3)
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

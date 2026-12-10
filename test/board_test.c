@@ -1417,6 +1417,24 @@ int main(void)
     row("burst", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_qrv_t qc = {10, 60, 1, 0}, qa = qc;
+        for (int16_t i = 0; i < N; i++) {
+            int16_t treq = (i & 1) ? in3[i].a & 0x7fff : (int16_t)(300 + ((uint16_t)in3[i].a >> 6));
+            int16_t td = (i & 2) ? in3[i].b & 0x7fff : (in3[i].b & 511), tr = (i & 4) ? in3[i].c & 0x7fff : (in3[i].c & 255);
+            cmp16(mc_qrv(&qc, treq, td, tr), ASM(mc_qrv)(&qa, treq, td, tr));
+            cmp16(qc.n, qa.n);
+            if ((i & 15) == 15) {
+                qc.nmax = qa.nmax = 1 + (err[i] & 15) % 15;
+                qc.h = qa.h = in3[i].a & 255;
+                qc.n = qa.n = (in3[i].b & 31) - 8;
+            }
+        }
+        TIME(sink = mc_qrv(&qc, 900, 300, 100), cc);
+        TIME(sink = ASM(mc_qrv)(&qa, 900, 300, 100), ca);
+    }
+    row("qrv", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
         for (int16_t i = 0; i < N; i++) {
             frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));

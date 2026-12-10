@@ -1733,6 +1733,56 @@ int main(void)
         if (bad || bursts[0] < 100 || verr[0] > 0.005 || short_on || short_off || bursts[1] != 0)
             fail = 1;
     }
+    /* qrv: random inputs and states against the definition; then treq
+     * ramped 200 -> 1500 -> 200 ticks with +-25 ticks of noise (tdem 300,
+     * tring 100, nmax 10): the off time must end on a valley at or after
+     * treq (or the last valley), and with h = 60 the valley must change
+     * only at the 18 crossings of the ramp, against many with h = 0. */
+    {
+        long bad = 0;
+        uint32_t s = 6061;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_qrv_t q = {1 + PLCG() % 15, (k & 1) ? PLCG() & 0x7fff : PLCG() & 255, PLCG() % 23 - 2, 0};
+            mc_qrv_t o = q;
+            int16_t tr = (k & 2) ? PLCG() & 0x7fff : PLCG() & 1023, td = (k & 4) ? PLCG() & 0x7fff : PLCG() & 1023;
+            int16_t treq = (k & 8) ? PLCG() & 0x7fff : PLCG() & 8191;
+            int16_t t = mc_qrv(&q, treq, td, tr);
+            long tv[16];
+            for (int v = 1; v <= 15; v++)
+                tv[v] = td + tr / 2 + (long)(v - 1) * tr;
+            int n = o.n < 1 ? 1 : o.n > o.nmax ? o.nmax : o.n, kk = o.nmax;
+            for (int v = o.nmax; v >= 1; v--)
+                if (tv[v] >= treq)
+                    kk = v;
+            if (kk > n || (kk < n && treq + o.h <= tv[n - 1]))
+                n = kk;
+            long te = tv[n] > 32767 ? 32767 : tv[n];
+            bad += t != te || q.toff != te || q.n != n;
+        }
+#undef PLCG
+        int changes[2], early = 0, offvalley = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_qrv_t q = {10, run ? 60 : 0, 1, 0};
+            uint32_t s2 = 5;
+            int prev = 1;
+            changes[run] = 0;
+            for (int n = 0; n < 40000; n++) {
+                double r = n < 20000 ? n / 20000.0 : (40000 - n) / 20000.0;
+                s2 = s2 * 1103515245u + 12345u;
+                int treq = (int)lround(200 + 1300 * r) + (int)(s2 >> 16) % 51 - 25;
+                int t = mc_qrv(&q, (int16_t)treq, 300, 100);
+                offvalley += (t - 350) % 100 != 0;
+                early += t < treq && q.n != 10;
+                changes[run] += q.n != prev;
+                prev = q.n;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); ramp with noise: %d valley changes with h 0, %d with h 60 "
+               "(18 crossings), %d early, %d off a valley\n", "qrv", bad, changes[0], changes[1], early, offvalley);
+        if (bad || changes[1] != 18 || changes[0] < 40 || early || offvalley)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

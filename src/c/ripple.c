@@ -1,6 +1,6 @@
 /* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency,
  * interleaved current balance, PSFB phase and dead times, peak current mode
- * duty, burst mode (see mclib.h). */
+ * duty, burst mode, QR valley switching (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -147,4 +147,22 @@ frac16 mc_burst(mc_burst_t *b, frac16 u)
     }
     b->d = b->en ? (u > b->umin ? u : b->umin) : 0;
     return b->d;
+}
+
+static int32_t valley(int16_t v, int16_t tdem, int16_t tring)
+{
+    return (int32_t)tdem + (tring >> 1) + (int32_t)(v - 1) * tring;
+}
+
+int16_t mc_qrv(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring)
+{
+    int16_t n = q->n < 1 ? 1 : q->n > q->nmax ? q->nmax : q->n, k = 1;
+    while (k < q->nmax && valley(k, tdem, tring) < treq)
+        k++;
+    if (k > n || (k < n && (int32_t)treq + q->h <= valley(n - 1, tdem, tring)))
+        n = k;
+    q->n = n;
+    int32_t t = valley(n, tdem, tring);
+    q->toff = t > 32767 ? 32767 : (int16_t)t;
+    return q->toff;
 }
