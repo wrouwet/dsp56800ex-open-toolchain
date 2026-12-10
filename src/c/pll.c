@@ -1,4 +1,4 @@
-/* Grid PLL, DSOGI sequence calculation, zero-crossing frequency meter, grid
+/* Grid PLL, DSOGI sequence calculation, SOGI-FLL, zero-crossing frequency meter, grid
  * protection, slip-mode frequency shift, virtual synchronous generator and
  * angle tracking observer (see mclib.h). */
 #include "mc_internal.h"
@@ -66,6 +66,24 @@ void mc_dsogi(mc_dsogi_t *d, frac16 alpha, frac16 beta)
     d->pos.beta = (frac16)(((int32_t)d->q.alpha + d->f.beta) >> 1);
     d->neg.alpha = (frac16)(((int32_t)d->f.alpha + d->q.beta) >> 1);
     d->neg.beta = (frac16)(((int32_t)d->f.beta - d->q.alpha) >> 1);
+}
+
+frac16 mc_fll(mc_fll_t *s, frac16 v)
+{
+    frac16 wt = sat16(((int32_t)s->w * 25736) >> 13);
+    frac16 d = sat16((int32_t)v - (frac16)(s->al >> 16));
+    sogi(&s->al, &s->be, v, s->k, wt, &s->f, &s->q);
+    frac16 e = mc_q30_to_q15(mc_mul(d, s->q));
+    int64_t a = ((int64_t)s->f * s->f + (int64_t)s->q * s->q) >> 15;
+    frac16 a2 = a > 32767 ? 32767 : (frac16)a;
+    if (a2 < s->amin)
+        a2 = s->amin;
+    s->wi = sat32((int64_t)s->wi - ((2 * (int64_t)s->g * mc_div(e, a2)) >> s->sh));
+    int32_t w = (int32_t)s->wff + (frac16)(s->wi >> 16);
+    w = w > s->wmax ? s->wmax : w;
+    w = w < s->wmin ? s->wmin : w;
+    s->w = (frac16)w;
+    return s->w;
 }
 
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m)

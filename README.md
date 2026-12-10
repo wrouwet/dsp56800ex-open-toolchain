@@ -91,6 +91,7 @@ Built and tested with the open toolchain
 | `mc_spll3` | three-phase grid PLL, synchronous reference frame |
 | `mc_spll1` | single-phase grid PLL: SOGI quadrature generator tuned to the PLL's frequency, then SRF PLL |
 | `mc_dsogi` | positive / negative sequence calculation with a dual SOGI (DSOGI-PNSC): balanced input for a PLL on unbalanced grids, unbalance measurement |
+| `mc_fll` | single-phase SOGI-FLL: grid frequency and a filtered in-phase / quadrature pair without a PLL, loop gain normalised by the amplitude |
 | `mc_zcd` | zero-crossing frequency meter: grid frequency and RoCoF per cycle without a PLL, crossing interpolated to 1/16 sample, noise hysteresis |
 | `mc_gprot` | grid protection: eight voltage / frequency trip windows (OV2, OV1, UV1, UV2, OF2, OF1, UF1, UF2) with clearing times, latched trip bits |
 | `mc_pcmc` | digital peak current mode: duty predicted from the current sampled at the start of the period, with slope compensation (a fraction of the falling slope); predicted peak and next valley |
@@ -206,6 +207,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | spll3 | 895 | 413 |
 | spll1 | 1319 | 467 |
 | dsogi | 1104 | 153 |
+| fll | 1308 | 349 |
 | ato | 835 | 406 |
 | hall (between edges) | 90 | 78 |
 | enc | 79 | 77 |
@@ -328,6 +330,7 @@ host):
 | sinc | exact against the direct convolution with the sinc^3 impulse response (10324 outputs, ndec 1..8, random streams of three densities and all ones through the integrators' wrap); sine of 0.7 through a second-order sigma-delta modulator at OSR 64: error 3.5 LSB rms, 19.3 LSB max (includes the 2.8 LSB droop of sinc^3 at fs / 200) |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |
 | dsogi | exact against the definition (100k random states); unbalanced grid (0.6 positive, 0.2 negative sequence): both sequences within 13 LSB after 3 cycles; 10 % negative-sequence 5th harmonic leaks through by about 12 % of its amplitude (the SOGI's band-pass with k = sqrt 2) |
+| fll | exact against the definition (300k random inputs and states); 10 kHz, g 1024, sh 8: 50 -> 52 Hz within 2 LSB of w (0.3 Hz) after 0.8 cycles, then within 0.8 LSB; 52 -> 48 Hz after 1.1 cycles; amplitude 0.1 at 52 Hz after 2.4 cycles, within 1.2 LSB |
 | spll3 | locks to 0.008 degrees; frequency within 2.2 LSB, also after a 60 degree phase jump |
 
 ## Building and testing

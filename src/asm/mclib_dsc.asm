@@ -3084,6 +3084,65 @@ dsg_one:
         move.w  B1,Y1                   ; q = (be + be') >> 17
         rts
 
+; frac16 mc_fll_asm(mc_fll_t *s, frac16 v)
+; Word offsets: 0 k, 1 g, 2 amin, 3 wmin, 4 wmax, 5 wff, 6 w, 7 f, 8 q,
+; 9 sh, 10 al, 12 be, 14 wi (longs). The SOGI step is dsg_one
+; (mc_dsogi); d and then e wait in R1.
+mc_fll_asm:
+        lsra    R2
+        move.w  Y0,A                    ; v
+        move.w  X:(R2+11),B             ; ah
+        sub     B,A
+        move.w  A,X0                    ; d, saturated
+        move.w  X0,R1
+        move.w  X:(R2+6),X0             ; w
+        move.w  #25736,Y1
+        mpy     X0,Y1,A
+        asl     A
+        asl     A
+        move.w  A,X0                    ; wt, saturated
+        move.w  X:(R2),Y1               ; k
+        adda    #10,R2,R0
+        bsr     dsg_one
+        move.w  Y0,X:(R2+7)             ; f
+        move.w  Y1,X:(R2+8)             ; q
+        move.w  R1,X0
+        mpy     X0,Y1,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X0,R1
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A
+        move.w  A,Y1                    ; a2, saturated
+        move.w  X:(R2+2),X0             ; amin
+        cmp.w   X0,Y1
+        bge     fl_div
+        move.w  X0,Y1
+fl_div: move.w  R1,Y0
+        jsr     mc_div_asm              ; keeps R2
+        move.w  X:(R2+1),X0             ; g
+        mpy     X0,Y0,B
+        move.w  X:(R2+9),X0             ; sh
+        rep     X0
+        asr     B                       ; all 36 bits
+        move.l  X:(R2+14),A             ; wi
+        sub     B,A
+        sat     A,A
+        move.l  A10,X:(R2+14)
+        move.w  A1,Y0
+        move.w  X:(R2+5),A              ; wff
+        add     Y0,A
+        move.w  X:(R2+4),B              ; wmax
+        cmp     B,A
+        ble     fl_lo
+        tfr     B,A
+fl_lo:  move.w  X:(R2+3),B              ; wmin
+        cmp     B,A
+        bge     fl_out
+        tfr     B,A
+fl_out: move.w  A1,Y0
+        move.w  Y0,X:(R2+6)
+        rts
+
 ; int16_t mc_gprot_asm(mc_gprot_t *p, frac16 v, frac16 f)
 ; f kept in R3; trip collects in Y0. gp_over / gp_under: one limit at R0
 ; (word address) for x in X0, bit in Y1; use A, B.

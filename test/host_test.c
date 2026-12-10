@@ -2794,6 +2794,71 @@ int main(void)
         if (bad || sqrt(esum / ne) > 5 || emax > 30)
             fail = 1;
     }
+    /* fll: random inputs and states against the definition written out
+     * again here; then a 50 Hz-nominal FLL at 10 kHz on v = 0.8 cos at
+     * 52 Hz, a step to 48 Hz, and 52 Hz at amplitude 0.1. */
+    {
+        long bad = 0;
+        uint32_t s = 5151;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (int64_t)(x))
+#define S32(x) ((x) > INT32_MAX ? INT32_MAX : (x) < INT32_MIN ? INT32_MIN : (int64_t)(x))
+        for (int k = 0; k < 300000; k++) {
+            int16_t wa = (int16_t)PLCG(), wb = (int16_t)PLCG();
+            mc_fll_t t = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(1 + (PLCG() & 0x7ffe)), wa < wb ? wa : wb,
+                          wa < wb ? wb : wa, (frac16)PLCG(), (frac16)PLCG(), 0, 0, (int16_t)(PLCG() & 15),
+                          (frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG()),
+                          (frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG()),
+                          (frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG())};
+            if (k & 1)
+                t.g = (frac16)(t.g >> 4), t.al >>= 3, t.be >>= 3;
+            if ((k & 255) == 0)
+                t.g = -32768, t.amin = 1, t.sh = 0;
+            mc_fll_t o = t;
+            frac16 v = (frac16)PLCG();
+            frac16 r = mc_fll(&t, v);
+            int64_t wt = S16(((int64_t)o.w * 25736) >> 13), ah = o.al >> 16, bh = o.be >> 16;
+            int64_t d = S16(v - ah), err = S16(((4 * o.k * d) >> 16) - bh);
+            int64_t al = S32(o.al + 2 * wt * err), ah2 = al >> 16;
+            int64_t be = S32(o.be + 2 * wt * ah2), q = (o.be + be) >> 17;
+            int64_t e = S16((d * q) >> 15), a2 = S16((ah2 * ah2 + q * q) >> 15);
+            a2 = a2 < o.amin ? o.amin : a2;
+            int64_t n = mc_div((frac16)e, (frac16)a2);
+            int64_t wi = S32(o.wi - ((2 * o.g * n) >> o.sh));
+            int64_t w = o.wff + (wi >> 16);
+            w = w > o.wmax ? o.wmax : w;
+            w = w < o.wmin ? o.wmin : w;
+            bad += r != w || t.w != w || t.al != al || t.be != be || t.wi != wi || t.f != ah2 || t.q != q;
+        }
+#undef S16
+#undef S32
+#undef PLCG
+        mc_fll_t t = {23170, 1024, 64, 100, 1000, 328, 328, 0, 0, 8, 0, 0, 0};
+        double ph = 0, f = 52, amp = 0.8;
+        int lock[3] = {-1, -1, -1}, wr = 0;
+        double eres[3] = {0, 0, 0};
+        for (int seg = 0; seg < 3; seg++) {
+            f = seg == 1 ? 48 : 52;
+            amp = seg == 2 ? 0.1 : 0.8;
+            double wtrue = 2 * f / 10000 * 32768;
+            for (int n = 0; n < 10000; n++) {
+                ph += 2 * M_PI * f / 10000;
+                wr = mc_fll(&t, (frac16)lround(amp * 32767 * cos(ph)));
+                if (fabs(wr - wtrue) > 2)
+                    lock[seg] = -1;
+                else if (lock[seg] < 0)
+                    lock[seg] = n;
+                if (n >= 5000 && fabs(wr - wtrue) > eres[seg])
+                    eres[seg] = fabs(wr - wtrue);
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); 50 -> 52 Hz: within 2 LSB after %.1f cycles (then %.1f LSB max), "
+               "52 -> 48 Hz: %.1f cycles (%.1f), 52 Hz at 0.1: %.1f cycles (%.1f)\n", "fll", bad,
+               lock[0] * 52 / 1e4, eres[0], lock[1] * 48 / 1e4, eres[1], lock[2] * 52 / 1e4, eres[2]);
+        if (bad || lock[0] < 0 || lock[1] < 0 || lock[2] < 0 || lock[0] > 2000 || lock[1] > 2000 ||
+            eres[0] > 1 || eres[1] > 1 || eres[2] > 2)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

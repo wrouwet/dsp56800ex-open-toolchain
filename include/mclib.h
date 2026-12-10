@@ -1445,6 +1445,33 @@ typedef struct {
 void mc_dsogi(mc_dsogi_t *d, frac16 alpha, frac16 beta);
 void mc_dsogi_asm(mc_dsogi_t *d, frac16 alpha, frac16 beta);
 
+/* Single-phase frequency-locked loop (SOGI-FLL; TI SPLL_1PH_SOGI_FLL,
+ * Rodriguez et al.): the SOGI of mc_spll1, tuned to w, and a loop that
+ * moves w until the SOGI's error is no longer correlated with q. It
+ * gives the grid frequency and a clean in-phase / quadrature pair
+ * without a PLL (the angle is atan2(-q, f) if needed). One step:
+ *   d  = sat(v - ah)                          (SOGI error, before k)
+ *   SOGI step as mc_spll1 with wt = sat((w 25736) >> 13) -> f, q
+ *   e  = sat(d q >> 15),  a2 = max(sat((f f + q q) >> 15), amin)
+ *   wi = sat32(wi - ((2 g mc_div(e, a2)) >> sh))   (normalised by the
+ *                                                   amplitude squared)
+ *   w  = clamp(wff + (wi >> 16), wmin, wmax)
+ * w is the angle per sample (1.0 = pi, as in mc_spll1): 50 Hz at 10 kHz
+ * is 328. amin > 0 keeps the gain bounded when v is missing; sh 0..15.
+ * g 2^-sh sets the speed: at 10 kHz, k sqrt 2 (23170), g 1024, sh 8
+ * lock to a 52 Hz grid from 50 Hz within a cycle; g 8192 is unstable
+ * (a2 normalises the amplitude, so this holds from about v 0.1 up).
+ * Returns w. Word offsets: 0 k, 1 g, 2 amin,
+ * 3 wmin, 4 wmax, 5 wff, 6 w, 7 f, 8 q, 9 sh, 10 al, 12 be, 14 wi
+ * (longs). */
+typedef struct {
+    frac16 k, g, amin, wmin, wmax, wff, w, f, q;
+    int16_t sh;
+    frac32 al, be, wi;
+} mc_fll_t;
+frac16 mc_fll(mc_fll_t *s, frac16 v);
+frac16 mc_fll_asm(mc_fll_t *s, frac16 v);
+
 /* Zero-crossing frequency meter (the frequency part of TI's sine analyzer;
  * grid frequency and its rate of change without a PLL, e.g. for islanding
  * and RoCoF protection). A rising crossing is counted when x reaches 0

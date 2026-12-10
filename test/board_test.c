@@ -625,6 +625,33 @@ int main(void)
     row("dsogi", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_fll_t lc = {23170, 1024, 64, 100, 1000, 328, 328, 0, 0, 8, 0, 0, 0}, la = lc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 v = in2[i].alpha;
+            if ((i & 63) == 13)
+                v = (i & 64) ? 32767 : (frac16)-32768;
+            if ((i & 31) == 0) {
+                lc.k = la.k = in3[i].a;
+                lc.g = la.g = (i & 32) ? in3[i].b : (frac16)-32768;
+                lc.sh = la.sh = err[i] & 15;
+                lc.amin = la.amin = (frac16)(1 + (in3[i].c & 0x7ffe));
+                lc.wmin = la.wmin = (frac16)(err[i] < 0 ? err[i] : -err[i]);
+                lc.wmax = la.wmax = (frac16)(in2[i].beta & 0x7fff);
+            }
+            cmp16(mc_fll(&lc, v), ASM(mc_fll)(&la, v));
+            cmp16(lc.f, la.f);
+            cmp16(lc.q, la.q);
+            cmp16((int16_t)lc.wi, (int16_t)la.wi);
+            cmp16((int16_t)(lc.wi >> 16), (int16_t)(la.wi >> 16));
+            cmp16((int16_t)lc.be, (int16_t)la.be);
+            cmp16((int16_t)(lc.be >> 16), (int16_t)(la.be >> 16));
+        }
+        TIME(sink = mc_fll(&lc, in2[i_].alpha), cc);
+        TIME(sink = ASM(mc_fll)(&la, in2[i_].alpha), ca);
+    }
+    row("fll", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         static frac16 bc[16], ba[16], gc[1], ga[1];
         mc_mavg_t fc = {0, bc, 4, 0}, fa = {0, ba, 4, 0};
         mc_mavg_t hc = {0, gc, 0, 0}, ha = {0, ga, 0, 0};
