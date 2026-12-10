@@ -1140,6 +1140,30 @@ int main(void)
     row("brake", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_prechg_t pc = {16384, 64, 8192, 12, 5, 0, 0, 0}, pa = pc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 v = (i & 1) ? in3[i].a : (frac16)(pc.vlast + (err[i] >> 6));
+            cmp16(mc_prechg(&pc, v), ASM(mc_prechg)(&pa, v));
+            cmp16(pc.st, pa.st);
+            cmp16(pc.cnt, pa.cnt);
+            cmp16(pc.vlast, pa.vlast);
+            if ((i & 15) == 15) {
+                pc.vok = pa.vok = in3[i].b;
+                pc.dvmin = pa.dvmin = in3[i].c >> 4;
+                pc.vmin = pa.vmin = err[i];
+                pc.tmax = pa.tmax = in3[i].a & 31;
+                pc.tset = pa.tset = in3[i].b & 7;
+                pc.st = pa.st = (in3[i].c >> 3) & 3;
+                if ((i & 127) == 127)
+                    pc.cnt = pa.cnt = 32767;
+            }
+        }
+        TIME(sink = mc_prechg(&pc, in3[i_].a), cc);
+        TIME(sink = ASM(mc_prechg)(&pa, in3[i_].a), ca);
+    }
+    row("prechg", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_jid_t jc = {0, 3277, 16, 3, 0, 0, 0, 0, 0, 0, 0, 0}, ja = jc;
         for (int16_t i = 0; i < N; i++) {
             frac16 w = err[i];

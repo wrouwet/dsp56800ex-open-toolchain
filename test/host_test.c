@@ -2621,6 +2621,82 @@ int main(void)
         if (bad || vmax_cool > 0.85 * 1.02 || trip < 0 || !rise || rel < 0)
             fail = 1;
     }
+    /* prechg: random inputs and states against the definition; then a bus
+     * capacitor charged through a resistor from a 0.8 supply (tau 50
+     * calls, noise 7 LSB): the relay must close once, with a step under
+     * (dvmin + 15 LSB of noise in dv) / 0.02 = 0.047; with a bus load that holds it at 0.6 (below vok)
+     * it must end in the fault state after tmax calls with the relay open;
+     * a supply dip to 0.4 while running must open the relay and charge
+     * again. */
+    {
+        long bad = 0;
+        uint32_t s = 7311;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_prechg_t p = {(frac16)PLCG(), (frac16)(PLCG() >> 4), (frac16)PLCG(), PLCG() & 31, PLCG() & 15,
+                             PLCG() & 3, (k & 7) ? PLCG() & 31 : 32767, (frac16)PLCG()};
+            mc_prechg_t o = p;
+            frac16 v = (k & 3) ? (frac16)PLCG() : (frac16)(o.vlast + (PLCG() >> 6));
+            int r = mc_prechg(&p, v);
+            long dv = (long)v - o.vlast;
+            dv = dv > 32767 ? 32767 : dv < -32768 ? -32768 : dv;
+            int cnt = o.cnt < 32767 ? o.cnt + 1 : 32767, st = o.st;
+            if (st == 0) {
+                if (v >= o.vok && dv < o.dvmin)
+                    st = 1, cnt = 0;
+                else if (cnt >= o.tmax)
+                    st = 3;
+            } else if (st == 1) {
+                if (cnt >= o.tset)
+                    st = 2;
+            } else if (st == 2 && v < o.vmin)
+                st = 0, cnt = 0;
+            bad += r != (st == 1 || st == 2) || p.st != st || p.cnt != cnt || p.vlast != v;
+        }
+#undef PLCG
+        uint32_t s2 = 99;
+        double step = 0, sag_step = 0;
+        int closes = 0, tclose = -1, fault_st = -1, fault_n = -1, sag_open = 0, sag_closes = 0;
+        for (int run = 0; run < 3; run++) {
+            mc_prechg_t p = {FRAC16(0.68), 16, FRAC16(0.5), 500, 20, 0, 0, 0};
+            double v = 0, load = run == 1 ? 0.02 * 0.8 / 0.6 - 0.02 : 0;
+            int relay = 0;
+            for (int n = 0; n < 4000; n++) {
+                double vs = run == 2 && n >= 2000 && n < 2100 ? 0.4 : 0.8;
+                if (relay)
+                    v = vs;
+                else
+                    v += 0.02 * (vs - v) - load * v;
+                s2 = s2 * 1103515245u + 12345u;
+                double vm = v + ((int)(s2 >> 16 & 15) - 7.5) / 32768;
+                int r = mc_prechg(&p, (frac16)lround(vm * 32768));
+                if (r && !relay) {
+                    if (run == 0) {
+                        closes++;
+                        step = fmax(step, vs - v);
+                        tclose = n;
+                    } else if (run == 2) {
+                        sag_closes++;
+                        if (n > 2000)
+                            sag_step = fmax(sag_step, vs - v);
+                    }
+                }
+                if (!r && relay && run == 2 && n >= 2000)
+                    sag_open++;
+                relay = r;
+                if (run == 1 && p.st == 3 && fault_n < 0)
+                    fault_n = n;
+            }
+            if (run == 1)
+                fault_st = p.st * 10 + relay;
+        }
+        printf("%-14s %ld mismatches (300k random); relay closed once (%d) after %d calls, step %.4f of 0.8; "
+               "loaded bus: fault after %d calls (st %d); supply dip: opened %d, closed again with step %.4f\n",
+               "prechg", bad, closes, tclose, step, fault_n, fault_st / 10, sag_open, sag_step);
+        if (bad || closes != 1 || step > 0.047 || fault_st != 30 || fault_n != 499 || sag_open != 1 ||
+            sag_closes != 2 || sag_step > 0.047)
+            fail = 1;
+    }
     /* zcd: a 0.5 amplitude sine sampled at 10 kHz, f in units of 100 Hz
      * (k = 16 fs 2^15 / 100). 50.3 Hz (198.8 samples): f within the 1/16-sample bound; with
      * noise (0.02, which moves each crossing by up to 0.6 samples): one

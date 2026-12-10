@@ -1309,6 +1309,32 @@ typedef struct {
 frac16 mc_brake(mc_brake_t *b, frac16 vdc);
 frac16 mc_brake_asm(mc_brake_t *b, frac16 vdc);
 
+/* DC-bus precharge (soft charge through a resistor, then the bypass relay;
+ * the precharge sequence of TI's and NXP's motor-drive and on-board
+ * charger reference designs). Called at a slow rate (for example 1 kHz)
+ * with the bus voltage vdc:
+ *   dv = sat16(vdc - vlast), vlast = vdc, cnt = min(cnt + 1, 32767)
+ *   st 0 charging:  vdc >= vok and dv < dvmin    -> st 1, cnt 0
+ *                   else cnt >= tmax              -> st 3
+ *   st 1 closing:   cnt >= tset                   -> st 2
+ *   st 2 running:   vdc < vmin                    -> st 0, cnt 0
+ *   st 3 fault:     latched (the caller clears st to retry)
+ * The bus counts as charged when it is above vok and has stopped rising
+ * (dv below dvmin per call), so a weak supply or a heavy load on the bus
+ * ends in the fault state after tmax calls instead of closing the relay
+ * on a large voltage step. tset covers the relay's closing time: the
+ * inverter must stay off until st is 2. A bus that sags below vmin opens
+ * the relay and charges again. Returns the relay command (st 1 or 2).
+ * Word offsets: 0 vok, 1 dvmin, 2 vmin, 3 tmax, 4 tset, 5 st, 6 cnt,
+ * 7 vlast. */
+typedef struct {
+    frac16 vok, dvmin, vmin;
+    int16_t tmax, tset, st, cnt;
+    frac16 vlast;
+} mc_prechg_t;
+int16_t mc_prechg(mc_prechg_t *p, frac16 vdc);
+int16_t mc_prechg_asm(mc_prechg_t *p, frac16 vdc);
+
 /* Inertia identification (as in TI InstaSPIN's and NXP MCAT's mechanical
  * parameter identification): with the speed loop open, the torque
  * reference alternates between tb + tq and tb - tq for n samples each; a

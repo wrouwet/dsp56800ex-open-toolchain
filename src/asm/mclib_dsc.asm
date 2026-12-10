@@ -3539,6 +3539,76 @@ bu_out:
         move.w  Y0,X:(R2+8)
         rts
 
+; int16_t mc_prechg_asm(mc_prechg_t *p, frac16 vdc)
+; mc_prechg_t, word offsets: 0 vok, 1 dvmin, 2 vmin, 3 tmax, 4 tset, 5 st,
+; 6 cnt, 7 vlast. Y0 vdc, Y1 dv, X0 cnt.
+mc_prechg_asm:
+        lsra    R2
+        move.w  Y0,A
+        move.w  X:(R2+7),B              ; vlast
+        sub     B,A
+        move.w  A,Y1                    ; dv, saturated
+        move.w  Y0,X:(R2+7)
+        move.w  X:(R2+6),X0             ; cnt
+        cmp.w   #32767,X0
+        bge     pc_sat
+        add.w   #1,X0
+pc_sat:
+        move.w  X:(R2+5),A              ; st
+        tst     A
+        bne     pc_n0
+        move.w  Y0,A
+        move.w  X:(R2),B                ; vok
+        cmp     B,A
+        blt     pc_t0
+        move.w  Y1,A
+        move.w  X:(R2+1),B              ; dvmin
+        cmp     B,A
+        bge     pc_t0
+        move.w  #1,X:(R2+5)
+        clr.w   X0
+        bra     pc_out
+pc_t0:
+        move.w  X0,A
+        move.w  X:(R2+3),B              ; tmax
+        cmp     B,A
+        blt     pc_out
+        move.w  #3,X:(R2+5)
+        bra     pc_out
+pc_n0:
+        move.w  #1,B
+        cmp     B,A
+        bne     pc_n1
+        move.w  X0,A
+        move.w  X:(R2+4),B              ; tset
+        cmp     B,A
+        blt     pc_out
+        move.w  #2,X:(R2+5)
+        bra     pc_out
+pc_n1:
+        move.w  #2,B
+        cmp     B,A
+        bne     pc_out
+        move.w  Y0,A
+        move.w  X:(R2+2),B              ; vmin
+        cmp     B,A
+        bge     pc_out
+        move.w  #0,X:(R2+5)
+        clr.w   X0
+pc_out:
+        move.w  X0,X:(R2+6)
+        clr.w   Y0
+        move.w  X:(R2+5),A
+        move.w  #1,B
+        cmp     B,A
+        blt     pc_ret
+        move.w  #2,B
+        cmp     B,A
+        bgt     pc_ret
+        move.w  #1,Y0
+pc_ret:
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

@@ -1,4 +1,5 @@
-/* Power measurement, droop, CC/CV, I^2 t, brake chopper (see mclib.h). */
+/* Power measurement, droop, CC/CV, I^2 t, brake chopper, DC-bus precharge
+ * (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -92,4 +93,26 @@ frac16 mc_brake(mc_brake_t *b, frac16 vdc)
     frac16 p = mc_q30_to_q15(mc_mul(d, mc_q30_to_q15(mc_mul(vdc, vdc))));
     b->heat = (frac32)((uint32_t)b->heat + (uint32_t)(2 * (int64_t)b->kth * (frac16)(p - hh)));
     return d;
+}
+
+int16_t mc_prechg(mc_prechg_t *p, frac16 vdc)
+{
+    int32_t dv = (int32_t)vdc - p->vlast;
+    dv = dv > 32767 ? 32767 : dv < -32768 ? -32768 : dv;
+    p->vlast = vdc;
+    if (p->cnt < 32767)
+        p->cnt++;
+    if (p->st == 0) {
+        if (vdc >= p->vok && dv < p->dvmin)
+            p->st = 1, p->cnt = 0;
+        else if (p->cnt >= p->tmax)
+            p->st = 3;
+    } else if (p->st == 1) {
+        if (p->cnt >= p->tset)
+            p->st = 2;
+    } else if (p->st == 2) {
+        if (vdc < p->vmin)
+            p->st = 0, p->cnt = 0;
+    }
+    return p->st == 1 || p->st == 2;
 }
