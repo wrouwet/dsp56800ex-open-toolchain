@@ -1438,6 +1438,25 @@ frac16 mc_ttpfc_asm(mc_ttpfc_t *t, frac16 vac, frac16 d);
 frac16 mc_dab_phase(frac16 p);
 frac16 mc_dab_phase_asm(frac16 p);
 
+/* Dual active bridge, extended phase shift (TI / Infineon DAB at voltage
+ * mismatch): the bridge with the higher voltage gets an inner shift D1
+ * (its pulses shortened to 1 - D1 of a half period), the other stays a
+ * square wave shifted by D2 from the first bridge's leading leg. With
+ * D1 = 1 - m (m = the lower voltage over the higher, reflected) the
+ * volt-seconds match, which cuts the circulating current at light load.
+ * Power in units of the single-phase-shift maximum, D in half periods:
+ *   D2 >= D1:  p = 4 (D2 (1 - D2) - D1 (1 + D1 - 2 D2) / 2)
+ *   D2 <  D1:  p = 2 (2 D2 - D1 + D1^2 - 2 D1 D2)
+ * Integer form (1 = 32768): a = min(|p|, 32767), d1 = 32768 - m;
+ *   2 d1^2 + 65536 a > 2^31 (beyond 1 - D1^2): d1 = mc_sqrt((32768 - a) 65536),
+ *   q = 32768 - d1, e = floor(d1 q / 2^15),
+ *   a >= 2 e: d2 = (32768 + d1 - mc_sqrt(clamp(2^31 - 2 d1^2 - 65536 a))) >> 1
+ *   else:     d2 = mc_div((a + 2 e) >> 2, q),
+ * (clamp to 0 .. 2^31 - 1), d2 negated for p < 0. Writes d1 (Q15 of a half
+ * period), returns d2 (the sign gives the direction). m 1 .. 32767. */
+frac16 mc_dabeps(frac16 *d1, frac16 p, frac16 m);
+frac16 mc_dabeps_asm(frac16 *d1, frac16 p, frac16 m);
+
 /* LLC resonant converter: switching period from the voltage controller and
  * burst mode at light load (TI DigitalPower LLC, Infineon ICL5102 style).
  * The controller output u asks for gain: more gain is a lower frequency,

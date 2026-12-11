@@ -2103,6 +2103,89 @@ dab_done:
         suba    #2,SP
         rts
 
+; frac16 mc_dabeps_asm(frac16 *d1, frac16 p, frac16 m)
+; Frame: X:(SP) p, (SP-1) a, (SP-2) d1, (SP-3) q. mc_sqrt_asm and
+; mc_div_asm leave R2 alone.
+mc_dabeps_asm:
+        lsra    R2
+        adda    #4,SP
+        move.w  Y0,X:(SP)               ; p
+        move.w  Y0,B
+        abs     B
+        move.w  B,X0                    ; a, saturated
+        move.w  X0,X:(SP-1)
+        clr     A
+        move.w  #$4000,A1
+        asl     A                       ; 32768 << 16
+        sub     Y1,A
+        move.w  A1,Y0                   ; d1 = 32768 - m
+        mpy     Y0,Y0,A                 ; 2 d1^2
+        move.w  X0,B
+        add     B,A                     ; + 65536 a
+        clr     B
+        move.w  #$4000,B1
+        asl     B                       ; 2^31
+        cmp     B,A
+        ble     eps_d1
+        move.w  X0,A
+        sub     A,B                     ; (32768 - a) 65536
+        tfr     B,A
+        jsr     mc_sqrt_asm             ; d1 = sqrt(1 - a)
+eps_d1:
+        move.w  Y0,X:(R2)
+        move.w  Y0,X:(SP-2)
+        clr     A
+        move.w  #$4000,A1
+        asl     A
+        sub     Y0,A
+        move.w  A1,X0                   ; q = 32768 - d1
+        move.w  X0,X:(SP-3)
+        mpy     Y0,X0,A                 ; A1 = e
+        move.w  A1,X0
+        move.w  X0,A
+        asl     A                       ; 2 e << 16
+        move.w  X:(SP-1),B              ; a << 16
+        cmp     A,B
+        blt     eps_light
+        mpy     Y0,Y0,B                 ; 2 d1^2
+        clr     A
+        move.w  #$4000,A1
+        asl     A                       ; 2^31
+        sub     B,A
+        move.w  X:(SP-1),B
+        sub     B,A                     ; - 65536 a
+        move.l  #2147483647,B
+        cmp     B,A
+        tgt     B,A
+        jsr     mc_sqrt_asm             ; s
+        clr     A
+        move.w  #$4000,A1
+        asl     A
+        move.w  X:(SP-2),B              ; d1
+        add     B,A
+        move.w  Y0,B
+        sub     B,A
+        asr     A                       ; (32768 + d1 - s) / 2
+        move.w  A1,Y0
+        bra     eps_sign
+eps_light:
+        add     B,A                     ; (a + 2 e) << 16
+        asr     A
+        asr     A
+        move.w  A1,Y0                   ; floor((a + 2 e) / 4)
+        move.w  X:(SP-3),Y1             ; q
+        jsr     mc_div_asm
+eps_sign:
+        move.w  X:(SP),X0
+        tst.w   X0
+        bge     eps_done
+        move.w  Y0,A
+        neg     A
+        move.w  A1,Y0
+eps_done:
+        suba    #4,SP
+        rts
+
 ; frac16 mc_mtpa_asm(frac16 k, frac16 iq)
 ; k in Y0, iq in Y1.
 mc_mtpa_asm:

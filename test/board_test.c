@@ -1860,6 +1860,26 @@ int main(void)
     row("dab_phase", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            frac16 m = (frac16)(rnd() & 0x7fff), p = rnd(), dc, da;
+            if (m == 0)
+                m = 1;
+            if (i & 1)
+                p >>= 3;
+            if ((i & 63) == 9)
+                p = (frac16)-32768, m = 1;
+            if ((i & 63) == 10)
+                p = 0, m = 32767;
+            cmp16(mc_dabeps(&dc, p, m), ASM(mc_dabeps)(&da, p, m));
+            cmp16(dc, da);
+        }
+        frac16 dc, da;
+        TIME(sink = mc_dabeps(&dc, 16384, 16384), cc);
+        TIME(sink = ASM(mc_dabeps)(&da, 16384, 16384), ca);
+    }
+    row("dabeps", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_llc_t lc = {1500, 20000, -3000, 4000, 0, 0}, la = lc;
         for (int16_t i = 0; i < N; i++) {
             frac16 u = err[i] >> (i & 7);

@@ -4222,6 +4222,62 @@ int main(void)
         if (bad || fin[1] > 0.6 || pk[1] > 0.5 * pk[0] || exact != 0 || ipre > 0.15)
             fail = 1;
     }
+    /* dabeps: every p for 64 voltage ratios against the definition in
+     * double; the power of the returned D1, D2 (the closed forms, checked
+     * against a waveform simulation) within 10 LSB of |p| (dp / dD2 reaches
+     * 4, so each LSB truncated off d2 costs up to 4 in p); then the rms
+     * inductor current from a simulated waveform against single phase
+     * shift at m 0.5, p 0.1 (must be 30 % lower). */
+    {
+        long bad = 0;
+        double perr = 0;
+        for (int mi = 0; mi < 64; mi++) {
+            int m = mi == 0 ? 1 : mi == 63 ? 32767 : mi * 512 + 37;
+            for (long p = -32768; p <= 32767; p += 3) {
+                frac16 d1;
+                frac16 y = mc_dabeps(&d1, (frac16)p, (frac16)m);
+                long long a = p < 0 ? -p : p;
+                a = a > 32767 ? 32767 : a;
+                long long e1 = 32768 - m;
+                if (2.0 * e1 * e1 + 65536.0 * a > 2147483648.0)
+                    e1 = (long long)floor(sqrt((double)(32768 - a) * 32768));
+                long long q = 32768 - e1, e = e1 * q >> 15, e2;
+                if (a >= 2 * e) {
+                    double t = 2147483648.0 - 2.0 * e1 * e1 - 65536.0 * a;
+                    t = t > 2147483647.0 ? 2147483647.0 : t < 0 ? 0 : t;
+                    e2 = (32768 + e1 - (long long)floor(sqrt(floor(t / 2)))) >> 1;
+                } else {
+                    e2 = (long long)trunc(((a + 2 * e) >> 2) * 32768.0 / q);
+                }
+                bad += d1 != e1 || y != (p < 0 ? -e2 : e2);
+                double D1 = d1 / 32768.0, D2 = abs(y) / 32768.0;
+                double P = D2 >= D1 ? 4 * (D2 * (1 - D2) - D1 * (1 + D1 - 2 * D2) / 2)
+                                    : 2 * (2 * D2 - D1 + D1 * D1 - 2 * D1 * D2);
+                if (p != -32768)
+                    perr = fmax(perr, fabs(P * 32768 - (double)a));
+            }
+        }
+        double rr[2];
+        for (int k = 0; k < 2; k++) {
+            frac16 d1 = 0, d2 = mc_dab_phase(3277);
+            if (k)
+                d2 = mc_dabeps(&d1, 3277, 16384);
+            double D1 = d1 / 32768.0, D2 = d2 / 32768.0, cur = 0, s1 = 0, s2 = 0;
+            for (int n = 0; n < 20000; n++) {
+                double t = n / 20000.0, tp = fmod(t, 1.0), ts = fmod(t - D2 / 2 + 1, 1.0);
+                double vp = tp < D1 / 2 ? 0 : tp < 0.5 ? 1 : tp < 0.5 + D1 / 2 ? 0 : -1;
+                double vs = ts < 0.5 ? 0.5 : -0.5;
+                s1 += cur, s2 += cur * cur;
+                cur += (vp - vs) / 20000;
+            }
+            rr[k] = sqrt(s2 / 20000 - (s1 / 20000) * (s1 / 20000));
+        }
+        printf("%-14s %ld mismatches (64 ratios x 21846 powers); power of D1, D2 within %.1f LSB of |p|; m 0.5, "
+               "p 0.1: rms current %.4f single phase shift, %.4f extended (%.0f %% lower)\n", "dabeps", bad, perr,
+               rr[0], rr[1], 100 * (1 - rr[1] / rr[0]));
+        if (bad || perr > 10 || rr[1] > 0.7 * rr[0])
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

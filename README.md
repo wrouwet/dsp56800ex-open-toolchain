@@ -95,6 +95,7 @@ Built and tested with the open toolchain
 | `mc_pfccap` | PFC input (X) capacitor current compensation: C dv/dt of the line voltage taken out of the inductor current reference, so the line current stays in phase at light load |
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
+| `mc_dabeps` | dual active bridge extended phase shift: inner shift on the higher-voltage bridge matched to the voltage ratio, outer shift for the power (both power regions), lower circulating current at voltage mismatch |
 | `mc_llc` | LLC resonant converter: switching period from the voltage loop, burst mode with hysteresis at light load |
 | `mc_srllc` | LLC synchronous-rectifier timing: SR on-time creeps up on the end of conduction from the body-diode time, backs off at once after a current reversal, clamped to half the period minus dead time; enable with hysteresis on the load |
 | `mc_psfb` | phase-shifted full bridge: phase shift from the controller, leading- and lagging-leg dead times that follow the load, synchronous-rectifier enable with hysteresis |
@@ -231,6 +232,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pfccap | 63 | 58 |
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
+| dabeps | 779 | 444 |
 | llc | 49 | 50 (the compiler finds essentially the same code) |
 | srllc | 73 | 66 |
 | psfb | 88 | 74 |
@@ -354,6 +356,7 @@ host):
 | pfccap | exact against the definition (300k random inputs and states); 50 Hz line at 20 kHz, X capacitor current 0.02 peak, ideal current loop: power factor 0.9290 -> 0.9929 at iref 0.05, 0.9951 -> 0.9999 at iref 0.2 |
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
+| dabeps | exact against the definition (64 voltage ratios x 21846 powers); power of the returned D1, D2 (closed forms checked against a waveform simulation) within 8.4 LSB of p; m 0.5, p 0.1: rms inductor current 47 % lower than single phase shift (0.0382 vs 0.0727) |
 | llc | period exact for every u; a slow pass down and up through the burst band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
 | srllc | exact against the definition (300k random inputs and states); simulated secondary (900 ticks of conduction, kup 2, tgt 4): within tgt + kup of the end after 522 calls, no reversal; conduction 10 % shorter: three reversals (ceil(90 / kdn 40)), then none; off at the first call below ioff |
 | psfb | phase and both dead times exact for every u and il (negative dead-time spans); a slow pass down and up through the rectifier band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |

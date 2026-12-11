@@ -1,5 +1,6 @@
 /* DC-bus ripple elimination, PFC current reference, DAB phase, LLC frequency,
- * interleaved current balance, PSFB phase and dead times, peak current mode
+ * DAB extended phase shift, interleaved current balance, PSFB phase and
+ * dead times, peak current mode
  * duty, burst mode, QR valley switching, phase shedding, LLC synchronous
  * rectifier timing, PFC duty feedforward, PFC input capacitor current
  * compensation (see mclib.h). */
@@ -40,6 +41,27 @@ frac16 mc_dab_phase(frac16 p)
     frac16 s = mc_sqrt(x > 0x7fffffff ? 0x7fffffff : (frac32)x);
     frac16 ph = (frac16)((32768 - s) >> 1);
     return p < 0 ? (frac16)-ph : ph;
+}
+
+frac16 mc_dabeps(frac16 *d1o, frac16 p, frac16 m)
+{
+    int32_t a = p < 0 ? -(int32_t)p : p;
+    if (a > 32767)
+        a = 32767;
+    int32_t d1 = 32768 - (int32_t)m;
+    if (2 * (int64_t)d1 * d1 + (int64_t)a * 65536 > ((int64_t)1 << 31))
+        d1 = mc_sqrt((frac32)((32768 - a) * 65536L));
+    *d1o = (frac16)d1;
+    int32_t q = 32768 - d1;
+    int32_t e = (d1 * q) >> 15;
+    int32_t d2;
+    if (a >= 2 * e) {
+        int64_t t = ((int64_t)1 << 31) - 2 * (int64_t)d1 * d1 - (int64_t)a * 65536;
+        d2 = (32768 + d1 - mc_sqrt(t > 0x7fffffff ? 0x7fffffff : t < 0 ? 0 : (frac32)t)) >> 1;
+    } else {
+        d2 = mc_div((frac16)((a + 2 * e) >> 2), (frac16)q);
+    }
+    return (frac16)(p < 0 ? -d2 : d2);
 }
 
 frac16 mc_ttpfc(mc_ttpfc_t *t, frac16 vac, frac16 d)
