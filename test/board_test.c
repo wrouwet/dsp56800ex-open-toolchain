@@ -2072,6 +2072,28 @@ int main(void)
     row("rc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 tgc[64], tga[64];
+        for (int16_t i = 0; i < N; i++) {
+            mc_cog_t c = {(int16_t)((i & 7) == 7 ? 0 : i & 7), (frac16)(err[i] & 0x7fff), tgc}, a = c;
+            a.tab = tga;
+            if ((i & 31) == 0)
+                for (int16_t k = 0; k < 64; k++)
+                    tgc[k] = tga[k] = in3[(i + k) & (N - 1)].c;
+            uint16_t th = (uint16_t)in3[i].a;
+            cmp16(mc_cog(&c, th, in3[i].b), ASM(mc_cog)(&a, th, in3[i].b));
+            for (int16_t k = 0; k < 64; k += 9)
+                cmp16(tgc[k], tga[k]);
+        }
+        for (int16_t k = 0; k < 64; k++)
+            cmp16(tgc[k], tga[k]);
+        mc_cog_t c = {6, 4000, tgc}, a = c;
+        a.tab = tga;
+        TIME(sink = mc_cog(&c, (uint16_t)in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_cog)(&a, (uint16_t)in3[i_].a, in3[i_].b), ca);
+    }
+    row("cog", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;

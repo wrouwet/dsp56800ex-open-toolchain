@@ -4288,6 +4288,56 @@ scv_ret:
         suba    #4,SP
         rts
 
+; frac16 mc_cog_asm(const mc_cog_t *c, uint16_t theta, frac16 e)
+; mc_cog_t, word offsets: 0 n, 1 g, 2 tab (long, byte address). R0 =
+; &tab[i], R1 = &tab[i1]; N keeps e. The interpolation is mc_lut1d's.
+mc_cog_asm:
+        lsra    R2
+        move.w  Y1,N                    ; e
+        move.w  X:(R2),X0               ; n
+        move.w  #16,A
+        sub     X0,A                    ; 16 - n
+        move.w  Y0,B
+        lsrr.w  A,B                     ; i
+        tst.w   X0
+        bne     cog_i
+        clr     B                       ; n = 0: i = 0
+cog_i:
+        move.w  B1,R3
+        move.w  #1,Y1
+        asll.w  X0,Y1
+        dec.w   Y1                      ; 2^n - 1
+        asll.w  X0,Y0                   ; f
+        move.w  Y1,B
+        move.w  R3,X0
+        add.w   #1,X0
+        and.w   B,X0                    ; i1
+        move.l  X:(R2+2),R1
+        lsra    R1
+        tfra    R1,R0
+        adda    R3,R0                   ; &tab[i]
+        move.w  X0,R3
+        adda    R3,R1                   ; &tab[i1]
+        move.w  X:(R2+1),X0             ; g
+        move.w  N,Y1
+        mpy     Y1,X0,A                 ; 2 g e
+        move.w  X:(R0),B
+        add     A,B
+        move.w  B,Y1                    ; t0, saturated
+        move.w  Y1,X:(R0)
+        move.w  X:(R1),X0               ; t1
+        bfchg   #$8000,Y0               ; fs
+        mpy     X0,Y0,A                 ; 2 t1 fs
+        mac     -Y1,Y0,A                ; - 2 t0 fs
+        move.w  X0,B
+        add     B,A
+        move.w  Y1,B
+        sub     B,A                     ; 2 (t1 - t0) f
+        asr     A
+        add     B,A
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_fir_asm(mc_fir_t *f, frac16 x)
 ; mc_fir_t, word offsets: 0 c (long), 2 buf (long), 4 n, 5 idx. R0 walks
 ; the delay line and R3 the coefficients (the second parallel read must

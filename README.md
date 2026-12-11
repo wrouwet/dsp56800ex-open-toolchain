@@ -33,6 +33,7 @@ Built and tested with the open toolchain
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_rc` | plug-in repetitive controller: internal model of every harmonic of an N-sample period, zero-phase Q filter, phase lead, caller-supplied delay buffer |
+| `mc_cog` | cogging torque compensation by angle (ST / Infineon / TI servo examples, angle-based repetitive control): 2^n-bin feedforward table over one turn, learned from the speed controller output, interpolated between bins |
 | `mc_iir1` | first-order IIR filter (Q14 coefficients) |
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_framp` | flex ramp (GFLIB_FlexRamp): reaches each new target in n calls, step computed once per target change, steepest step limited |
@@ -158,6 +159,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pi | 495 | 88 |
 | pr | 655 | 82 |
 | rc | 468 | 169 |
+| cog | 98 | 79 |
 | iir1 | 89 | 41 |
 | ramp | 49 | 39 |
 | framp | 659 | 600 |
@@ -298,6 +300,7 @@ host):
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |
 | pr | resonance at 200.10 samples per period for 200.08 expected (50 Hz at 10 kHz), amplitude x 1.0001 after 20 periods; closed loop with a first-order plant: steady error 0.0006 at 50 Hz and 0.0004 after a change to 60 Hz (P alone: 0.34); output and states stay within lim |
 | rc | exact against the definition (100k random buffers, lengths, leads and states); voltage loop with a first-order plant and a 5th + 7th + 11th harmonic disturbance (200 samples per period): RMS error 0.0035 after 100 periods against 0.22 with P only (63x lower) |
+| cog | exact against the definition (300k random tables, angles and errors, n 0..15, saturating bins); speed loop on a rotor with 6th and 12th harmonic cogging (0.05, 0.02) and friction, 64 bins, g 4000: speed ripple 56 % of speed without learning, 0.76 % after 300 turns (74x lower) |
 | revup | exact: the speed reaches the target after ceil(W / acc) samples on the ramp, the angle is the exact sum (and the double integral, wrapped); reverses to a negative target |
 | amerge | exact against the definition (300k inputs); lam 0 gives a, 32767 b within 1 LSB; across the wrap it takes the short way |
 | iir1, ema | within the expected truncation of the fixed-point recursion |

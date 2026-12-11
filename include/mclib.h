@@ -341,6 +341,26 @@ typedef struct {
 frac16 mc_rc(mc_rc_t *r, frac16 *buf, frac16 e);
 frac16 mc_rc_asm(mc_rc_t *r, frac16 *buf, frac16 e);
 
+/* Cogging torque compensation by angle (ST / Infineon / TI servo examples,
+ * angle-based repetitive control): a table of 2^n bins over one turn
+ * (theta 0..65535) holds the feedforward torque; each call first learns
+ * the bin theta falls in from e (the speed controller's output, which
+ * carries what the table does not cancel yet), then returns the table
+ * interpolated between that bin and the next (wrapping):
+ *   i = theta >> (16 - n) (0 for n = 0), i1 = (i + 1) mod 2^n,
+ *   f = (theta << n) mod 2^16,
+ *   tab[i] = sat16(tab[i] + floor(2 g e / 2^16)),
+ *   y = tab[i] + floor((tab[i1] - tab[i]) f / 2^16).
+ * g = 0 freezes the table. n 0..15, g 0..32767. Word offsets: 0 n, 1 g,
+ * 2 tab (long, a byte address). */
+typedef struct {
+    int16_t n;
+    frac16 g;
+    frac16 *tab;
+} mc_cog_t;
+frac16 mc_cog(const mc_cog_t *c, uint16_t theta, frac16 e);
+frac16 mc_cog_asm(const mc_cog_t *c, uint16_t theta, frac16 e);
+
 /* ---- filters (GDFLIB_FilterIIR1 / TI DCL_DF11) ---- */
 /* First-order IIR: y = b0 x + b1 x1 + a1 y1, coefficients Q15 / 2
  * (b0, b1, a1 as Q14: |coefficient| < 2), state Q15. */

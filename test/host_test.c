@@ -3715,6 +3715,62 @@ int main(void)
         if (bad || !m.done || worst > 0.0003 || abs(m.vdt - 983) > 20)
             fail = 1;
     }
+    /* cog: random tables, angles and errors against the definition; then
+     * a speed loop (PI) on a rotor with cogging torque 0.05 sin 6 th +
+     * 0.02 sin(12 th + 1) and friction 0.01, 500 samples per turn, 64 bins
+     * learning from the PI output with g 4000: after 300 turns the speed
+     * ripple must be at least 30x lower than with g 0. */
+    {
+        long bad = 0;
+        uint32_t s = 9595;
+        static frac16 tab[1 << 15], tw[1 << 15];
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            int n = (k & 7) == 0 ? 0 : (k & 1) ? PLCG() % 16 : 1 + PLCG() % 4;
+            int nb = 1 << n;
+            mc_cog_t c = {(int16_t)n, (frac16)(PLCG() & 0x7fff), tab};
+            uint16_t th = (uint16_t)PLCG();
+            int i = n ? th >> (16 - n) : 0, i1 = (i + 1) % nb;
+            tab[i] = (frac16)PLCG(), tab[i1] = (frac16)((k & 2) ? PLCG() : tab[i] + (PLCG() & 0xff) - 128);
+            if (k & 4)
+                tab[i] = (frac16)((PLCG() & 1) ? 32767 - (PLCG() & 0xff) : -32768 + (PLCG() & 0xff));
+            tw[i] = tab[i], tw[i1] = tab[i1];
+            frac16 e = (frac16)PLCG();
+            frac16 y = mc_cog(&c, th, e);
+            long t = tw[i] + (long)floor(2.0 * c.g * e / 65536);
+            tw[i] = (frac16)(t > 32767 ? 32767 : t < -32768 ? -32768 : t);
+            double f = (double)(uint16_t)(th << n);
+            long want = tw[i] + (long)floor((double)(tw[i1] - tw[i]) * f / 65536);
+            bad += y != want || tab[i] != tw[i] || tab[i1] != tw[i1];
+        }
+#undef PLCG
+        double rip[2];
+        for (int run = 0; run < 2; run++) {
+            memset(tab, 0, 64 * sizeof tab[0]);
+            mc_cog_t c = {6, (frac16)(run ? 4000 : 0), tab};
+            double th = 0, w = 0.002, integ = 0;
+            for (int rev = 0; rev < 300; rev++) {
+                double wmin = 1, wmax = -1;
+                for (int k = 0; k < 500; k++) {
+                    double e = 0.002 - w;
+                    integ += 0.02 * 100 * e;
+                    double pi = fmax(-0.9, fmin(0.9, 100 * e + integ));
+                    frac16 ff = mc_cog(&c, (uint16_t)(th * 65536), (frac16)lrint(pi * 32767));
+                    double tc = 0.05 * sin(2 * M_PI * 6 * th) + 0.02 * sin(2 * M_PI * 12 * th + 1) + 0.01;
+                    w += 0.002 * (pi + ff / 32768.0 - tc);
+                    th += w;
+                    th -= floor(th);
+                    wmin = fmin(wmin, w), wmax = fmax(wmax, w);
+                }
+                rip[run] = wmax - wmin;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); cogging 0.05 / 0.02 at 6th / 12th, 64 bins: speed ripple %.2f %% of "
+               "speed without learning, %.3f %% after 300 turns (%.0fx lower)\n", "cog", bad, 100 * rip[0] / 0.002,
+               100 * rip[1] / 0.002, rip[0] / rip[1]);
+        if (bad || rip[0] / rip[1] < 30)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
