@@ -928,6 +928,31 @@ typedef struct {
 frac16 mc_rse(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
 frac16 mc_rse_asm(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
 
+/* Inductance identification (NXP motor parameter identification, ST
+ * motor profiler, TI InstaSPIN Ls ID): returns a square-wave voltage +-u
+ * (u 0..32767, +u first) of nh calls per half period (nh >= 1), and at
+ * the end of each half period takes the current step d = i - iprev since
+ * the last one. After nskip half periods (the offset settles) it sums |d|
+ * over 2^sh more, then
+ *   avg = min(sum >> sh, 32767),   l = mc_div(cl, avg),   done = 1,
+ * and returns 0 from then on. With the ripple a triangle of peak to peak
+ * u Ts nh / L (nh Ts << L / R), cl = u Ts nh scaled so that l reads L in
+ * the units wanted (l saturates at 32767 for cl >= avg). sh 0..14,
+ * nskip + 2^sh <= 32767; start with cnt, k, neg, iprev, done, sum = 0.
+ * Word offsets: 0 u, 1 nh, 2 nskip, 3 sh, 4 cl, 5 cnt, 6 k, 7 neg,
+ * 8 iprev, 9 l, 10 done, 12 sum (long). */
+typedef struct {
+    frac16 u;
+    int16_t nh, nskip, sh;
+    frac16 cl;
+    int16_t cnt, k, neg;
+    frac16 iprev, l;
+    int16_t done, pad;
+    int32_t sum;
+} mc_lid_t;
+frac16 mc_lid(mc_lid_t *m, frac16 i);
+frac16 mc_lid_asm(mc_lid_t *m, frac16 i);
+
 /* Catch spin (flying start) of a PMSM that is still turning: with the
  * inverter off, the phase voltages are the back-EMF (TI's InstaSPIN and
  * ST's MC SDK on-the-fly start). Per sample of the back-EMF in alpha-beta:

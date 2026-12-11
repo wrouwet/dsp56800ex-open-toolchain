@@ -3352,6 +3352,78 @@ int main(void)
         if (bad || range || fin[0] < 0.3 || fin[1] > 0.01)
             fail = 1;
     }
+    /* lid: random states against the definition; then an RL load (Ts / L
+     * 0.1, R Ts / L 0.002, u 0.25, nh 4) whose current is read through a
+     * Q15 ADC, clean and with +-20 LSB noise: l must read the true L
+     * (16384 for cl 1638) within 1 %, and the voltage must be the square
+     * wave until done, 0 after. */
+    {
+        long bad = 0;
+        uint32_t s = 4242;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            int sh = PLCG() % 15, nskip = (PLCG() & 0x7fff) % (32768 - (1 << sh));
+            mc_lid_t m = {(frac16)(PLCG() & 0x7fff), (int16_t)(1 + (PLCG() & 7)), (int16_t)nskip, (int16_t)sh,
+                          (frac16)PLCG(), 0, 0, (int16_t)(PLCG() & 1), (frac16)PLCG(), (frac16)PLCG(),
+                          (int16_t)((PLCG() & 15) == 0), 0, 0};
+            m.cnt = (int16_t)(PLCG() % m.nh);
+            int r = PLCG() & 3;
+            m.k = (int16_t)(r == 0 ? PLCG() % (nskip + 1) : r == 1 ? nskip + (1 << sh) - 1 : nskip + PLCG() % (1 << sh));
+            if (m.k >= nskip)
+                m.sum = (int32_t)(((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff)) % (uint32_t)(65536 * (m.k - nskip) + 1));
+            mc_lid_t o = m;
+            frac16 i = (frac16)PLCG();
+            frac16 y = mc_lid(&m, i);
+            mc_lid_t w = o;
+            long out;
+            if (w.done)
+                out = 0;
+            else {
+                w.cnt++;
+                int fin = 0;
+                if (w.cnt >= w.nh) {
+                    w.cnt = 0;
+                    long d = labs((long)i - w.iprev);
+                    w.iprev = i;
+                    if (w.k >= w.nskip)
+                        w.sum += d;
+                    w.k++;
+                    w.neg = !w.neg;
+                    if (w.k == w.nskip + (1L << w.sh)) {
+                        long avg = w.sum >> w.sh;
+                        w.l = mc_div(w.cl, (frac16)(avg > 32767 ? 32767 : avg));
+                        w.done = 1, fin = 1;
+                    }
+                }
+                out = fin ? 0 : w.neg ? -w.u : w.u;
+            }
+            bad += y != out || m.cnt != w.cnt || m.k != w.k || m.neg != w.neg || m.iprev != w.iprev ||
+                   m.l != w.l || m.done != w.done || m.sum != w.sum;
+        }
+#undef PLCG
+        int lr[2] = {0, 0}, wave = 0, calls[2] = {0, 0};
+        for (int run = 0; run < 2; run++) {
+            mc_lid_t m = {8192, 4, 8, 6, 1638, 0, 0, 0, 0, 0, 0, 0, 0};
+            double i = 0;
+            uint32_t s = 77;
+            for (int n = 0; n < 2000; n++) {
+                s = s * 1103515245u + 12345u;
+                int noise = run ? (int)((s >> 16) % 41) - 20 : 0;
+                long adc = lrint(i * 32768) + noise;
+                frac16 v = mc_lid(&m, (frac16)(adc > 32767 ? 32767 : adc < -32768 ? -32768 : adc));
+                int expect = m.done ? 0 : ((n + 1) / 4) & 1 ? -8192 : 8192;
+                wave += v != expect;
+                if (m.done && !calls[run])
+                    calls[run] = n + 1;
+                i += 0.1 * (v / 32768.0 - 0.02 * i);
+            }
+            lr[run] = m.l;
+        }
+        printf("%-14s %ld mismatches (300k random); RL load: l %d clean, %d with 20 LSB noise (true 16384), done after "
+               "%d calls, %d wrong voltages\n", "lid", bad, lr[0], lr[1], calls[0], wave);
+        if (bad || wave || abs(lr[0] - 16384) > 164 || abs(lr[1] - 16384) > 164 || calls[0] != 4 * 72)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

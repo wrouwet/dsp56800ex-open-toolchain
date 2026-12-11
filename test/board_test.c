@@ -1310,6 +1310,35 @@ int main(void)
     row("rse", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_lid_t lc = {8192, 3, 2, 2, 1638, 0, 0, 0, 0, 0, 0, 0, 0}, la = lc;
+        int16_t runs = 0;
+        for (int16_t i = 0; i < N; i++) {
+            if (lc.done && la.done) {
+                cmp16(lc.l, la.l);
+                runs++;
+                lc.u = (frac16)(in3[i].a & 0x7fff);
+                lc.nh = (int16_t)(1 + (in3[i].b & 3));
+                lc.nskip = (int16_t)(in3[i].c & 3);
+                lc.sh = (int16_t)(err[i] & 3);
+                lc.cl = in3[(i + 1) & (N - 1)].a;
+                lc.cnt = lc.k = lc.neg = lc.iprev = lc.done = 0;
+                lc.sum = 0;
+                la = lc;
+            }
+            cmp16(mc_lid(&lc, in3[i].b), ASM(mc_lid)(&la, in3[i].b));
+            cmp16(lc.k, la.k);
+            cmp16(lc.neg, la.neg);
+            cmp16((frac16)lc.sum, (frac16)la.sum);
+            cmp16((frac16)(lc.sum >> 16), (frac16)(la.sum >> 16));
+        }
+        cmp16(runs > 8, 1);
+        mc_lid_t tc = {8192, 1, 0, 14, 1638, 0, 0, 0, 0, 0, 0, 0, 0}, ta = tc;
+        TIME(sink = mc_lid(&tc, in3[i_].b), cc);
+        TIME(sink = ASM(mc_lid)(&ta, in3[i_].b), ca);
+    }
+    row("lid", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

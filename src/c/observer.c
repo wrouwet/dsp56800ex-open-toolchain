@@ -1,6 +1,7 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
  * stator resistance estimate, catch spin, stall detection, initial position
- * detection, load torque observer, open-phase detection (see mclib.h). */
+ * detection, load torque observer, open-phase detection, inductance
+ * identification (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -274,4 +275,26 @@ frac16 mc_ipd(const frac16 *ip)
     if (d > 16384 || d < -16384)
         ta = (frac16)((uint16_t)ta ^ 0x8000u);
     return ta;
+}
+
+frac16 mc_lid(mc_lid_t *m, frac16 i)
+{
+    if (m->done)
+        return 0;
+    if (++m->cnt >= m->nh) {
+        m->cnt = 0;
+        int32_t d = (int32_t)i - m->iprev;
+        m->iprev = i;
+        if (m->k >= m->nskip)
+            m->sum += d < 0 ? -d : d;
+        m->k++;
+        m->neg ^= 1;
+        if (m->k - m->nskip == (1 << m->sh)) {
+            int32_t avg = m->sum >> m->sh;
+            m->l = mc_div(m->cl, avg > 32767 ? 32767 : (frac16)avg);
+            m->done = 1;
+            return 0;
+        }
+    }
+    return m->neg ? (frac16)-m->u : m->u;
 }
