@@ -1664,6 +1664,31 @@ typedef struct {
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
 frac16 mc_ato_asm(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
 
+/* Sin/cos encoder and resolver signal calibration (offset and amplitude
+ * self-calibration as in TI's position-manager sin/cos interface and
+ * Infineon's resolver software): envelopes track each channel's peaks,
+ * their middle is the offset and half their span the amplitude, and the
+ * angle comes from the corrected pair. Per channel x (s and c), Q31
+ * envelopes MX >= MN:
+ *   MX = max(sat32(MX - dec), x 2^16),  MN = min(sat32(MN + dec), x 2^16)
+ *   o_x = (hi + lo) >> 1,  a_x = (hi - lo) >> 1   (hi, lo = MX, MN >> 16)
+ * then ds = sat(s - o_s), dc = sat(c - o_c) and
+ *   theta = mc_atan2((ds a_c) >> 15, (dc a_s) >> 15)
+ * (cross-scaled by the other channel's amplitude: atan2 needs only the
+ * ratio, so no division). dec >= 0 lets the envelopes shrink toward the
+ * signal by dec 2^-16 LSB per call: slow enough to hold through a
+ * revolution at the lowest speed, fast enough to follow drift. Start
+ * with the envelopes at 0. Noise peaks widen both envelopes alike.
+ * Returns theta (with s = sin theta, c = cos theta). Word offsets: 0 dec,
+ * 1 os, 2 oc, 3 as, 4 ac, 5 theta, 6 MXs, 8 MNs, 10 MXc, 12 MNc
+ * (longs). */
+typedef struct {
+    frac16 dec, os, oc, as, ac, theta;
+    frac32 mxs, mns, mxc, mnc;
+} mc_sccal_t;
+frac16 mc_sccal(mc_sccal_t *e, frac16 s, frac16 c);
+frac16 mc_sccal_asm(mc_sccal_t *e, frac16 s, frac16 c);
+
 /* ---- Hall sensors: angle and speed with interpolation (ST MC SDK,
  * TI / Microchip BLDC and PMSM with Hall sensors) ---- */
 /* tab[code] is the angle of the middle of the sector for each Hall code

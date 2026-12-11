@@ -3138,6 +3138,66 @@ int main(void)
             abs(t.off[2] - 1200) > 5 || st2 != 2)
             fail = 1;
     }
+    /* sccal: random inputs and states against the definition written out
+     * again here; then a sin/cos encoder with offsets 0.05 and -0.08,
+     * amplitudes 0.7 and 0.55, +-50 LSB noise, 2000 samples per
+     * revolution: angle error of the plain atan2 and of the calibrated one
+     * after two revolutions. */
+    {
+        long bad = 0;
+        uint32_t s = 1212;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define RL() ((frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG()))
+        for (int k = 0; k < 300000; k++) {
+            mc_sccal_t t = {(frac16)(PLCG() & 0x7fff), 0, 0, 0, 0, 0, RL(), RL(), RL(), RL()};
+            if (k & 1)
+                t.dec = (frac16)(t.dec >> 10);
+            if ((k & 63) == 0)
+                t.mxs = INT32_MIN, t.mnc = INT32_MAX;
+            mc_sccal_t o = t;
+            frac16 sn = (frac16)PLCG(), cs = (frac16)PLCG();
+            frac16 r = mc_sccal(&t, sn, cs);
+            int64_t env[4] = {o.mxs, o.mns, o.mxc, o.mnc}, x[2] = {sn, cs}, off[2], amp[2];
+            for (int j = 0; j < 2; j++) {
+                int64_t X = x[j] * 65536, mx = env[2 * j] - o.dec, mn = env[2 * j + 1] + o.dec;
+                mx = mx < INT32_MIN ? INT32_MIN : mx;
+                mn = mn > INT32_MAX ? INT32_MAX : mn;
+                mx = X > mx ? X : mx;
+                mn = X < mn ? X : mn;
+                env[2 * j] = mx, env[2 * j + 1] = mn;
+                off[j] = ((mx >> 16) + (mn >> 16)) >> 1;
+                amp[j] = ((mx >> 16) - (mn >> 16)) >> 1;
+            }
+            int64_t ds = x[0] - off[0], dc = x[1] - off[1];
+            ds = ds > 32767 ? 32767 : ds < -32768 ? -32768 : ds;
+            dc = dc > 32767 ? 32767 : dc < -32768 ? -32768 : dc;
+            frac16 th = mc_atan2((frac16)((ds * amp[1]) >> 15), (frac16)((dc * amp[0]) >> 15));
+            bad += r != th || t.theta != th || t.mxs != env[0] || t.mns != env[1] || t.mxc != env[2] ||
+                   t.mnc != env[3] || t.os != off[0] || t.oc != off[1] || t.as != amp[0] || t.ac != amp[1];
+        }
+#undef RL
+        mc_sccal_t e = {2000, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        double eraw = 0, ecal = 0;
+        for (int n = 0; n < 20000; n++) {
+            double th = 2 * M_PI * n / 2000.0;
+            frac16 sn = (frac16)lround((0.05 + 0.7 * sin(th)) * 32768 + PLCG() % 101 - 50);
+            frac16 cs = (frac16)lround((-0.08 + 0.55 * cos(th)) * 32768 + PLCG() % 101 - 50);
+            frac16 r = mc_sccal(&e, sn, cs);
+            if (n < 4000)
+                continue;
+            double want = remainder(th, 2 * M_PI) / M_PI * 32768;
+            double d1 = remainder((mc_atan2(sn, cs) - want) / 32768 * M_PI, 2 * M_PI) * 180 / M_PI;
+            double d2 = remainder((r - want) / 32768 * M_PI, 2 * M_PI) * 180 / M_PI;
+            eraw = fabs(d1) > eraw ? fabs(d1) : eraw;
+            ecal = fabs(d2) > ecal ? fabs(d2) : ecal;
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); encoder with offsets and 0.7 / 0.55 amplitudes: angle error %.2f "
+               "degrees plain, %.2f calibrated (offsets %d %d, amplitudes %d %d)\n", "sccal", bad, eraw, ecal, e.os,
+               e.oc, e.as, e.ac);
+        if (bad || ecal > 0.5)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

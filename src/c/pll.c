@@ -1,6 +1,6 @@
 /* Grid PLL, DSOGI sequence calculation, SOGI-FLL, zero-crossing frequency meter, grid
- * protection, slip-mode frequency shift, virtual synchronous generator and
- * angle tracking observer (see mclib.h). */
+ * protection, slip-mode frequency shift, virtual synchronous generator,
+ * angle tracking observer and sin/cos signal calibration (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
@@ -84,6 +84,30 @@ frac16 mc_fll(mc_fll_t *s, frac16 v)
     w = w < s->wmin ? s->wmin : w;
     s->w = (frac16)w;
     return s->w;
+}
+
+/* One channel of mc_sccal: envelopes, offset o and amplitude a. */
+static void sc_env(frac32 *mx, frac32 *mn, frac16 x, frac16 dec, frac16 *o, frac16 *a)
+{
+    frac32 xx = (frac32)x * 65536L;
+    *mx = sat32((int64_t)*mx - dec);
+    if (xx > *mx)
+        *mx = xx;
+    *mn = sat32((int64_t)*mn + dec);
+    if (xx < *mn)
+        *mn = xx;
+    frac16 hi = (frac16)(*mx >> 16), lo = (frac16)(*mn >> 16);
+    *o = (frac16)(((int32_t)hi + lo) >> 1);
+    *a = (frac16)(((int32_t)hi - lo) >> 1);
+}
+
+frac16 mc_sccal(mc_sccal_t *e, frac16 s, frac16 c)
+{
+    sc_env(&e->mxs, &e->mns, s, e->dec, &e->os, &e->as);
+    sc_env(&e->mxc, &e->mnc, c, e->dec, &e->oc, &e->ac);
+    frac16 ds = sat16((int32_t)s - e->os), dc = sat16((int32_t)c - e->oc);
+    e->theta = mc_atan2((frac16)(((int32_t)ds * e->ac) >> 15), (frac16)(((int32_t)dc * e->as) >> 15));
+    return e->theta;
 }
 
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m)

@@ -992,6 +992,34 @@ int main(void)
     row("ato", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_sccal_t ec = {2000, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ea = ec;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 sn = in2[i].alpha, cs = in2[i].beta;
+            if ((i & 63) == 11)
+                sn = (frac16)-32768, cs = 32767;
+            if ((i & 31) == 0) {
+                ec.dec = ea.dec = (i & 32) ? (frac16)(in3[i].a & 0x7fff) : 2000;
+                if ((i & 127) == 64) {
+                    ec.mxs = ea.mxs = (frac32)0x80000000UL;
+                    ec.mnc = ea.mnc = 0x7fffffffL;
+                }
+            }
+            if (i & 2)
+                sn >>= 3, cs >>= 2;
+            cmp16(mc_sccal(&ec, sn, cs), ASM(mc_sccal)(&ea, sn, cs));
+            cmp16(ec.os, ea.os);
+            cmp16(ec.oc, ea.oc);
+            cmp16(ec.as, ea.as);
+            cmp16(ec.ac, ea.ac);
+            cmp16((int16_t)ec.mns, (int16_t)ea.mns);
+            cmp16((int16_t)ec.mxc, (int16_t)ea.mxc);
+        }
+        TIME(sink = mc_sccal(&ec, in2[i_].alpha, in2[i_].beta), cc);
+        TIME(sink = ASM(mc_sccal)(&ea, in2[i_].alpha, in2[i_].beta), ca);
+    }
+    row("sccal", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_hall_t hc = {{5461, 5461, 27307, 16384, -10923, -32768, -21845, 0}, 0, 0, 0, 1, 0, 300}, ha = hc;
         for (int16_t i = 0; i < N * 4; i++) {
             int16_t code = (int16_t)((err[i & (N - 1)] >> 4) & 7);

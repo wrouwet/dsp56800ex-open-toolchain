@@ -5426,6 +5426,72 @@ of_corr:
         move.w  X:(R2+2),Y0             ; st
         rts
 
+; frac16 mc_sccal_asm(mc_sccal_t *e, frac16 s, frac16 c)
+; Word offsets: 0 dec, 1 os, 2 oc, 3 as, 4 ac, 5 theta, 6 MXs, 8 MNs,
+; 10 MXc, 12 MNc (longs). c waits in R3, ds in N. sc_env: envelopes at R0
+; (MX, MN), x in Y0, o to X:(R1) and a to X:(R1+2); uses A, B, X0, Y1.
+mc_sccal_asm:
+        lsra    R2
+        move.w  Y1,R3                   ; c
+        adda    #6,R2,R0
+        adda    #1,R2,R1
+        bsr     sc_env
+        move.w  Y0,A
+        move.w  X:(R2+1),B              ; os
+        sub     B,A
+        move.w  A,Y0                    ; ds, saturated
+        move.w  Y0,N
+        move.w  R3,Y0
+        adda    #10,R2,R0
+        adda    #2,R2,R1
+        bsr     sc_env
+        move.w  R3,A
+        move.w  X:(R2+2),B              ; oc
+        sub     B,A
+        move.w  A,X0                    ; dc, saturated
+        move.w  X:(R2+3),Y1             ; as
+        mpy     X0,Y1,A
+        move.w  A1,Y1                   ; x = dc as >> 15
+        move.w  N,X0
+        move.w  X:(R2+4),Y0             ; ac
+        mpy     X0,Y0,A
+        move.w  A1,Y0                   ; y = ds ac >> 15
+        jsr     mc_atan2_asm            ; keeps R2
+        move.w  Y0,X:(R2+5)
+        rts
+sc_env:
+        move.w  X:(R2),B
+        asr16   B,B                     ; dec, as a long
+        move.l  X:(R0),A
+        sub     B,A
+        sat     A,A
+        move.w  Y0,B                    ; x 2^16
+        cmp     B,A
+        bge     se_mx
+        tfr     B,A
+se_mx:  move.l  A10,X:(R0)
+        move.w  A1,Y1                   ; hi
+        move.w  X:(R2),B
+        asr16   B,B
+        move.l  X:(R0+2),A
+        add     B,A
+        sat     A,A
+        move.w  Y0,B
+        cmp     B,A
+        ble     se_mn
+        tfr     B,A
+se_mn:  move.l  A10,X:(R0+2)
+        move.w  A1,X0                   ; lo
+        move.w  Y1,A
+        add     X0,A
+        asr     A
+        move.w  A1,X:(R1)               ; o
+        move.w  Y1,B
+        sub     X0,B
+        asr     B
+        move.w  B1,X:(R1+2)             ; a
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

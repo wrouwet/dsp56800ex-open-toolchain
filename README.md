@@ -112,6 +112,7 @@ Built and tested with the open toolchain
 | `mc_prechg` | DC-bus precharge: relay closes once the bus is above a level and has stopped rising, closing delay, fault on timeout, recharge after a sag |
 | `mc_jid` | inertia identification: alternating torque steps, least-squares speed slopes per phase, J from the slope difference (load and friction cancel) |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
+| `mc_sccal` | sin/cos encoder and resolver signal self-calibration: peak envelopes give offsets and amplitudes, angle from the corrected pair (atan2, cross-scaled, no division) |
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
 | `mc_fir` | FIR filter (GDFLIB_FilterFIR): doubled delay line so the taps never wrap, one MAC per tap with two parallel reads, rounded output |
 | `mc_goertzel`, `mc_goertzel_get` | Goertzel single-bin DFT (harmonics, grid impedance, frequency response), Q31 states and coefficients |
@@ -216,6 +217,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | dsogi | 1104 | 153 |
 | fll | 1308 | 349 |
 | ato | 835 | 406 |
+| sccal | 1410 | 781 |
 | hall (between edges) | 90 | 78 |
 | enc | 79 | 77 |
 | speedpr | 434 | 125 |
@@ -336,6 +338,7 @@ host):
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
+| sccal | exact against the definition (300k random inputs and states); encoder with offsets 0.05 and -0.08, amplitudes 0.7 and 0.55, +-50 LSB noise: angle error 15.9 degrees with plain atan2, 0.30 degrees calibrated after two revolutions |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | fir | exact against a plain ring buffer (400 random filters of 1..16 taps, 500 samples each); 31-tap windowed-sinc lowpass: -0.013 dB at 0.02 fs, -64.3 dB at 0.3 fs |
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |
