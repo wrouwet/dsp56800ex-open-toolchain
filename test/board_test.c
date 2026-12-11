@@ -780,6 +780,31 @@ int main(void)
     row("torque", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_plim_t lc = {0, 0, 0}, la;
+        for (int16_t i = 0; i < N; i++) {
+            lc.pmot = rnd() & 0x7fff; lc.pgen = rnd() & 0x7fff;
+            if (i & 1)
+                lc.pmot >>= 3, lc.pgen >>= 3;
+            mc_dq_t v = {rnd(), rnd()};
+            frac16 id = rnd(), iq = rnd();
+            if (i & 2)
+                v.d >>= 2, id >>= 2;
+            if ((i & 63) == 5)
+                v.q = 0;
+            if ((i & 63) == 9)
+                v.d = v.q = id = iq = (frac16)-32768;
+            la = lc;
+            cmp16(mc_plim(&lc, &v, id, iq), ASM(mc_plim)(&la, &v, id, iq));
+            cmp16(lc.p, la.p);
+        }
+        mc_dq_t v = {1000, 20000};
+        lc.pmot = 1000; la = lc;
+        TIME(sink = mc_plim(&lc, &v, 0, 20000), cc);
+        TIME(sink = ASM(mc_plim)(&la, &v, 0, 20000), ca);
+    }
+    row("plim", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_dtq_t lc = {16384, 328, 164, 0, 0, 0, 0}, la = lc;
         for (int16_t i = 0; i < N; i++) {
             frac16 pa = in3[i].a, pb = in3[i].b, et = (i & 1) ? in3[i].c : in3[i].c >> 6;

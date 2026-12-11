@@ -1126,6 +1126,57 @@ mc_torque_asm:
         move.w  A,Y0                    ; saturated
         rts
 
+; frac16 mc_plim_asm(mc_plim_t *l, const mc_dq_t *v, frac16 id, frac16 iq)
+; mc_plim_t, word offsets: 0 pmot, 1 pgen, 2 p.
+mc_plim_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R3),X0               ; vd
+        mpy     Y0,X0,B                 ; 2 a
+        move.w  X:(R3+1),X0             ; vq
+        tfr     B,A
+        mac     Y1,X0,A                 ; 2 s
+        move.w  A,Y0
+        move.w  Y0,X:(R2+2)             ; p, saturated
+        tst.w   X0
+        beq     pl_ret                  ; vq = 0
+        move.w  X:(R2),Y0               ; pmot
+        cmp     Y0,A
+        bgt     pl_mot
+        move.w  X:(R2+1),Y0             ; pgen
+        add     Y0,A                    ; 2 s + pgen 2^16
+        bge     pl_ret
+        move.w  Y0,A
+        neg     A                       ; lim = -pgen
+        bfchg   #$8000,X0               ; flips the bound's direction
+        bra     pl_div
+pl_mot:
+        move.w  Y0,A                    ; lim = pmot
+pl_div:
+        move.w  X0,R0                   ; sign: upper bound when >= 0
+        sub     B,A
+        move.w  A,Y0                    ; num, saturated
+        move.w  Y1,R1                   ; iq
+        move.w  X:(R3+1),Y1             ; vq
+        jsr     mc_div_asm              ; keeps R0, R1
+        move.w  R1,A                    ; iq
+        move.w  Y0,B                    ; q
+        move.w  R0,X0
+        tst.w   X0
+        blt     pl_lower
+        cmp     B,A
+        tgt     B,A
+        move.w  A,Y0
+        rts
+pl_lower:
+        cmp     B,A
+        tlt     B,A
+        move.w  A,Y0
+        rts
+pl_ret:
+        move.w  Y1,Y0                   ; iq
+        rts
+
 ; int16_t mc_llc_asm(mc_llc_t *c, frac16 u)
 mc_llc_asm:
         lsra    R2

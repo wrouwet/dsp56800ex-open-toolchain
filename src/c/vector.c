@@ -1,6 +1,6 @@
 /* Square root, dq vector limit, decoupling, field weakening, MTPA, MTPV,
- * deadbeat and model-predictive current control, torque estimate, direct
- * torque control (see mclib.h). */
+ * deadbeat and model-predictive current control, torque estimate, power
+ * limit, direct torque control (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_sqrt(frac32 x)
@@ -96,6 +96,28 @@ frac16 mc_torque(const mc_torque_t *k, const mc_dq_t *i)
 {
     frac16 f = sat_q30((int64_t)k->psi * 32768 + mc_mul(k->dl, i->d));
     return sat_q30((int64_t)mc_mul(f, i->q) << k->sh);
+}
+
+frac16 mc_plim(mc_plim_t *l, const mc_dq_t *v, frac16 id, frac16 iq)
+{
+    int32_t a = mc_mul(v->d, id);
+    int64_t s = (int64_t)a + mc_mul(v->q, iq);
+    l->p = sat_q30(s);
+    if (v->q == 0)
+        return iq;
+    frac16 lim;
+    int up;
+    if (s > (int32_t)l->pmot * 32768) {
+        lim = l->pmot;
+        up = v->q > 0;
+    } else if (s < -(int32_t)l->pgen * 32768) {
+        lim = (frac16)-l->pgen;
+        up = v->q < 0;
+    } else {
+        return iq;
+    }
+    frac16 q = mc_div(sat_q30((int64_t)lim * 32768 - a), v->q);
+    return up ? (iq < q ? iq : q) : (iq > q ? iq : q);
 }
 
 static int32_t gain_sh(frac16 g, frac16 x, int16_t sh)

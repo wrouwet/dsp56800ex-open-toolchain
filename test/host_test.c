@@ -3825,6 +3825,71 @@ int main(void)
         if (bad || e1 > 0.005 || e2 > 0.005 || yr > 0.01)
             fail = 1;
     }
+    /* plim: random inputs against the definition, and the power after
+     * limiting within 2 LSB of the limit when q isn't saturated; then a
+     * motor (vq = 0.6 w + 0.1 iq, vd = -0.3 w iq) driven with iq 0.8 from
+     * standstill, then braked with -0.8: the power must stay within
+     * 2 LSB of pmot 0.2 and -pgen -0.1 while the speed still changes. */
+    {
+        long bad = 0, lim = 0, perr = 0;
+        uint32_t s = 4242;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(v) ((v) > 32767 ? 32767 : (v) < -32768 ? -32768 : (v))
+        for (int k = 0; k < 300000; k++) {
+            mc_plim_t l = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), 0};
+            if (k & 1)
+                l.pmot >>= 3, l.pgen >>= 3;
+            mc_dq_t v = {(frac16)PLCG(), (frac16)PLCG()};
+            frac16 id = (frac16)PLCG(), iq = (frac16)PLCG();
+            if (k & 2)
+                v.d >>= 2, id >>= 2;
+            if ((k & 63) == 5)
+                v.q = 0;
+            frac16 o = mc_plim(&l, &v, id, iq);
+            double a = (double)v.d * id, sp = a + (double)v.q * iq, e = iq;
+            int lm = 0, over = v.q != 0 && (sp > l.pmot * 32768.0 || sp < -l.pgen * 32768.0);
+            if (v.q != 0 && sp > l.pmot * 32768.0)
+                lm = l.pmot;
+            else if (v.q != 0 && sp < -l.pgen * 32768.0)
+                lm = -l.pgen;
+            long long num = 0, q = 0;
+            if (sp > l.pmot * 32768.0 || sp < -l.pgen * 32768.0) {
+                num = S16((long long)floor((lm * 32768.0 - a) / 32768));
+                q = llabs(num) >= abs(v.q) ? ((num < 0) != (v.q < 0) ? -32768 : 32767)
+                                           : (long long)trunc(num * 32768.0 / v.q);
+                if (v.q != 0) {
+                    int up = sp > 0 ? v.q > 0 : v.q < 0;
+                    e = up ? (iq < q ? iq : q) : (iq > q ? iq : q);
+                }
+            }
+            bad += o != e || l.p != S16((long long)floor(sp / 32768));
+            if (over && o == q && q > -32768 && q < 32767 && num > -32768 && num < 32767) {
+                double pe = fabs((a + (double)v.q * o) / 32768 - lm);
+                lim++;
+                perr += pe > 2;
+            }
+        }
+#undef PLCG
+#undef S16
+        mc_plim_t l = {6554, 3277, 0};
+        double w = 0, pmax = -1, pmin = 1, w1 = 0;
+        for (int n = 0; n < 4000; n++) {
+            double iref = n < 2000 ? 0.8 : -0.8, iq = 0;
+            mc_dq_t v = {(frac16)lrint(-0.3 * w * iref * 32767), (frac16)lrint((0.6 * w + 0.1 * iref) * 32767)};
+            iq = mc_plim(&l, &v, 0, (frac16)lrint(iref * 32767)) / 32768.0;
+            double p = (v.q / 32768.0) * iq;
+            pmax = p > pmax ? p : pmax;
+            pmin = p < pmin ? p : pmin;
+            w += 0.002 * iq;
+            if (n == 1999)
+                w1 = w;
+        }
+        printf("%-14s %ld mismatches (300k random), %ld of %ld limited powers off by more than 2 LSB; motor: power "
+               "%.4f .. %.4f (limits 0.2, -0.1), speed 0 -> %.3f -> %.3f\n", "plim", bad, perr, lim, pmin, pmax, w1, w);
+        if (bad || perr || lim < 10000 || pmax > 0.2 + 2 / 32768.0 || pmin < -0.1 - 2 / 32768.0 || w1 < 0.5 ||
+            w > w1 - 0.3)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

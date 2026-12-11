@@ -815,6 +815,26 @@ typedef struct {
 frac16 mc_torque(const mc_torque_t *k, const mc_dq_t *i);
 frac16 mc_torque_asm(const mc_torque_t *k, const mc_dq_t *i);
 
+/* Electrical power limit on the torque current (input power limiting of
+ * battery-, PFC- or solar-fed drives; regenerative power limiting so the
+ * DC link doesn't overcharge): with a = vd id, s = a + vq iq (the dq
+ * power, 2/3 of the inverter output power in Q30),
+ *   p = sat16(floor(s / 2^15)),
+ *   vq = 0 or -pgen 2^15 <= s <= pmot 2^15: iq unchanged,
+ *   s > pmot 2^15:  lim = pmot,  bound upper when vq > 0, lower when vq < 0,
+ *   s < -pgen 2^15: lim = -pgen, bound lower when vq > 0, upper when vq < 0,
+ *   num = sat16(floor((lim 2^15 - a) / 2^15)), q = mc_div(num, vq),
+ *   returns min(iq, q) for an upper bound, max(iq, q) for a lower one.
+ * q is the iq at which the power reaches lim with the present voltages,
+ * within the 1 LSB truncations of num and q. pmot, pgen >= 0 (pgen = 0
+ * forbids regeneration). Word offsets: 0 pmot, 1 pgen, 2 p. */
+typedef struct {
+    frac16 pmot, pgen;
+    frac16 p;
+} mc_plim_t;
+frac16 mc_plim(mc_plim_t *l, const mc_dq_t *v, frac16 id, frac16 iq);
+frac16 mc_plim_asm(mc_plim_t *l, const mc_dq_t *v, frac16 id, frac16 iq);
+
 /* Direct torque control, switching table (Takahashi; Infineon's and
  * ABB's DTC): no current loop and no modulator, each sample picks one of
  * the eight inverter states from a two-level flux comparator, a
