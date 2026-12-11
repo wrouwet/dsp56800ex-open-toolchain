@@ -3890,6 +3890,54 @@ int main(void)
             w > w1 - 0.3)
             fail = 1;
     }
+    /* pfccap: random inputs and states against the definition; then a
+     * 50 Hz line at 20 kHz (vac 0.8 sin), X capacitor current 1.59 dv per
+     * sample (0.02 peak), ideal current loop: the power factor of the line
+     * current at iref 0.05 |sin| and 0.2 |sin| must rise with the
+     * compensation (kc 26050, sh 14). */
+    {
+        long bad = 0;
+        uint32_t s = 777;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_pfccap_t c = {(frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15), (frac16)PLCG()};
+            frac16 vac = (frac16)PLCG(), ir = (frac16)PLCG();
+            if (k & 1)
+                c.vprev = (frac16)(vac + (PLCG() >> 6));
+            if (k & 2)
+                ir &= 0x7fff;
+            mc_pfccap_t o = c;
+            frac16 y = mc_pfccap(&c, vac, ir);
+            double d = (double)vac - o.vprev;
+            d = d > 32767 ? 32767 : d < -32768 ? -32768 : d;
+            double ic = floor(o.kc * d / ldexp(1, o.sh));
+            double e = vac >= 0 ? ir - ic : ir + ic;
+            e = e < 0 ? 0 : e > 32767 ? 32767 : e;
+            bad += y != e || c.vprev != vac;
+        }
+#undef PLCG
+        double pf[2][2];
+        for (int a = 0; a < 2; a++)
+            for (int m = 0; m < 2; m++) {
+                mc_pfccap_t c = {m ? 26050 : 0, 14, 0};
+                double vp = 0, svi = 0, svv = 0, sii = 0, amp = a ? 0.2 : 0.05;
+                for (int n = 0; n < 8000; n++) {
+                    double v = 0.8 * sin(2 * M_PI * n / 400);
+                    frac16 vq = (frac16)lrint(v * 32767);
+                    double il = mc_pfccap(&c, vq, (frac16)lrint(amp * fabs(v / 0.8) * 32767)) / 32768.0;
+                    double i = (v >= 0 ? il : -il) + 1.59 * (v - vp);
+                    vp = v;
+                    if (n >= 4000)
+                        svi += v * i, svv += v * v, sii += i * i;
+                }
+                pf[a][m] = svi / sqrt(svv * sii);
+            }
+        printf("%-14s %ld mismatches (300k random); X capacitor current 0.02 peak: power factor at iref 0.05 %.4f "
+               "plain, %.4f compensated; at iref 0.2 %.4f, %.4f\n", "pfccap", bad, pf[0][0], pf[0][1], pf[1][0],
+               pf[1][1]);
+        if (bad || pf[0][1] < pf[0][0] + 0.02 || pf[1][1] < 0.999)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

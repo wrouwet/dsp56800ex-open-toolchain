@@ -1658,6 +1658,26 @@ int main(void)
     row("pffd", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_pfccap_t pc = {0, 0, 0}, pa;
+        for (int16_t i = 0; i < N; i++) {
+            pc.kc = rnd() & 0x7fff; pc.sh = rnd() & 15;
+            frac16 vac = rnd(), ir = rnd();
+            pc.vprev = (i & 1) ? (frac16)(vac + (rnd() >> 6)) : rnd();
+            if (i & 2)
+                ir &= 0x7fff;
+            if ((i & 63) == 9)
+                vac = 32767, pc.vprev = (frac16)-32768, pc.kc = 32767, pc.sh = 0;
+            pa = pc;
+            cmp16(mc_pfccap(&pc, vac, ir), ASM(mc_pfccap)(&pa, vac, ir));
+            cmp16(pc.vprev, pa.vprev);
+        }
+        pc.kc = pa.kc = 26050, pc.sh = pa.sh = 14;
+        TIME(sink = mc_pfccap(&pc, in3[i_].a, 1000), cc);
+        TIME(sink = ASM(mc_pfccap)(&pa, in3[i_].a, 1000), ca);
+    }
+    row("pfccap", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {

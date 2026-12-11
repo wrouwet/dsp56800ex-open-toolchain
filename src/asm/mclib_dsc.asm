@@ -4994,6 +4994,38 @@ pf_st:
         move.w  A1,Y0
         rts
 
+; frac16 mc_pfccap_asm(mc_pfccap_t *c, frac16 vac, frac16 iref)
+; mc_pfccap_t, word offsets: 0 kc, 1 sh, 2 vprev.
+mc_pfccap_asm:
+        lsra    R2
+        move.w  X:(R2+2),X0             ; vprev
+        move.w  Y0,X:(R2+2)
+        move.w  Y0,A
+        sub     X0,A
+        move.w  A,X0                    ; d, saturated
+        move.w  Y1,B
+        asr16   B,B                     ; iref
+        move.w  X:(R2),Y1               ; kc
+        mpy     X0,Y1,A                 ; 2 kc d
+        asr     A                       ; kc d (< 2^31)
+        move.w  X:(R2+1),Y1             ; sh
+        asrr.l  Y1,A                    ; ic (32 bits, floor)
+        tst.w   Y0
+        blt     pc_neg
+        sub     A,B
+        bra     pc_clamp
+pc_neg:
+        add     A,B
+pc_clamp:
+        clr     A
+        cmp     A,B
+        tlt     A,B                     ; >= 0
+        move.w  #32767,A0
+        cmp     A,B
+        tgt     A,B                     ; <= 32767
+        move.w  B0,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

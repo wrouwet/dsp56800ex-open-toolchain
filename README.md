@@ -87,6 +87,7 @@ Built and tested with the open toolchain
 | `mc_ripple` | DC-bus ripple compensation (divides by the bus voltage) |
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
 | `mc_pffd` | boost PFC duty feedforward d = 1 - (\|vac\| - L di/dt) / vbus plus the current PI output, clamped (removes the zero-crossing distortion of a PI-only loop) |
+| `mc_pfccap` | PFC input (X) capacitor current compensation: C dv/dt of the line voltage taken out of the inductor current reference, so the line current stays in phase at light load |
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_llc` | LLC resonant converter: switching period from the voltage loop, burst mode with hysteresis at light load |
@@ -216,6 +217,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ripple | 783 | 186 |
 | pfc_iref | 310 | 104 |
 | pffd | 496 | 148 |
+| pfccap | 63 | 58 |
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
 | llc | 49 | 50 (the compiler finds essentially the same code) |
@@ -332,6 +334,7 @@ host):
 | bemfdq | angle error within 0.031 degrees of the true offset (simulated motor, offsets from -170 to 120 degrees) |
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
 | pffd | exact against the definition (300k random inputs and states, -32768 cases); simulated boost PFC with a P current loop: rms current error 18.7 LSB with the feedforward against 9268 LSB without |
+| pfccap | exact against the definition (300k random inputs and states); 50 Hz line at 20 kHz, X capacitor current 0.02 peak, ideal current loop: power factor 0.9290 -> 0.9929 at iref 0.05, 0.9951 -> 0.9999 at iref 0.2 |
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | llc | period exact for every u; a slow pass down and up through the burst band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |

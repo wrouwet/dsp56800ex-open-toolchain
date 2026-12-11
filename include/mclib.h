@@ -1308,6 +1308,27 @@ typedef struct {
 frac16 mc_pffd(mc_pffd_t *p, frac16 vac, frac16 vbus, frac16 iref);
 frac16 mc_pffd_asm(mc_pffd_t *p, frac16 vac, frac16 vbus, frac16 iref);
 
+/* PFC input capacitor current compensation (TI digital power PFC
+ * reference designs, Infineon / ST PFC application notes): the EMI
+ * filter's X capacitor ahead of the bridge draws C dvac/dt, which leads
+ * the line voltage and lowers the power factor at light load. Taking it
+ * out of the inductor current reference makes the line current follow
+ * iref:
+ *   d  = sat16(vac - vprev), vprev = vac,
+ *   ic = floor(kc d / 2^sh)                (gain kc / 2^sh = C / (Ts R)
+ *                                           in the current per voltage
+ *                                           scaling R),
+ *   o  = iref - ic (vac >= 0), iref + ic (vac < 0),
+ * returns o clamped to 0 .. 32767 (a boost can't draw negative current).
+ * kc 0 .. 32767, sh 0 .. 15. Word offsets: 0 kc, 1 sh, 2 vprev. */
+typedef struct {
+    frac16 kc;
+    int16_t sh;
+    frac16 vprev;
+} mc_pfccap_t;
+frac16 mc_pfccap(mc_pfccap_t *c, frac16 vac, frac16 iref);
+frac16 mc_pfccap_asm(mc_pfccap_t *c, frac16 vac, frac16 iref);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth
