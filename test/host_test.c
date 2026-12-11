@@ -3498,6 +3498,80 @@ int main(void)
         if (bad || abs(rr - 16384) > 164 || done != 2 * (300 + 256))
             fail = 1;
     }
+    /* minpulse: random inputs and carries against the definition; then a
+     * slow sine (amplitude 0.49 around 0.5, so duties near 0 and 1) with
+     * dmin 1000: every output must be 0, 32767 or within [dmin, 32767 -
+     * dmin], and the running volt-second error (sum of out - in) per phase
+     * must stay within dmin - dmin / 2, where plain snapping (no carry) drifts by
+     * many pulses within each half cycle. */
+    {
+        long bad = 0;
+        uint32_t s = 6161;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            int dmin = (k & 1) ? (PLCG() & 0x3fff) : (PLCG() & 0x3ff);
+            mc_minp_t m = {(frac16)dmin, {0, 0, 0}};
+            int h0 = dmin >> 1;
+            mc_3ph_t d;
+            frac16 *p = &d.a;
+            int in[3];
+            for (int x = 0; x < 3; x++) {
+                int mag = PLCG() % (dmin - h0 + 1);
+                m.e[x] = (frac16)((PLCG() & 1) ? mag : -mag);
+                int r = PLCG() & 3;
+                in[x] = r == 0 ? PLCG() % (2 * dmin + 2) : r == 1 ? 32767 - PLCG() % (2 * dmin + 2) : PLCG() & 0x7fff;
+                if (in[x] < 0)
+                    in[x] = 0;
+                p[x] = (frac16)in[x];
+            }
+            mc_minp_t o = m;
+            int y = mc_minpulse(&m, &d), cnt = 0, h = dmin >> 1;
+            for (int x = 0; x < 3; x++) {
+                int v = in[x] + o.e[x];
+                int out;
+                if (v < h)
+                    out = 0;
+                else if (v < dmin)
+                    out = dmin;
+                else if (v > 32767 - h)
+                    out = 32767;
+                else if (v > 32767 - dmin)
+                    out = 32767 - dmin;
+                else
+                    out = v;
+                cnt += out != v;
+                bad += p[x] != out || m.e[x] != v - out;
+            }
+            bad += y != cnt;
+        }
+#undef PLCG
+        mc_minp_t m = {1000, {0, 0, 0}};
+        double ic[3] = {0, 0, 0}, ip[3] = {0, 0, 0}, wc = 0, wp = 0;
+        int illegal = 0, emax = 0;
+        for (int n = 0; n < 100000; n++) {
+            double th = 2 * M_PI * n / 2000.0;
+            mc_3ph_t d;
+            frac16 *p = &d.a;
+            for (int x = 0; x < 3; x++) {
+                p[x] = (frac16)lrint(32767 * (0.5 + 0.49 * sin(th - x * 2.0943951023931957)));
+                int q = p[x];
+                ic[x] -= q;
+                ip[x] += (q < 500 ? 0 : q < 1000 ? 1000 : q > 32267 ? 32767 : q > 31767 ? 31767 : q) - q;
+                wp = fmax(wp, fabs(ip[x]));
+            }
+            mc_minpulse(&m, &d);
+            for (int x = 0; x < 3; x++) {
+                ic[x] += p[x];
+                emax = abs(m.e[x]) > emax ? abs(m.e[x]) : emax;
+                wc = fmax(wc, fabs(ic[x]));
+                illegal += p[x] != 0 && p[x] != 32767 && (p[x] < 1000 || p[x] > 31767);
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); sine with dmin 1000: running volt-second error within %.0f LSB "
+               "periods with the carry, %.0f plain snapping, %d pulses below dmin\n", "minpulse", bad, wc, wp, illegal);
+        if (bad || illegal || wc > 500 || wp < 5000 || emax > 500)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

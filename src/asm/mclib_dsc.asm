@@ -2169,6 +2169,62 @@ npb_p:
         tlt     B,A
         rts
 
+; int16_t mc_minpulse_asm(mc_minp_t *m, mc_3ph_t *duty)
+; m in R2, duty in R3. mp_one: X0 = dmin, Y1 = h, R2 + 1 -> e[k],
+; R3 -> duty[k]; R1 counts the changed phases. x = duty + e can pass
+; 32767, so it is compared in the accumulator.
+mc_minpulse_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),X0               ; dmin
+        move.w  X0,A
+        asr     A
+        move.w  A1,Y1                   ; h
+        move.w  #0,R1
+        bsr     mp_one
+        adda    #1,R2
+        adda    #1,R3
+        bsr     mp_one
+        adda    #1,R2
+        adda    #1,R3
+        bsr     mp_one
+        move.w  R1,Y0
+        rts
+mp_one:
+        move.w  X:(R3),A                ; duty
+        move.w  X:(R2+1),B              ; e
+        add     B,A                     ; x, up to 17 bits
+        move.w  Y1,B
+        cmp     B,A
+        bge     mp_mid
+        clr     B                       ; out = 0
+        bra     mp_out
+mp_mid:
+        move.w  X0,B                    ; out = dmin
+        cmp     B,A
+        blt     mp_out
+        move.w  #32767,B
+        sub     Y1,B
+        cmp     B,A
+        ble     mp_low
+        move.w  #32767,B                ; out = 32767
+        bra     mp_out
+mp_low:
+        move.w  #32767,B
+        sub     X0,B
+        cmp     B,A
+        bgt     mp_out                  ; out = 32767 - dmin
+        tfr     A,B                     ; out = x
+mp_out:
+        move.w  B1,X:(R3)
+        sub     B,A                     ; e = x - out
+        move.w  A1,X:(R2+1)
+        tst     A
+        beq     mp_ret
+        adda    #1,R1
+mp_ret:
+        rts
+
 ; void mc_deadtime_asm(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty)
 ; c in R2, i in R3, duty in A. dtc_one: current in Y0, R1 = &duty[k].
 mc_deadtime_asm:

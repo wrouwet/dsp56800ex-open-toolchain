@@ -2351,6 +2351,31 @@ int main(void)
         TIME(sink = ASM(mc_npbal)(&c1, &da, &in3[i_], 0), ca);
     }
     row("npbal", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_minp_t mc = {1000, {0, 0, 0}}, ma = mc;
+        for (int16_t i = 0; i < N; i++) {
+            if ((i & 63) == 0) {
+                mc.dmin = ma.dmin = (frac16)(in3[i].c & 0x3fff) >> (i & 64 ? 0 : 4);
+                mc.e[0] = ma.e[0] = mc.e[1] = ma.e[1] = mc.e[2] = ma.e[2] = 0;
+            }
+            mc_3ph_t dc = in3[(i + 5) & (N - 1)], da;
+            dc.a &= 0x7fff, dc.b &= 0x7fff, dc.c &= 0x7fff;
+            if (i & 1)
+                dc.a >>= 6, dc.c = (frac16)(32767 - (dc.c >> 6));
+            da = dc;
+            cmp16(mc_minpulse(&mc, &dc), ASM(mc_minpulse)(&ma, &da));
+            cmp16(dc.a, da.a);
+            cmp16(dc.b, da.b);
+            cmp16(dc.c, da.c);
+            cmp16(mc.e[0], ma.e[0]);
+            cmp16(mc.e[2], ma.e[2]);
+        }
+        mc_3ph_t dc = {300, 16384, 32600}, da = dc;
+        TIME(sink = mc_minpulse(&mc, &dc), cc);
+        TIME(sink = ASM(mc_minpulse)(&ma, &da), ca);
+    }
+    row("minpulse", cc, ca, loop, bad - b0);
     for (int16_t m = 0; m < 4; m++) {
         static const char *const names[] = {"dpwm_min", "dpwm_max", "dpwm_60", "spwm"};
         b0 = bad;

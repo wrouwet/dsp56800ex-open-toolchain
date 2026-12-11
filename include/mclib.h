@@ -243,6 +243,24 @@ typedef struct {
 frac16 mc_npbal(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv);
 frac16 mc_npbal_asm(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv);
 
+/* Minimum pulse elimination (ST / NXP / TI PWM drivers: pulses narrower
+ * than the switches can make are dropped or widened) with the volt-second
+ * error carried to the next period, so the average duty is kept. Per
+ * phase (duty 0..32767, h = dmin >> 1, dmin 0..16383):
+ *   x = duty + e,
+ *   out = x < h ? 0 : x < dmin ? dmin : x > 32767 - h ? 32767 :
+ *         x > 32767 - dmin ? 32767 - dmin : x,
+ *   e = x - out, duty = out.
+ * Returns how many phases changed (out != x). No clamp: the error is
+ * kept exactly, |e| <= dmin - h (from e = 0). Start with e = 0. Word
+ * offsets: 0 dmin, 1 e[3]. */
+typedef struct {
+    frac16 dmin;
+    frac16 e[3];
+} mc_minp_t;
+int16_t mc_minpulse(mc_minp_t *m, mc_3ph_t *duty);
+int16_t mc_minpulse_asm(mc_minp_t *m, mc_3ph_t *duty);
+
 /* PWM frequency dithering (spread-spectrum PWM, as in Microchip's and TI's
  * EMI application notes): each PWM period gets its own length so that the
  * switching harmonics spread over a band instead of forming lines. Called

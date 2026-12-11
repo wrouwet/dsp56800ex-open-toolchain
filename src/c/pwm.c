@@ -1,5 +1,6 @@
 /* Three-shunt current reconstruction, current offset calibration,
- * dead-time compensation, three-level neutral-point balancing, single-shunt sensing, PWM frequency dithering
+ * dead-time compensation, three-level neutral-point balancing, minimum
+ * pulse elimination, single-shunt sensing, PWM frequency dithering
  * (see mclib.h). */
 #include "mc_internal.h"
 
@@ -152,4 +153,19 @@ frac16 mc_npbal(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv)
         v0 = -(int32_t)c->dmax - mn;
     d->a = (frac16)(d->a + v0), d->b = (frac16)(d->b + v0), d->c = (frac16)(d->c + v0);
     return (frac16)v0;
+}
+
+int16_t mc_minpulse(mc_minp_t *m, mc_3ph_t *duty)
+{
+    frac16 *p = &duty->a;
+    int32_t dmin = m->dmin, h = dmin >> 1;
+    int16_t n = 0;
+    for (int k = 0; k < 3; k++) {
+        int32_t x = (int32_t)p[k] + m->e[k];
+        int32_t o = x < h ? 0 : x < dmin ? dmin : x > 32767 - h ? 32767 : x > 32767 - dmin ? 32767 - dmin : x;
+        m->e[k] = (frac16)(x - o);
+        p[k] = (frac16)o;
+        n += o != x;
+    }
+    return n;
 }
