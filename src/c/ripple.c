@@ -2,8 +2,8 @@
  * DAB extended phase shift, interleaved current balance, PSFB phase and
  * dead times, peak current mode
  * duty, burst mode, QR valley switching, phase shedding, LLC synchronous
- * rectifier timing, PFC duty feedforward, PFC input capacitor current
- * compensation (see mclib.h). */
+ * rectifier timing, PFC duty feedforward (CCM and mixed conduction mode),
+ * PFC input capacitor current compensation (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -271,4 +271,13 @@ frac16 mc_pfccap(mc_pfccap_t *c, frac16 vac, frac16 iref)
     int32_t ic = ((int32_t)c->kc * d) >> c->sh;
     int32_t o = vac < 0 ? (int32_t)iref + ic : (int32_t)iref - ic;
     return o < 0 ? 0 : o > 32767 ? 32767 : (frac16)o;
+}
+
+frac16 mc_pfcmcm(const mc_pfcmcm_t *c, frac16 vin, frac16 vo, frac16 i)
+{
+    frac16 dc = (frac16)(32767 - mc_div(vin, vo));
+    frac16 g = (frac16)(mc_mul(c->k, i) >> 15);
+    int64_t x = (int64_t)2 * mc_mul(mc_div(g, vin), dc) << c->sh;
+    frac16 dd = mc_sqrt(x < 0 ? 0 : x > 0x7fffffff ? 0x7fffffff : (frac32)x);
+    return dd < dc ? dd : dc;
 }

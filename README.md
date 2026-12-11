@@ -93,6 +93,7 @@ Built and tested with the open toolchain
 | `mc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
 | `mc_pffd` | boost PFC duty feedforward d = 1 - (\|vac\| - L di/dt) / vbus plus the current PI output, clamped (removes the zero-crossing distortion of a PI-only loop) |
 | `mc_pfccap` | PFC input (X) capacitor current compensation: C dv/dt of the line voltage taken out of the inductor current reference, so the line current stays in phase at light load |
+| `mc_pfcmcm` | boost PFC duty feedforward in mixed conduction mode: the smaller of the CCM duty 1 - vin / vo and the DCM duty sqrt(K i (1 - vin / vo) / vin) |
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_dabeps` | dual active bridge extended phase shift: inner shift on the higher-voltage bridge matched to the voltage ratio, outer shift for the power (both power regions), lower circulating current at voltage mismatch |
@@ -230,6 +231,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pfc_iref | 310 | 104 |
 | pffd | 496 | 148 |
 | pfccap | 63 | 58 |
+| pfcmcm | 1331 | 620 |
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
 | dabeps | 779 | 444 |
@@ -354,6 +356,7 @@ host):
 | pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
 | pffd | exact against the definition (300k random inputs and states, -32768 cases); simulated boost PFC with a P current loop: rms current error 18.7 LSB with the feedforward against 9268 LSB without |
 | pfccap | exact against the definition (300k random inputs and states); 50 Hz line at 20 kHz, X capacitor current 0.02 peak, ideal current loop: power factor 0.9290 -> 0.9929 at iref 0.05, 0.9951 -> 0.9999 at iref 0.2 |
+| pfcmcm | exact against the definition (300k random inputs); boost switching cycle with K 0.5 over vin / vo 0.01 .. 0.99 and i 0.0025 .. 0.15: where the DCM duty is picked the true average current is within 0.75 % of i (i > 0.01) and the cycle stays discontinuous (the CCM duty there would give up to 32x the current); where the CCM duty is picked, i is at or above the boundary current |
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | dabeps | exact against the definition (64 voltage ratios x 21846 powers); power of the returned D1, D2 (closed forms checked against a waveform simulation) within 8.4 LSB of p; m 0.5, p 0.1: rms inductor current 47 % lower than single phase shift (0.0382 vs 0.0727) |

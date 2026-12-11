@@ -5383,6 +5383,50 @@ pc_clamp:
         move.w  B0,Y0
         rts
 
+; frac16 mc_pfcmcm_asm(const mc_pfcmcm_t *c, frac16 vin, frac16 vo, frac16 i)
+; mc_pfcmcm_t, word offsets: 0 k, 1 sh. i arrives in A1. Frame: X:(SP) i,
+; (SP-1) vin; dc in N (mc_div_asm and mc_sqrt_asm leave R2 and N alone).
+mc_pfcmcm_asm:
+        lsra    R2
+        adda    #2,SP
+        move.w  A1,X:(SP)               ; i
+        move.w  Y0,X:(SP-1)             ; vin
+        jsr     mc_div_asm              ; vin / vo
+        move.w  #32767,A
+        sub     Y0,A
+        move.w  A1,N                    ; dc
+        move.w  X:(SP),Y0               ; i
+        move.w  X:(R2),Y1               ; k
+        mpy     Y0,Y1,A
+        move.w  A1,Y0                   ; g
+        move.w  X:(SP-1),Y1             ; vin
+        jsr     mc_div_asm              ; u = g / vin
+        move.w  N,Y1
+        mpy     Y0,Y1,A                 ; 2 u dc
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; >= 0
+        move.w  X:(R2+1),Y1             ; sh
+        move.l  #2147483647,B
+        rep     Y1
+        asr     B                       ; (2^31 - 1) >> sh
+        cmp     B,A
+        bgt     mcm_sat
+        rep     Y1
+        asl     A
+        bra     mcm_sqrt
+mcm_sat:
+        move.l  #2147483647,A
+mcm_sqrt:
+        jsr     mc_sqrt_asm             ; dd
+        move.w  N,X0                    ; dc
+        cmp.w   X0,Y0
+        ble     mcm_done
+        move.w  X0,Y0
+mcm_done:
+        suba    #2,SP
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

@@ -4278,6 +4278,66 @@ int main(void)
         if (bad || perr > 10 || rr[1] > 0.7 * rr[0])
             fail = 1;
     }
+    /* pfcmcm: random inputs against the definition; then the switching
+     * cycle of a boost with K = 2 L fs I / V = 0.5 (k 16384, sh 0): where
+     * the duty is the DCM one, the true average inductor current (triangle
+     * from 0 that returns to 0 within the cycle) must be within 1 % of i
+     * (i > 0.01) and the cycle must not run into CCM; where it is the CCM
+     * one, i must be at or above the boundary current. Reports the current
+     * error that the CCM duty alone would give at those DCM points. */
+    {
+        long bad = 0;
+        uint32_t s = 2026;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_pfcmcm_t c = {(frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15)};
+            frac16 vo = (frac16)((PLCG() & 0x7fff) | 1), vin = (frac16)(PLCG() & 0x7fff), i = (frac16)PLCG();
+            if (k & 1)
+                vin = (frac16)(vin % vo);
+            if (k & 2)
+                c.sh = 0;
+            frac16 y = mc_pfcmcm(&c, vin, vo, i);
+            long long r = vin >= vo ? 32767 : (long long)trunc(vin * 32768.0 / vo);
+            long long dc = 32767 - r, g = (long long)floor(c.k * (double)i / 32768);
+            long long u = g == 0 ? 0 : vin == 0 ? (g > 0 ? 32767 : -32768)
+                        : llabs(g) >= vin ? (g < 0 ? -32768 : 32767) : (long long)trunc(g * 32768.0 / vin);
+            double x = 2.0 * u * dc * ldexp(1, c.sh);
+            x = x < 0 ? 0 : x > 2147483647.0 ? 2147483647.0 : x;
+            long long dd = (long long)floor(sqrt(floor(x / 2)));
+            bad += y != (dd < dc ? dd : dc);
+        }
+#undef PLCG
+        mc_pfcmcm_t c = {16384, 0};
+        double emax = 0, eccm = 0, worstb = 0;
+        long ndcm = 0, nccm = 0;
+        for (int a = 1; a < 100; a++)
+            for (int b = 1; b < 60; b++) {
+                double vo = 0.8, vin = vo * a / 100.0, i = b / 400.0, L = 0.25;
+                double d = mc_pfcmcm(&c, (frac16)lrint(vin * 32768), (frac16)lrint(vo * 32768),
+                                     (frac16)lrint(i * 32768)) / 32768.0;
+                double dcc = 1 - vin / vo, pk = vin * d / L, tf = pk * L / (vo - vin);
+                if (d < dcc - 2 / 32768.0) {
+                    ndcm++;
+                    double avg = pk * (d + tf) / 2;
+                    if (d + tf > 1.0001)
+                        bad++;
+                    if (i > 0.01)
+                        emax = fmax(emax, fabs(avg / i - 1));
+                    double pc = vin * dcc / L;      /* CCM duty from 0: peak, then the cycle doesn't end at 0 */
+                    if (i > 0.01)
+                        eccm = fmax(eccm, fabs(pc * (dcc + pc * L / (vo - vin)) / 2 / i - 1));
+                } else {
+                    nccm++;
+                    double ib = vin * dcc / L / 2;
+                    worstb = fmin(worstb, i / ib - 1);
+                }
+            }
+        printf("%-14s %ld mismatches (300k random); boost K 0.5: %ld DCM points, average current within %.2f %% of i "
+               "(CCM duty there: up to %.0f %% off), %ld CCM points at least %.2f %% above the boundary\n", "pfcmcm",
+               bad, ndcm, 100 * emax, 100 * eccm, nccm, 100 * worstb);
+        if (bad || emax > 0.01 || worstb < -0.01)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

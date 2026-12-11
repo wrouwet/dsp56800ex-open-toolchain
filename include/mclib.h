@@ -1406,6 +1406,25 @@ typedef struct {
 frac16 mc_pfccap(mc_pfccap_t *c, frac16 vac, frac16 iref);
 frac16 mc_pfccap_asm(mc_pfccap_t *c, frac16 vac, frac16 iref);
 
+/* Boost PFC duty feedforward in mixed conduction mode (TI / Microchip /
+ * Infineon digital PFC at light load and near the zero crossings): in DCM
+ * the boost needs a shorter duty than 1 - vin / vo for the same average
+ * current, d^2 = K i (1 - vin / vo) / vin with K = 2 L fs I / V (the
+ * current and voltage scales), and the right duty is the smaller one:
+ *   dc = 32767 - mc_div(vin, vo)                       (CCM),
+ *   g  = floor(k i / 2^15),  u = mc_div(g, vin)        (K i / vin),
+ *   x  = clamp(2 u dc 2^sh, 0, 2^31 - 1)               (d^2, Q31),
+ *   dd = mc_sqrt(x)                                    (DCM),
+ * returns min(dc, dd) (a saturated u means dd >= dc anyway). k / 2^(15 -
+ * sh) = K; vin >= 0, vo > 0, k >= 0, sh 0 .. 15. Word offsets: 0 k,
+ * 1 sh. */
+typedef struct {
+    frac16 k;
+    int16_t sh;
+} mc_pfcmcm_t;
+frac16 mc_pfcmcm(const mc_pfcmcm_t *c, frac16 vin, frac16 vo, frac16 i);
+frac16 mc_pfcmcm_asm(const mc_pfcmcm_t *c, frac16 vin, frac16 vo, frac16 i);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth

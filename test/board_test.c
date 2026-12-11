@@ -1750,6 +1750,24 @@ int main(void)
     row("pfccap", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_pfcmcm_t c = {(frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15)};
+            frac16 vo = (frac16)((rnd() & 0x7fff) | 1), vin = (frac16)(rnd() & 0x7fff), ic = rnd();
+            if (i & 1)
+                vin = (frac16)(vin % vo);
+            if (i & 2)
+                c.sh = 0;
+            if ((i & 63) == 9)
+                vin = 0;
+            cmp16(mc_pfcmcm(&c, vin, vo, ic), ASM(mc_pfcmcm)(&c, vin, vo, ic));
+        }
+        mc_pfcmcm_t c = {16384, 0};
+        TIME(sink = mc_pfcmcm(&c, 20000, 26214, 600), cc);
+        TIME(sink = ASM(mc_pfcmcm)(&c, 20000, 26214, 600), ca);
+    }
+    row("pfcmcm", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {
