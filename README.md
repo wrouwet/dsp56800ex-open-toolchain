@@ -23,6 +23,7 @@ Built and tested with the open toolchain
 | `mc_ofs` | current-sensor offset calibration: rounded mean of 2^sh readings with the PWM off, plausibility check, then subtracted from every reading |
 | `mc_1sh_pwm`, `mc_1sh_cur` | single-shunt sensing: measurement windows from the duties, pulse shifting to a minimum window, ADC trigger times, validity flag; currents from the two samples |
 | `mc_deadtime` | dead-time compensation with a linear zone around zero current |
+| `mc_npbal` | three-level NPC neutral-point balancing (TI / Infineon 3-level notes): zero-sequence offset from the capacitor voltage difference and the direction of sum sgn(d) i, limited so every phase stays within the duty range |
 | `mc_dither` | PWM frequency dithering (spread spectrum): triangular plus pseudo-random (LFSR) period modulation, compare value that keeps the duty cycle |
 | `mc_svm_dpwm` | discontinuous PWM (DPWMMIN, DPWMMAX, 60-degree clamp) and sine PWM |
 | `mc_svm_ovm` | space-vector modulation with overmodulation (minimum phase error): alpha-beta in units of Udc, the vector is shortened to the hexagon, its angle kept; returns the gain applied |
@@ -145,6 +146,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | 1sh_pwm | 482 | 305 |
 | 1sh_cur | 79 | 60 |
 | deadtime | 824 | 215 |
+| npbal | 434 | 191 |
 | dither | 145 | 80 |
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
 | pi | 495 | 88 |
@@ -275,6 +277,7 @@ host):
 | ofs | exact against the definition (300k random inputs and states, sh 0..14); offsets 500, -300, 1200 with +-100 LSB noise, sh 10: found 499, -298, 1199 after 1024 calls; with omax 1000 the 1200 offset gives st 2 |
 | 1sh_pwm, 1sh_cur | simulated DC-link current over the period (300k random duties and currents, with ties): every pulse keeps its width; where ok is set (94 %) both windows are >= tmin, the samples at t1 and t2 are i[imax] and -i[imin], and the three currents come back exactly |
 | deadtime | exact against the clamp definition over the whole current range |
+| npbal | exact against the definition (300k random inputs, duty limits 0..32767); averaged NPC inverter (m 0.8, current 0.5 at 0.3 rad lag) with the capacitor difference starting at 0.2 and a 0.02 neutral-point leakage: \|dv\| after 2 s 0.40 without balancing, 0.0055 with gain 4, phases always within the duty range |
 | dither | period, compare, triangle and LFSR exact against the definition (200k calls, random settings); LFSR runs through all 65535 states; +-4 % triangle plus +-2 % random lowers the highest spectral line near the carrier of a 50 % PWM by 9.6 dB |
 | svm_dpwm | 1.96 LSB; the clamped phase sits at exactly 0 or 100 % |
 | pi | settles on the setpoint in closed loop with a first-order plant; output and integrator stay within the limits (anti-windup) |

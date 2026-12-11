@@ -2070,6 +2070,105 @@ c3_set_c:
         move.w  A,X:(R0+2)
         rts
 
+; frac16 mc_npbal_asm(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv)
+; c in R2, d in R3, i in A (to R1), dv in Y0. B = s 2^16; A = v0 2^16,
+; then X0 = max(d), Y0 = min(d) for the limits.
+mc_npbal_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R1
+        lsra    R1
+        clr     B
+        move.w  X:(R1),A                ; ia
+        move.w  X:(R3),X0
+        tst.w   X0
+        bge     npb_a
+        neg     A
+npb_a:
+        add     A,B
+        move.w  X:(R1+1),A
+        move.w  X:(R3+1),X0
+        tst.w   X0
+        bge     npb_b
+        neg     A
+npb_b:
+        add     A,B
+        move.w  X:(R1+2),A
+        move.w  X:(R3+2),X0
+        tst.w   X0
+        bge     npb_c
+        neg     A
+npb_c:
+        add     A,B                     ; s
+        move.w  X:(R2+2),A              ; smin
+        cmp     A,B
+        bgt     npb_pos
+        neg     A
+        cmp     A,B
+        blt     npb_neg
+        clr     A
+        bra     npb_lim
+npb_neg:
+        bsr     npb_p
+        neg     A
+        bra     npb_lim
+npb_pos:
+        bsr     npb_p
+npb_lim:
+        move.w  X:(R3),X0               ; max
+        move.w  X0,Y0                   ; min
+        move.w  X:(R3+1),Y1
+        cmp.w   X0,Y1
+        ble     npb_m1
+        move.w  Y1,X0
+npb_m1:
+        cmp.w   Y0,Y1
+        bge     npb_m2
+        move.w  Y1,Y0
+npb_m2:
+        move.w  X:(R3+2),Y1
+        cmp.w   X0,Y1
+        ble     npb_m3
+        move.w  Y1,X0
+npb_m3:
+        cmp.w   Y0,Y1
+        bge     npb_m4
+        move.w  Y1,Y0
+npb_m4:
+        move.w  X:(R2+3),B              ; dmax
+        sub     X0,B
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+3),B
+        neg     B
+        sub     Y0,B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y1                   ; v0
+        move.w  X:(R3),X0
+        add     Y1,X0
+        move.w  X0,X:(R3)
+        move.w  X:(R3+1),X0
+        add     Y1,X0
+        move.w  X0,X:(R3+1)
+        move.w  X:(R3+2),X0
+        add     Y1,X0
+        move.w  X0,X:(R3+2)
+        move.w  Y1,Y0
+        rts
+npb_p:
+        move.w  X:(R2),X0               ; kp
+        mpy     X0,Y0,A                 ; 2 kp dv
+        move.w  X:(R2+1),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  A,Y1                    ; p, saturated
+        move.w  Y1,A
+        move.w  #-32767,B
+        cmp     B,A
+        tlt     B,A
+        rts
+
 ; void mc_deadtime_asm(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty)
 ; c in R2, i in R3, duty in A. dtc_one: current in Y0, R1 = &duty[k].
 mc_deadtime_asm:

@@ -3280,6 +3280,78 @@ int main(void)
             settle[1] < 0)
             fail = 1;
     }
+    /* npbal: random inputs against the definition; then an averaged NPC
+     * inverter (m 0.8, current 0.5 at 0.3 rad lag, 50 Hz at 10 kHz) whose
+     * capacitor difference dv starts at 0.2 and is pushed by a leakage of
+     * 0.02 into the neutral point: without balancing dv runs away, with
+     * kp 0.5 (sh 3, gain 4) it must settle near 0 with |d| <= dmax. */
+    {
+        long bad = 0;
+        uint32_t s = 9001;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_npbal_t c = {(frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 5), (frac16)((k & 1) ? PLCG() & 0x7fff : PLCG() & 0x3ff),
+                            (frac16)((k & 2) ? 32767 : PLCG() & 0x7fff)};
+            int dm = c.dmax;
+            mc_3ph_t d, i = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+            int dd[3];
+            for (int x = 0; x < 3; x++)
+                dd[x] = (k & 4) && x == 1 ? 0 : (int)((uint32_t)PLCG() % (uint32_t)(2 * dm + 1)) - dm;
+            d.a = (frac16)dd[0], d.b = (frac16)dd[1], d.c = (frac16)dd[2];
+            frac16 dv = (frac16)PLCG();
+            frac16 y = mc_npbal(&c, &d, &i, dv);
+            int ii[3] = {i.a, i.b, i.c};
+            long sum = 0, mx = dd[0], mn = dd[0];
+            for (int x = 0; x < 3; x++) {
+                sum += dd[x] >= 0 ? ii[x] : -ii[x];
+                mx = dd[x] > mx ? dd[x] : mx;
+                mn = dd[x] < mn ? dd[x] : mn;
+            }
+            double pr = floor((double)c.kp * dv * (1 << (c.sh + 1)) / 65536.0);
+            long p = pr > 32767 ? 32767 : pr < -32767 ? -32767 : (long)pr, v0 = 0;
+            if (labs(sum) > c.smin)
+                v0 = sum > 0 ? p : -p;
+            if (v0 > dm - mx)
+                v0 = dm - mx;
+            if (v0 < -dm - mn)
+                v0 = -dm - mn;
+            bad += y != v0 || d.a != dd[0] + v0 || d.b != dd[1] + v0 || d.c != dd[2] + v0;
+        }
+#undef PLCG
+        double fin[2] = {0, 0};
+        int range = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_npbal_t c = {run ? 16384 : 0, 3, 655, 32767};
+            double dv = 0.2, th = 0, acc = 0;
+            for (int n = 0; n < 20000; n++) {
+                double ph[3];
+                mc_3ph_t d, i;
+                for (int x = 0; x < 3; x++)
+                    ph[x] = th - x * 2.0943951023931957;
+                d.a = (frac16)lrint(0.8 * 32767 * sin(ph[0]));
+                d.b = (frac16)lrint(0.8 * 32767 * sin(ph[1]));
+                d.c = (frac16)lrint(0.8 * 32767 * sin(ph[2]));
+                double cur[3] = {0.5 * sin(ph[0] - 0.3), 0.5 * sin(ph[1] - 0.3), 0.5 * sin(ph[2] - 0.3)};
+                i.a = (frac16)lrint(cur[0] * 32768), i.b = (frac16)lrint(cur[1] * 32768), i.c = (frac16)lrint(cur[2] * 32768);
+                double dq = dv > 0.999 ? 0.999 : dv < -1 ? -1 : dv;
+                mc_npbal(&c, &d, &i, (frac16)lrint(dq * 32768));
+                double dd[3] = {d.a / 32768.0, d.b / 32768.0, d.c / 32768.0}, inp = 0.02;
+                for (int x = 0; x < 3; x++) {
+                    inp += (1 - fabs(dd[x])) * cur[x];
+                    range |= fabs(dd[x]) > 1.0;
+                }
+                dv += 0.0005 * inp;
+                th += 2 * M_PI * 50 / 10000;
+                if (n >= 19800)
+                    acc += fabs(dv);
+            }
+            fin[run] = acc / 200;
+        }
+        printf("%-14s %ld mismatches (300k random); |dv| after 2 s: %.4f without balancing, %.4f with (start 0.2, "
+               "leakage 0.02)\n", "npbal", bad, fin[0], fin[1]);
+        if (bad || range || fin[0] < 0.3 || fin[1] > 0.01)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

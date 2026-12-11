@@ -2269,6 +2269,27 @@ int main(void)
         TIME(ASM(mc_deadtime)(&c1, &in3[i_], &da), ca);
     }
     row("deadtime", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        mc_npbal_t c1 = {16384, 3, 655, 32767}, c2 = {32767, 4, 0, 32767}, c3 = {8000, 0, 32767, 20000};
+        for (int16_t i = 0; i < N; i++) {
+            const mc_npbal_t *c = i & 1 ? &c1 : i & 2 ? &c2 : &c3;
+            const mc_3ph_t *r = &in3[(i + 3) & (N - 1)];
+            mc_3ph_t dc, da;
+            dc.a = (frac16)(((int32_t)r->a * c->dmax) >> 15);
+            dc.b = (frac16)(((int32_t)r->b * c->dmax) >> 15);
+            dc.c = (frac16)(((int32_t)r->c * c->dmax) >> 15);
+            da = dc;
+            cmp16(mc_npbal(c, &dc, &in3[i], err[i]), ASM(mc_npbal)(c, &da, &in3[i], err[i]));
+            cmp16(dc.a, da.a);
+            cmp16(dc.b, da.b);
+            cmp16(dc.c, da.c);
+        }
+        mc_3ph_t dc = {16384, -8192, -8192}, da = dc;
+        TIME(sink = mc_npbal(&c1, &dc, &in3[i_], 0), cc);
+        TIME(sink = ASM(mc_npbal)(&c1, &da, &in3[i_], 0), ca);
+    }
+    row("npbal", cc, ca, loop, bad - b0);
     for (int16_t m = 0; m < 4; m++) {
         static const char *const names[] = {"dpwm_min", "dpwm_max", "dpwm_60", "spwm"};
         b0 = bad;

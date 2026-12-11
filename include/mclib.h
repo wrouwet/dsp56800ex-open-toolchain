@@ -225,6 +225,24 @@ typedef struct {
 void mc_deadtime(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty);
 void mc_deadtime_asm(const mc_dtc_t *c, const mc_3ph_t *i, mc_3ph_t *duty);
 
+/* Neutral-point balancing for a three-level NPC inverter (TI / Infineon
+ * 3-level notes): a zero-sequence offset v0, added to all three phase
+ * references d (-1..1, +1 = upper rail), moves the neutral-point current
+ * i_np = sum (1 - |d|) i (i out of the inverter, raising dv = v_upper -
+ * v_lower) by -v0 s, where s = sum sgn(d) i (sgn(0) = +1):
+ *   p  = clamp(floor(kp dv 2^(sh + 1) / 2^16), -32767, 32767)  (kp >= 0, sh 0..4)
+ *   v0 = |s| > smin ? (s > 0 ? p : -p) : 0          (smin >= 0, 32 bits)
+ *   v0 = min(v0, dmax - max(d)), then max(v0, -dmax - min(d))
+ *   d += v0 for each phase; returns v0.
+ * Needs |d| <= dmax (0..32767). */
+typedef struct {
+    frac16 kp;
+    int16_t sh;
+    frac16 smin, dmax;
+} mc_npbal_t;
+frac16 mc_npbal(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv);
+frac16 mc_npbal_asm(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv);
+
 /* PWM frequency dithering (spread-spectrum PWM, as in Microchip's and TI's
  * EMI application notes): each PWM period gets its own length so that the
  * switching harmonics spread over a band instead of forming lines. Called

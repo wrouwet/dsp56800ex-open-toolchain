@@ -1,5 +1,5 @@
 /* Three-shunt current reconstruction, current offset calibration,
- * dead-time compensation, single-shunt sensing, PWM frequency dithering
+ * dead-time compensation, three-level neutral-point balancing, single-shunt sensing, PWM frequency dithering
  * (see mclib.h). */
 #include "mc_internal.h"
 
@@ -129,4 +129,27 @@ int16_t mc_dither(mc_dither_t *d, frac16 duty)
     d->period = sat16(d->pnom + (int32_t)((s + 0x4000) >> 15));
     d->cmp = (int16_t)(mc_mul(duty, d->period) >> 15);
     return d->period;
+}
+
+frac16 mc_npbal(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv)
+{
+    int32_t s = (int32_t)(d->a < 0 ? -i->a : i->a) + (d->b < 0 ? -i->b : i->b) + (d->c < 0 ? -i->c : i->c);
+    int32_t v0 = 0;
+    if (s > c->smin || s < -c->smin) {
+        int32_t p = sat16((int32_t)((((int64_t)c->kp * dv) << (c->sh + 1)) >> 16));
+        if (p < -32767)
+            p = -32767;
+        v0 = s > 0 ? p : -p;
+    }
+    frac16 mx = d->a, mn = d->a;
+    if (d->b > mx) mx = d->b;
+    if (d->b < mn) mn = d->b;
+    if (d->c > mx) mx = d->c;
+    if (d->c < mn) mn = d->c;
+    if (v0 > (int32_t)c->dmax - mx)
+        v0 = (int32_t)c->dmax - mx;
+    if (v0 < -(int32_t)c->dmax - mn)
+        v0 = -(int32_t)c->dmax - mn;
+    d->a = (frac16)(d->a + v0), d->b = (frac16)(d->b + v0), d->c = (frac16)(d->c + v0);
+    return (frac16)v0;
 }
