@@ -4,7 +4,7 @@
  * duty, burst mode, QR valley switching, phase shedding, LLC synchronous
  * rectifier timing, PFC duty feedforward (CCM and mixed conduction mode),
  * PFC input capacitor current compensation, CrM PFC timing, four-switch
- * buck-boost duties (see mclib.h). */
+ * buck-boost duties, flying capacitor balancing (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -305,4 +305,20 @@ frac16 mc_fsbb(mc_fsbb_t *c, frac16 vin, frac16 vo)
     }
     c->dboost = (frac16)(32767 - mc_div(b, vo));
     return c->dmax;
+}
+
+static frac16 clamp_duty(int32_t v)
+{
+    return (frac16)(v < 0 ? 0 : v > 32767 ? 32767 : v);
+}
+
+frac16 mc_fcbal(mc_fcbal_t *c, frac16 d, frac16 vfc, frac16 vo)
+{
+    frac16 e = sat16((int32_t)vfc - (vo >> 1));
+    int32_t p = ((int32_t)c->kb * e) >> c->sh;
+    p = p > c->dlim ? c->dlim : p < -c->dlim ? -c->dlim : p;
+    if (c->i < 0)
+        p = -p;
+    c->db = clamp_duty((int32_t)d - p);
+    return clamp_duty((int32_t)d + p);
 }

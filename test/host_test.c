@@ -4440,6 +4440,61 @@ int main(void)
         if (bad || emax > 2.5 || !lim || nch != 17 || jump > 3 || il1 > 0.6)
             fail = 1;
     }
+    /* fcbal: random inputs against the definition; then a 3-level flying
+     * capacitor boost (cycle-averaged: vx = vo da - (da - db) vfc, cap
+     * current -(da - db) iL), vo 1, d 0.4, |iL| 0.5, 0.02 V per cycle per
+     * unit current, kb 0.5: from vfc 0.2 with iL > 0 and iL < 0, and with
+     * a 0.5 % outer duty error (timing mismatch) that walks an unbalanced
+     * capacitor to the rail. */
+    {
+        long bad = 0;
+        uint32_t s = 6260;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_fcbal_t c = {(frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), 0};
+            frac16 d = (frac16)PLCG(), vfc = (frac16)PLCG(), vo = (frac16)PLCG();
+            if (k & 1)
+                d &= 0x7fff, vfc &= 0x7fff, vo &= 0x7fff;
+            frac16 da = mc_fcbal(&c, d, vfc, vo);
+            long e = (long)vfc - (long)floor(vo / 2.0);
+            e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+            long p = (long)floor((double)c.kb * e / (1 << c.sh));
+            p = p > c.dlim ? c.dlim : p < -c.dlim ? -c.dlim : p;
+            if (c.i < 0)
+                p = -p;
+            long ea = d + p, eb = d - p;
+            ea = ea < 0 ? 0 : ea > 32767 ? 32767 : ea;
+            eb = eb < 0 ? 0 : eb > 32767 ? 32767 : eb;
+            bad += da != ea || c.db != eb;
+        }
+#undef PLCG
+        double fin[3], dev[3];
+        for (int r = 0; r < 3; r++) {
+            double il = r == 1 ? -0.5 : 0.5, vfc = r == 2 ? 0.5 : 0.2, mis = r == 2 ? 0.005 : 0;
+            double vf0 = vfc, dmax = 0;
+            for (int on = 0; on < 2; on++) {
+                vfc = vf0, dmax = 0;
+                mc_fcbal_t c = {on ? 16384 : 0, 15, 3277, (frac16)(il < 0 ? -1 : 1), 0};
+                for (int n = 0; n < 20000; n++) {
+                    frac16 da = mc_fcbal(&c, 13107, (frac16)lrint(vfc * 32768), 32767);
+                    double a = da / 32768.0 + mis, b = c.db / 32768.0;
+                    vfc -= (a - b) * il * 0.02;
+                    vfc = fmin(fmax(vfc, 0), 1);
+                    if (n > 2000)
+                        dmax = fmax(dmax, fabs(vfc - 0.5));
+                }
+                if (on)
+                    fin[r] = dmax;
+                else
+                    dev[r] = dmax;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); 3-level FC boost, vfc from 0.2: off by at most %.4f after 2000 "
+               "cycles (iL > 0), %.4f (iL < 0); 0.5 %% duty error: %.4f balanced, %.2f without\n", "fcbal", bad,
+               fin[0], fin[1], fin[2], dev[2]);
+        if (bad || fin[0] > 0.001 || fin[1] > 0.001 || fin[2] > 0.01 || dev[2] < 0.4)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

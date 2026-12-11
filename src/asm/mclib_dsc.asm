@@ -5504,6 +5504,57 @@ fsbb_off:
         move.w  #0,Y0
         rts
 
+; frac16 mc_fcbal_asm(mc_fcbal_t *c, frac16 d, frac16 vfc, frac16 vo)
+; mc_fcbal_t, word offsets: 0 kb, 1 sh, 2 dlim, 3 i, 4 db. vo arrives in
+; A1. p is computed as an integer in A0 (2 kb e shifted right 1, then sh
+; with ASRR.L on the 32-bit product).
+mc_fcbal_asm:
+        lsra    R2
+        move.w  A1,B
+        asr     B
+        move.w  B1,B                    ; vo >> 1, low word cleared
+        move.w  Y1,A
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R2),Y1               ; kb
+        mpy     X0,Y1,A                 ; 2 kb e
+        asr     A
+        move.w  X:(R2+1),X0             ; sh
+        asrr.l  X0,A
+        clr     B
+        move.w  X:(R2+2),B0             ; dlim
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  X:(R2+3),X0             ; i
+        tst.w   X0
+        bge     fcb_pos
+        neg     A
+fcb_pos:
+        move.w  A0,X0                   ; p
+        clr     B
+        move.w  Y0,A
+        add     X0,A
+        cmp     B,A
+        tlt     B,A
+        move.w  #32767,B
+        cmp     B,A
+        tgt     B,A
+        move.w  A1,Y1                   ; da
+        clr     B
+        move.w  Y0,A
+        sub     X0,A
+        cmp     B,A
+        tlt     B,A
+        move.w  #32767,B
+        cmp     B,A
+        tgt     B,A
+        move.w  A1,X:(R2+4)             ; db
+        move.w  Y1,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

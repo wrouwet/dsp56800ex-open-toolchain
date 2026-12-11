@@ -1464,6 +1464,27 @@ typedef struct {
 frac16 mc_fsbb(mc_fsbb_t *c, frac16 vin, frac16 vo);
 frac16 mc_fsbb_asm(mc_fsbb_t *c, frac16 vin, frac16 vo);
 
+/* Flying capacitor balancing for a 3-level flying capacitor leg (3-level
+ * FC boost of PV / EV chargers, TI and Infineon FCML references): the
+ * outer and inner top switches run at da and db on carriers 180 degrees
+ * apart; the capacitor current (da - db) ix pulls vfc to vo / 2 when the
+ * duty difference follows the error and the current direction:
+ *   e  = sat16(vfc - (vo >> 1)),
+ *   p  = clamp((kb e) >> sh, -dlim, dlim), negated when i < 0,
+ *   da = clamp(d + p, 0, 32767),  db = clamp(d - p, 0, 32767),
+ * returns da, writes db. i is the current into the switch node (the boost
+ * inductor current; minus the phase current of an inverter leg), only its
+ * sign is used. The gain is kb / 2^sh (sh 15: kb in Q15); kb >= 0,
+ * sh 0 .. 15, dlim 0 .. 32767. Word offsets: 0 kb, 1 sh, 2 dlim, 3 i,
+ * 4 db (written). */
+typedef struct {
+    frac16 kb;
+    int16_t sh;
+    frac16 dlim, i, db;
+} mc_fcbal_t;
+frac16 mc_fcbal(mc_fcbal_t *c, frac16 d, frac16 vfc, frac16 vo);
+frac16 mc_fcbal_asm(mc_fcbal_t *c, frac16 d, frac16 vfc, frac16 vo);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth

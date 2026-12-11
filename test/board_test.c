@@ -1806,6 +1806,22 @@ int main(void)
     row("fsbb", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_fcbal_t cc1 = {(frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15), (frac16)(rnd() & 0x7fff), rnd(), 0}, ca1;
+            frac16 d = rnd(), vfc = rnd(), vo = rnd();
+            if (i & 1)
+                d &= 0x7fff, vfc &= 0x7fff, vo &= 0x7fff;
+            ca1 = cc1;
+            cmp16(mc_fcbal(&cc1, d, vfc, vo), ASM(mc_fcbal)(&ca1, d, vfc, vo));
+            cmp16(cc1.db, ca1.db);
+        }
+        mc_fcbal_t c1 = {16384, 15, 3277, 1000, 0}, c2 = c1;
+        TIME(sink = mc_fcbal(&c1, 13107, 9000, 32767), cc);
+        TIME(sink = ASM(mc_fcbal)(&c2, 13107, 9000, 32767), ca);
+    }
+    row("fcbal", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {
