@@ -1902,6 +1902,28 @@ typedef struct {
 int16_t mc_gprot(mc_gprot_t *p, frac16 v, frac16 f);
 int16_t mc_gprot_asm(mc_gprot_t *p, frac16 v, frac16 f);
 
+/* Grid-code response curve (IEEE 1547 / SunSpec volt-var, volt-watt and
+ * frequency-watt functions of TI's and Infineon's solar inverters): four
+ * breakpoints x0 <= x1 <= x2 <= x3 with outputs y0 .. y3, constant
+ * outside, linear between, then the first-order "open loop response
+ * time" filter:
+ *   x <= x0: q = y0;  x >= x3: q = y3;
+ *   else k = 0 (x < x1), 1 (x < x2), 2:
+ *     f = mc_div(sat16(x - xk), sat16(xk+1 - xk)),
+ *     q = sat16(yk + floor(sat16(yk+1 - yk) f / 2^15)),
+ *   acc = acc + floor((q 2^16 - acc) / 2^sh)      (sh 0 .. 15),
+ * returns acc >> 16. Neighbouring breakpoints and outputs must differ
+ * by less than 1.0 (32768) for an unsaturated slope. 90 % of a step after
+ * about 2.3 2^sh samples. Word offsets: 0 x0 .. 3 x3, 4 y0 .. 7 y3,
+ * 8 sh, 10 acc (long). */
+typedef struct {
+    frac16 x[4], y[4];
+    int16_t sh, pad;
+    frac32 acc;
+} mc_gcurve_t;
+frac16 mc_gcurve(mc_gcurve_t *g, frac16 x);
+frac16 mc_gcurve_asm(mc_gcurve_t *g, frac16 x);
+
 /* Virtual synchronous generator for a grid-forming inverter (VSG /
  * synchronverter; TI's and Infineon's grid-forming references): a swing
  * equation with virtual inertia and damping sets the frequency and angle,

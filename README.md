@@ -111,6 +111,7 @@ Built and tested with the open toolchain
 | `mc_fll` | single-phase SOGI-FLL: grid frequency and a filtered in-phase / quadrature pair without a PLL, loop gain normalised by the amplitude |
 | `mc_zcd` | zero-crossing frequency meter: grid frequency and RoCoF per cycle without a PLL, crossing interpolated to 1/16 sample, noise hysteresis |
 | `mc_gprot` | grid protection: eight voltage / frequency trip windows (OV2, OV1, UV1, UV2, OF2, OF1, UF1, UF2) with clearing times, latched trip bits |
+| `mc_gcurve` | grid-code response curve (IEEE 1547 / SunSpec volt-var, volt-watt, frequency-watt): four-breakpoint piecewise-linear curve and the first-order open-loop response time filter |
 | `mc_pcmc` | digital peak current mode: duty predicted from the current sampled at the start of the period, with slope compensation (a fraction of the falling slope); predicted peak and next valley |
 | `mc_burst` | light-load burst mode: PWM gated with hysteresis on the voltage-loop output, minimum on and off times, floor duty during bursts, burst counter |
 | `mc_qrv` | quasi-resonant flyback valley switching: valley times from demagnetization time and ringing period, valley lock with hysteresis against valley hopping |
@@ -252,6 +253,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | speedpr | 434 | 125 |
 | zcd | 260 | 98 |
 | gprot | 402 | 318 |
+| gcurve | 751 | 212 |
 | pcmc | 663 | 128 |
 | burst | 61 | 67 |
 | qrv | 439 | 211 |
@@ -365,6 +367,7 @@ host):
 | speedpr | exact (trunc(k / period)) at every edge; between edges never above k / elapsed time; a train slowing to a stop: each of the 11 periods over 32767 ticks flags a stall and the next edge restarts from 0 |
 | zcd | 50.3 Hz at 10 kHz: f within 4.7 LSB (bound 5.1 from the 1/16-sample interpolation); one crossing per cycle with noise 0.02 and hysteresis 0.03; mean RoCoF 12.87 LSB per cycle on a 2 Hz/s ramp (13.11 expected); f falls to 0 2047 samples after the signal stops |
 | gprot | exact against the definition (200k random inputs, counters at the 32767 limit); IEEE 1547-like settings: a 159 ms over-voltage does not trip, 160 ms does, and each of the eight windows trips at its clearing time with the right bit |
+| gcurve | exact against the definition (300k random curves, inputs and states); IEEE 1547 category B volt-var default: within 1.00 LSB of the curve, 90 % of a step after 147 samples at sh 6 (2.3 * 2^6 = 147) |
 | pcmc | exact against the definition (200k random inputs); buck at d = 0.7 with ka = 0.5: a valley error of 2000 LSB dies out (0.1 LSB left), the peak sits within 0.8 LSB of iref - ma d, the next valley is predicted within 0.7 LSB; with ka = 0 the duty ends in a period-2 oscillation (26697 LSB swing) |
 | burst | exact against the definition (300k random inputs and states, counter at 32767); buck-like stage under a PI loop: at 3 % load 1247 bursts, output within 0.9 % of the reference, minimum on and off times never violated; at 50 % load no burst |
 | qrv | exact against the definition (300k random inputs and states); off time ramped 200 -> 1500 -> 200 ticks with +-25 ticks of noise: always on a valley at or after the request, 18 valley changes with h 60 (the 18 crossings) against 4696 with h 0 |

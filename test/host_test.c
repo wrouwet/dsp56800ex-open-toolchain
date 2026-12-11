@@ -4104,6 +4104,64 @@ int main(void)
         if (bad || worst > 1.2)
             fail = 1;
     }
+    /* gcurve: random curves, inputs and states against the definition;
+     * then the IEEE 1547 category B volt-var default (0.92 / 0.98 / 1.02 /
+     * 1.08 pu -> +0.44 / 0 / 0 / -0.44, voltage as (V - 1) * 4): every
+     * input within 1 LSB of the curve after settling, and 90 % of a step
+     * after 2.3 * 2^sh samples (+-3 %). */
+    {
+        long bad = 0;
+        uint32_t s = 5150;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(v) ((v) > 32767 ? 32767 : (v) < -32768 ? -32768 : (v))
+        for (int k = 0; k < 300000; k++) {
+            mc_gcurve_t g;
+            int b = PLCG() & 0x3fff;
+            for (int j = 0; j < 4; j++) {
+                g.x[j] = (frac16)(b - 16384), b += (j == 1 && (k & 4)) ? 0 : PLCG() & 0x1fff;
+                g.y[j] = (frac16)((k & 1) ? PLCG() : PLCG() >> 1);
+            }
+            g.sh = (int16_t)(PLCG() & 15), g.pad = 0;
+            g.acc = (frac32)((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff));
+            frac16 x = (frac16)((k & 2) ? PLCG() : (PLCG() >> 1));
+            mc_gcurve_t o = g;
+            frac16 y = mc_gcurve(&g, x);
+            long long q;
+            if (x <= o.x[0])
+                q = o.y[0];
+            else if (x >= o.x[3])
+                q = o.y[3];
+            else {
+                int j = x < o.x[1] ? 0 : x < o.x[2] ? 1 : 2;
+                long long n = S16((long long)x - o.x[j]), dd = S16((long long)o.x[j + 1] - o.x[j]);
+                long long f = (long long)trunc(n * 32768.0 / dd);
+                long long dy = S16((long long)o.y[j + 1] - o.y[j]);
+                q = S16(o.y[j] + (long long)floor(dy * f / 32768.0));
+            }
+            long long acc = o.acc + (long long)floor((q * 65536.0 - o.acc) / ldexp(1, o.sh));
+            bad += g.acc != acc || y != (frac16)floor(acc / 65536.0);
+        }
+#undef PLCG
+#undef S16
+        mc_gcurve_t g = {{-2621, -655, 655, 2621}, {14418, 0, 0, -14418}, 15, 0, 0};
+        double worst = 0;
+        for (int x = -6000; x <= 6000; x += 7) {
+            g.sh = 0;
+            frac16 y = mc_gcurve(&g, (frac16)x);
+            double v = x <= -2621 ? 14418 : x >= 2621 ? -14418 : x < -655 ? 14418.0 * (-655 - x) / (2621 - 655)
+                     : x < 655 ? 0 : -14418.0 * (x - 655) / (2621 - 655);
+            worst = fabs(y - v) > worst ? fabs(y - v) : worst;
+        }
+        g.sh = 6, g.acc = 0;
+        int t90 = 0;
+        for (int n = 1; n < 1000 && !t90; n++)
+            if (mc_gcurve(&g, -6000) >= 0.9 * 14418)
+                t90 = n;
+        printf("%-14s %ld mismatches (300k random); IEEE 1547 B volt-var: within %.2f LSB of the curve, 90 %% of a step "
+               "after %d samples (2.3 * 2^6 = 147)\n", "gcurve", bad, worst, t90);
+        if (bad || worst > 1 || t90 < 143 || t90 > 152)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

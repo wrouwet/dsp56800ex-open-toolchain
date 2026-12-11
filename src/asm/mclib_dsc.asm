@@ -3582,6 +3582,60 @@ gp_out:
 gp_ret:
         rts
 
+; frac16 mc_gcurve_asm(mc_gcurve_t *g, frac16 x)
+; mc_gcurve_t, word offsets: 0 x0 .. 3 x3, 4 y0 .. 7 y3, 8 sh, 10 acc
+; (long). R0 points at breakpoint k (mc_div_asm leaves R0 alone).
+mc_gcurve_asm:
+        lsra    R2
+        tfra    R2,R0
+        move.w  X:(R2),X0
+        cmp.w   X0,Y0
+        bgt     gc_above
+        move.w  X:(R2+4),Y0             ; y0
+        bra     gc_filt
+gc_above:
+        move.w  X:(R2+3),X0
+        cmp.w   X0,Y0
+        blt     gc_in
+        move.w  X:(R2+7),Y0             ; y3
+        bra     gc_filt
+gc_in:
+        move.w  X:(R2+1),X0
+        cmp.w   X0,Y0
+        blt     gc_seg
+        adda    #1,R0
+        move.w  X:(R2+2),X0
+        cmp.w   X0,Y0
+        blt     gc_seg
+        adda    #1,R0
+gc_seg:
+        move.w  Y0,A
+        move.w  X:(R0),X0               ; xk
+        sub     X0,A
+        move.w  A,Y0                    ; x - xk, saturated
+        move.w  X:(R0+1),A
+        sub     X0,A
+        move.w  A,Y1                    ; xk+1 - xk, saturated
+        jsr     mc_div_asm              ; f
+        move.w  X:(R0+4),X0             ; yk
+        move.w  X:(R0+5),A
+        sub     X0,A
+        move.w  A,Y1                    ; dy, saturated
+        mpy     Y0,Y1,A                 ; A1 = floor(dy f / 2^15)
+        add     X0,A
+        move.w  A,Y0                    ; q, saturated
+gc_filt:
+        move.w  Y0,B
+        move.l  X:(R2+10),A             ; acc
+        sub     A,B
+        move.w  X:(R2+8),Y1             ; sh
+        rep     Y1
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2+10)
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_pcmc_asm(mc_pcmc_t *c, frac16 iref, frac16 i0)
 ; mc_pcmc_t, word offsets: 0 m1, 1 m2, 2 ka, 3 dmin, 4 dmax, 5 d, 6 ipk,
 ; 7 inext (holds i0 across the division).

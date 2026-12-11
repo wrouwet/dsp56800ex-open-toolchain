@@ -1200,6 +1200,31 @@ int main(void)
     row("gprot", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_gcurve_t gc, ga;
+        for (int16_t i = 0; i < N; i++) {
+            int16_t base = (rnd() & 0x3fff) - 16384;
+            for (int16_t j = 0; j < 4; j++) {
+                gc.x[j] = base, base += (j == 1 && (i & 4)) ? 0 : rnd() & 0x1fff;
+                gc.y[j] = (i & 1) ? rnd() : (frac16)(rnd() >> 1);
+            }
+            gc.sh = rnd() & 15, gc.pad = 0;
+            gc.acc = (frac32)((uint32_t)rnd() << 16 | (uint16_t)rnd());
+            frac16 x = (i & 2) ? rnd() : (frac16)(rnd() >> 1);
+            if ((i & 63) == 9)
+                x = gc.x[1];
+            ga = gc;
+            cmp16(mc_gcurve(&gc, x), ASM(mc_gcurve)(&ga, x));
+            cmp16((frac16)gc.acc, (frac16)ga.acc);
+            cmp16((frac16)(gc.acc >> 16), (frac16)(ga.acc >> 16));
+        }
+        mc_gcurve_t g0 = {{-2621, -655, 655, 2621}, {14418, 0, 0, -14418}, 6, 0, 0};
+        gc = ga = g0;
+        TIME(sink = mc_gcurve(&gc, 2000), cc);
+        TIME(sink = ASM(mc_gcurve)(&ga, 2000), ca);
+    }
+    row("gcurve", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         /* random phases around random neutrals, several blank / tmax, then
          * 33000 samples without crossings (saturating counters) */
         mc_bldc_t lc = {0, 0, 0, 0, 40, 2, 9}, la = lc;
