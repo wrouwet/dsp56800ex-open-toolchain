@@ -2282,6 +2282,128 @@ npb_p:
         tlt     B,A
         rts
 
+; frac16 mc_vienna_asm(const mc_3ph_t *v, const mc_3ph_t *i, frac16 v0, mc_3ph_t *d)
+mc_vienna_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R1
+        lsra    R1
+        move.w  X:(R2),A                ; max
+        tfr     A,B                     ; min
+        move.w  X:(R2+1),X0
+        cmp     X0,A
+        bge     vn_mx1
+        move.w  X0,A
+vn_mx1:
+        cmp     X0,B
+        ble     vn_mn1
+        move.w  X0,B
+vn_mn1:
+        move.w  X:(R2+2),X0
+        cmp     X0,A
+        bge     vn_mx2
+        move.w  X0,A
+vn_mx2:
+        cmp     X0,B
+        ble     vn_mn2
+        move.w  X0,B
+vn_mn2:
+        add     B,A
+        asr     A
+        move.w  #0,A0                   ; floor((max + min) / 2)
+        move.w  Y0,B
+        sub     A,B
+        move.w  B,Y0                    ; vz, saturated
+        move.w  X:(R2+0),A
+        add     Y0,A
+        move.w  A,X0                    ; u, saturated
+        move.w  X:(R3+0),Y1           ; i
+        tst.w   Y1
+        blt     vn_in0
+        tst.w   X0
+        blt     vn_full0
+        bra     vn_calc0
+vn_in0:
+        tst.w   X0
+        bge     vn_full0
+vn_calc0:
+        move.w  X0,A
+        abs     A
+        move.w  #32767,B
+        sub     A,B
+        clr     A
+        cmp     A,B
+        tlt     A,B                     ; >= 0
+        move.w  B1,X:(R1+0)
+        bra     vn_next0
+vn_full0:
+        move.w  #32767,X0
+        move.w  X0,X:(R1+0)
+vn_next0:
+        move.w  X:(R2+1),A
+        add     Y0,A
+        move.w  A,X0                    ; u, saturated
+        move.w  X:(R3+1),Y1           ; i
+        tst.w   Y1
+        blt     vn_in1
+        tst.w   X0
+        blt     vn_full1
+        bra     vn_calc1
+vn_in1:
+        tst.w   X0
+        bge     vn_full1
+vn_calc1:
+        move.w  X0,A
+        abs     A
+        move.w  #32767,B
+        sub     A,B
+        clr     A
+        cmp     A,B
+        tlt     A,B                     ; >= 0
+        move.w  B1,X:(R1+1)
+        bra     vn_next1
+vn_full1:
+        move.w  #32767,X0
+        move.w  X0,X:(R1+1)
+vn_next1:
+        move.w  X:(R2+2),A
+        add     Y0,A
+        move.w  A,X0                    ; u, saturated
+        move.w  X:(R3+2),Y1           ; i
+        tst.w   Y1
+        blt     vn_in2
+        tst.w   X0
+        blt     vn_full2
+        bra     vn_calc2
+vn_in2:
+        tst.w   X0
+        bge     vn_full2
+vn_calc2:
+        move.w  X0,A
+        abs     A
+        move.w  #32767,B
+        sub     A,B
+        clr     A
+        cmp     A,B
+        tlt     A,B                     ; >= 0
+        move.w  B1,X:(R1+2)
+        bra     vn_next2
+vn_full2:
+        move.w  #32767,X0
+        move.w  X0,X:(R1+2)
+vn_next2:
+        move.w  X:(R1),X0
+        move.w  X:(R3),Y1
+        mpy     X0,Y1,A
+        move.w  X:(R1+1),X0
+        move.w  X:(R3+1),Y1
+        mac     X0,Y1,A
+        move.w  X:(R1+2),X0
+        move.w  X:(R3+2),Y1
+        mac     X0,Y1,A
+        move.w  A,Y0                    ; inp, saturated
+        rts
+
 ; int16_t mc_minpulse_asm(mc_minp_t *m, mc_3ph_t *duty)
 ; m in R2, duty in R3. mp_one: X0 = dmin, Y1 = h, R2 + 1 -> e[k],
 ; R3 -> duty[k]; R1 counts the changed phases. x = duty + e can pass

@@ -1,7 +1,7 @@
 /* Three-shunt current reconstruction, current offset calibration,
  * dead-time compensation, three-level neutral-point balancing, minimum
- * pulse elimination, single-shunt sensing, PWM frequency dithering
- * (see mclib.h). */
+ * pulse elimination, single-shunt sensing, PWM frequency dithering,
+ * Vienna rectifier modulation (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 neg_sum(frac16 x, frac16 y)
@@ -168,4 +168,27 @@ int16_t mc_minpulse(mc_minp_t *m, mc_3ph_t *duty)
         n += o != x;
     }
     return n;
+}
+
+static frac16 vienna_one(frac16 v, frac16 vz, frac16 i)
+{
+    frac16 u = sat16((int32_t)v + vz);
+    if ((u >= 0) != (i >= 0))
+        return 32767;
+    int32_t d = 32767 - (u < 0 ? -(int32_t)u : u);
+    return d < 0 ? 0 : (frac16)d;
+}
+
+frac16 mc_vienna(const mc_3ph_t *v, const mc_3ph_t *i, frac16 v0, mc_3ph_t *d)
+{
+    frac16 mx = v->a, mn = v->a;
+    mx = v->b > mx ? v->b : mx, mn = v->b < mn ? v->b : mn;
+    mx = v->c > mx ? v->c : mx, mn = v->c < mn ? v->c : mn;
+    frac16 vz = sat16((int32_t)v0 - (((int32_t)mx + mn) >> 1));
+    d->a = vienna_one(v->a, vz, i->a);
+    d->b = vienna_one(v->b, vz, i->b);
+    d->c = vienna_one(v->c, vz, i->c);
+    int64_t s = (int64_t)mc_mul(d->a, i->a) + mc_mul(d->b, i->b) + mc_mul(d->c, i->c);
+    s >>= 15;
+    return s > 32767 ? 32767 : s < -32768 ? -32768 : (frac16)s;
 }

@@ -254,6 +254,23 @@ typedef struct {
 frac16 mc_npbal(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv);
 frac16 mc_npbal_asm(const mc_npbal_t *c, mc_3ph_t *d, const mc_3ph_t *i, frac16 dv);
 
+/* Vienna rectifier modulation (TI TIDM-1000, Infineon / ST three-level
+ * PFC): each phase connects to the DC midpoint while its switch is on and
+ * through its diodes to the rail its current's sign selects while off, so
+ * the phase-to-midpoint voltage is (1 - d) sgn(i) Udc / 2. With v the
+ * phase voltage references in units of Udc / 2 and v0 the neutral-point
+ * balancing offset (from a PI on the capacitor voltage difference):
+ *   vz  = sat16(v0 - floor((max(v) + min(v)) / 2))   (min-max injection),
+ *   u_x = sat16(v_x + vz),
+ *   d_x = max(0, 32767 - |u_x|)  when u_x and i_x have the same sign (>= 0
+ *         counts as positive), else 32767 (the phase can't make that
+ *         voltage; at the midpoint it makes 0),
+ *   returns inp = sat16(floor((da ia + db ib + dc ic) / 2^15)),
+ * the average current into the midpoint (it charges the lower capacitor;
+ * v0 > 0 makes it more negative with currents in phase). */
+frac16 mc_vienna(const mc_3ph_t *v, const mc_3ph_t *i, frac16 v0, mc_3ph_t *d);
+frac16 mc_vienna_asm(const mc_3ph_t *v, const mc_3ph_t *i, frac16 v0, mc_3ph_t *d);
+
 /* Minimum pulse elimination (ST / NXP / TI PWM drivers: pulses narrower
  * than the switches can make are dropped or widened) with the volt-second
  * error carried to the next period, so the average duty is kept. Per

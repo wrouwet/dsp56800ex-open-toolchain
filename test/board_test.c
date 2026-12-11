@@ -2547,6 +2547,29 @@ int main(void)
     row("npbal", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t v = {rnd(), rnd(), rnd()}, c = {rnd(), rnd(), rnd()}, dc, da;
+            frac16 v0 = rnd();
+            if (i & 1)
+                v0 >>= 4;
+            if (i & 2)
+                v.a >>= 1, v.b >>= 1, v.c >>= 1;
+            if ((i & 63) == 9)
+                v.a = v.b = v.c = 32767, v0 = 32767, c.a = c.b = c.c = 32767;
+            if ((i & 63) == 10)
+                v.a = (frac16)-32768, v.b = v.c = 32767, v0 = (frac16)-32768, c.a = (frac16)-32768;
+            cmp16(mc_vienna(&v, &c, v0, &dc), ASM(mc_vienna)(&v, &c, v0, &da));
+            cmp16(dc.a, da.a);
+            cmp16(dc.b, da.b);
+            cmp16(dc.c, da.c);
+        }
+        mc_3ph_t v = {29490, -14745, -14745}, c = {16384, -8192, -8192}, dc;
+        TIME(sink = mc_vienna(&v, &c, 0, &dc), cc);
+        TIME(sink = ASM(mc_vienna)(&v, &c, 0, &dc), ca);
+    }
+    row("vienna", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_minp_t mc = {1000, {0, 0, 0}}, ma = mc;
         for (int16_t i = 0; i < N; i++) {
             if ((i & 63) == 0) {

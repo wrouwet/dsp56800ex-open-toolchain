@@ -4021,6 +4021,73 @@ int main(void)
         if (bad || worst > 4)
             fail = 1;
     }
+    /* vienna: random inputs against the definition; then a Vienna
+     * rectifier at unity power factor (v = 0.9 cos, i = 0.5 cos, in phase):
+     * the line-to-line voltages it makes, sgn(i) (1 - d), are reported
+     * against the references (min-max injection keeps u on the sign of its
+     * current, so they match), the midpoint current must average 0 over a
+     * line cycle with v0 = 0 and take opposite signs for v0 = +-0.05. */
+    {
+        long bad = 0;
+        uint32_t s = 1357;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_3ph_t v = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()}, i = {(frac16)PLCG(), (frac16)PLCG(),
+                                                                                  (frac16)PLCG()}, d;
+            frac16 v0 = (frac16)PLCG();
+            if (k & 1)
+                v0 >>= 4;
+            if (k & 2)
+                v.a >>= 1, v.b >>= 1, v.c >>= 1;
+            frac16 r = mc_vienna(&v, &i, v0, &d);
+            double mx = fmax(v.a, fmax(v.b, v.c)), mn = fmin(v.a, fmin(v.b, v.c));
+            double vz = v0 - floor((mx + mn) / 2);
+            vz = vz > 32767 ? 32767 : vz < -32768 ? -32768 : vz;
+            const frac16 *pv = &v.a, *pi = &i.a, *pd = &d.a;
+            double sum = 0;
+            for (int x = 0; x < 3; x++) {
+                double u = pv[x] + vz;
+                u = u > 32767 ? 32767 : u < -32768 ? -32768 : u;
+                double e = (u >= 0) != (pi[x] >= 0) ? 32767 : fmax(0, 32767 - fabs(u));
+                bad += pd[x] != e;
+                sum += e * pi[x];
+            }
+            double e = floor(sum / 32768);
+            bad += r != (e > 32767 ? 32767 : e < -32768 ? -32768 : e);
+        }
+#undef PLCG
+        double se = 0, inp[3];
+        long nerr = 0;
+        for (int m = 0; m < 3; m++) {
+            frac16 v0 = m == 0 ? 0 : m == 1 ? 1638 : -1638;
+            double si = 0;
+            for (int n = 0; n < 3600; n++) {
+                double th = 2 * M_PI * n / 3600;
+                mc_3ph_t v, i, d;
+                frac16 *pv = &v.a, *pi = &i.a, *pd = &d.a;
+                for (int x = 0; x < 3; x++) {
+                    pv[x] = (frac16)lrint(0.9 * cos(th - x * 2 * M_PI / 3) * 32767);
+                    pi[x] = (frac16)lrint(0.5 * cos(th - x * 2 * M_PI / 3) * 32767);
+                }
+                si += mc_vienna(&v, &i, v0, &d);
+                if (m == 0)
+                    for (int x = 0; x < 3; x++) {
+                        int y = (x + 1) % 3;
+                        double ox = (pi[x] >= 0 ? 1 : -1) * (32767 - pd[x]), oy = (pi[y] >= 0 ? 1 : -1) * (32767 - pd[y]);
+                        double e = fabs((ox - oy) - (pv[x] - pv[y])) / 32768;
+                        se += e * e;
+                        nerr += e > 0.001;
+                    }
+            }
+            inp[m] = si / 3600 / 32768;
+        }
+        double rms = sqrt(se / 3 / 3600);
+        printf("%-14s %ld mismatches (300k random); unity power factor m 0.9: line-to-line rms error %.5f (%ld of 10800 "
+               "off by > 0.001); midpoint current %.5f at v0 0, %.5f at +0.05, %.5f at -0.05\n",
+               "vienna", bad, rms, nerr, inp[0], inp[1], inp[2]);
+        if (bad || fabs(inp[0]) > 0.001 || !(inp[1] < -0.001 && inp[2] > 0.001))
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
