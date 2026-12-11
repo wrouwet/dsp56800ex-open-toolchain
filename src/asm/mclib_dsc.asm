@@ -2333,81 +2333,51 @@ vn_mn2:
         move.w  X:(R2+0),A
         add     Y0,A
         move.w  A,X0                    ; u, saturated
+        move.w  X0,B
+        abs     B
+        move.w  #32767,A
+        sub     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; 32767 - |u|, >= 0
         move.w  X:(R3+0),Y1           ; i
-        tst.w   Y1
-        blt     vn_in0
-        tst.w   X0
-        blt     vn_full0
-        bra     vn_calc0
-vn_in0:
-        tst.w   X0
-        bge     vn_full0
-vn_calc0:
-        move.w  X0,A
-        abs     A
+        eor.w   Y1,X0                   ; sign bit set: u, i disagree
         move.w  #32767,B
-        sub     A,B
-        clr     A
-        cmp     A,B
-        tlt     A,B                     ; >= 0
-        move.w  B1,X:(R1+0)
-        bra     vn_next0
-vn_full0:
-        move.w  #32767,X0
-        move.w  X0,X:(R1+0)
-vn_next0:
+        tst.w   X0
+        tlt     B,A
+        move.w  A1,X:(R1+0)
         move.w  X:(R2+1),A
         add     Y0,A
         move.w  A,X0                    ; u, saturated
+        move.w  X0,B
+        abs     B
+        move.w  #32767,A
+        sub     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; 32767 - |u|, >= 0
         move.w  X:(R3+1),Y1           ; i
-        tst.w   Y1
-        blt     vn_in1
-        tst.w   X0
-        blt     vn_full1
-        bra     vn_calc1
-vn_in1:
-        tst.w   X0
-        bge     vn_full1
-vn_calc1:
-        move.w  X0,A
-        abs     A
+        eor.w   Y1,X0                   ; sign bit set: u, i disagree
         move.w  #32767,B
-        sub     A,B
-        clr     A
-        cmp     A,B
-        tlt     A,B                     ; >= 0
-        move.w  B1,X:(R1+1)
-        bra     vn_next1
-vn_full1:
-        move.w  #32767,X0
-        move.w  X0,X:(R1+1)
-vn_next1:
+        tst.w   X0
+        tlt     B,A
+        move.w  A1,X:(R1+1)
         move.w  X:(R2+2),A
         add     Y0,A
         move.w  A,X0                    ; u, saturated
+        move.w  X0,B
+        abs     B
+        move.w  #32767,A
+        sub     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; 32767 - |u|, >= 0
         move.w  X:(R3+2),Y1           ; i
-        tst.w   Y1
-        blt     vn_in2
-        tst.w   X0
-        blt     vn_full2
-        bra     vn_calc2
-vn_in2:
-        tst.w   X0
-        bge     vn_full2
-vn_calc2:
-        move.w  X0,A
-        abs     A
+        eor.w   Y1,X0                   ; sign bit set: u, i disagree
         move.w  #32767,B
-        sub     A,B
-        clr     A
-        cmp     A,B
-        tlt     A,B                     ; >= 0
-        move.w  B1,X:(R1+2)
-        bra     vn_next2
-vn_full2:
-        move.w  #32767,X0
-        move.w  X0,X:(R1+2)
-vn_next2:
+        tst.w   X0
+        tlt     B,A
+        move.w  A1,X:(R1+2)
         move.w  X:(R1),X0
         move.w  X:(R3),Y1
         mpy     X0,Y1,A

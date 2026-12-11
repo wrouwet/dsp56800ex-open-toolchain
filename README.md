@@ -161,7 +161,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | 1sh_cur | 79 | 60 |
 | deadtime | 824 | 215 |
 | npbal | 434 | 191 |
-| vienna | 427 | 335 |
+| vienna | 427 | 180 |
 | minpulse | 375 | 194 |
 | dither | 145 | 80 |
 | svm_dpwm (min, max, 60, sine) | 511, 499, 505, 503 | 184, 184, 194, 176 |
