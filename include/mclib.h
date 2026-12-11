@@ -340,6 +340,30 @@ typedef struct {
 frac16 mc_framp(mc_framp_t *r, frac16 target);
 frac16 mc_framp_asm(mc_framp_t *r, frac16 target);
 
+/* Jerk-limited (S-curve) ramp (ST MC SDK's S-curve speed and trajectory
+ * profiles): the acceleration a = n j changes by at most one jerk step j
+ * per call and is limited to nmax j, and the state v (target 2^16 units,
+ * 32 bits) brakes so that it reaches the target without overshoot when it
+ * can. In the frame where e = target 2^16 - v >= 0 (all signs flipped
+ * when e < 0), with D = j |n| (|n| - 1) / 2 the distance braking from now
+ * would still cover:
+ *   n < 0                                    n += 1  (D -= |new a|)
+ *   n < nmax and e >= D + 2 a + j            n += 1  (D += old a)
+ *   e >= D + a                               n stays
+ *   otherwise                                n -= 1  (D -= new a)
+ * a = n j; then, if n is 0 or 1 and e - a < j, v lands on the target (n,
+ * a, D = 0); else v = sat32(v + a). Returns v >> 16. A new target that
+ * cannot be met without overshoot is passed and approached from the other
+ * side. Start from all zeros (or n, a, D = 0, any v); j >= 1, nmax 1..32767
+ * with j nmax (nmax + 1) / 2 < 2^31. Word offsets: 0 nmax, 1 n, 2 j,
+ * 4 a, 6 d = D, 8 v (longs). */
+typedef struct {
+    int16_t nmax, n;
+    frac32 j, a, d, v;
+} mc_scurve_t;
+frac16 mc_scurve(mc_scurve_t *c, frac16 target);
+frac16 mc_scurve_asm(mc_scurve_t *c, frac16 target);
+
 /* Reference generator (TI DCL's REFGEN): test and commissioning
  * waveforms from a 16-bit phase p (one period per 2^16), with the
  * amplitude ramped toward atgt by arate per call (arate >= 0):

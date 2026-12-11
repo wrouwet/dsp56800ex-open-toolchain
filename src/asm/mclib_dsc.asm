@@ -4034,6 +4034,105 @@ fr_dskip:
         bne     fr_dloop
         rts
 
+; frac16 mc_scurve_asm(mc_scurve_t *c, frac16 target)
+; mc_scurve_t, word offsets: 0 nmax, 1 n, 2 j, 4 a, 6 d, 8 v (longs).
+; Works in the frame where e >= 0: A = e, B = a, X0 = n, Y1 = 1 when the
+; signs were flipped; C sums the braking tests, D = j, R3 = target.
+mc_scurve_asm:
+        lsra    R2
+        adda    #4,SP
+        move.l  C10,X:(SP)
+        move.l  D10,X:(SP-2)
+        move.w  Y0,R3
+        move.w  Y0,A
+        move.l  X:(R2+8),B
+        sub     B,A                     ; e = target 2^16 - v
+        move.w  X:(R2+1),X0             ; n
+        move.l  X:(R2+4),B              ; a
+        move.l  X:(R2+2),D              ; j
+        move.w  #0,Y1
+        tst     A
+        bge     scv_frame
+        neg     A
+        neg     B
+        move.w  X0,Y0
+        move.w  #0,X0
+        sub     Y0,X0
+        move.w  #1,Y1
+scv_frame:
+        tst.w   X0
+        blt     scv_back
+        move.w  X:(R2),Y0               ; nmax
+        cmp.w   Y0,X0
+        bge     scv_hold
+        move.l  X:(R2+6),C
+        add     B,C
+        add     B,C
+        add     D,C                     ; D + 2 a + j
+        cmp     C,A
+        blt     scv_hold
+        move.l  X:(R2+6),C
+        add     B,C                     ; D += old a
+        move.l  C10,X:(R2+6)
+        add     D,B
+        add.w   #1,X0
+        bra     scv_land
+scv_back:
+        add     D,B                     ; a += j, n += 1
+        add.w   #1,X0
+        move.l  X:(R2+6),C
+        add     B,C                     ; D -= |new a|
+        move.l  C10,X:(R2+6)
+        bra     scv_land
+scv_hold:
+        move.l  X:(R2+6),C
+        add     B,C                     ; D + a
+        cmp     C,A
+        bge     scv_land
+        sub     D,B                     ; a -= j, n -= 1
+        dec.w   X0
+        move.l  X:(R2+6),C
+        sub     B,C                     ; D -= new a
+        move.l  C10,X:(R2+6)
+scv_land:
+        tst.w   X0
+        blt     scv_move
+        move.w  #1,Y0
+        cmp.w   Y0,X0
+        bgt     scv_move
+        sub     B,A                     ; e - a
+        cmp     D,A
+        blt     scv_hit
+scv_move:
+        tst.w   Y1
+        beq     scv_fwd
+        neg     B
+        move.w  X0,Y0
+        move.w  #0,X0
+        sub     Y0,X0
+scv_fwd:
+        move.w  X0,X:(R2+1)
+        move.l  B10,X:(R2+4)
+        move.l  X:(R2+8),A
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R2+8)
+        bra     scv_ret
+scv_hit:
+        move.w  #0,X:(R2+1)
+        clr     B
+        move.l  B10,X:(R2+4)
+        move.l  B10,X:(R2+6)
+        move.w  R3,Y0
+        move.w  Y0,A
+        move.l  A10,X:(R2+8)
+scv_ret:
+        move.w  A1,Y0
+        move.l  X:(SP-2),D
+        move.l  X:(SP),C
+        suba    #4,SP
+        rts
+
 ; frac16 mc_fir_asm(mc_fir_t *f, frac16 x)
 ; mc_fir_t, word offsets: 0 c (long), 2 buf (long), 4 n, 5 idx. R0 walks
 ; the delay line and R3 the coefficients (the second parallel read must

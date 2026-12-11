@@ -3198,6 +3198,88 @@ int main(void)
         if (bad || ecal > 0.5)
             fail = 1;
     }
+    /* scurve: random consistent states against the definition (with D from
+     * its closed form); then a step 0 to 0.9 from rest (nmax 100, j 20000)
+     * must land without overshoot in about dv / amax + nmax calls with every
+     * acceleration change within j (the landing within 2 j), and a target
+     * reversed half way, or moved just ahead of a fast state, must settle
+     * with the same jerk bound. */
+    {
+        long bad = 0;
+        uint32_t s = 7121;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            int nmax = (k & 1) ? 1 + (PLCG() & 0x7fff) % 2000 : 1 + (PLCG() & 7);
+            int64_t jlim = INT64_C(0x7fffffff) / ((int64_t)nmax * (nmax + 1) / 2 + 1);
+            int64_t j = 1 + ((int64_t)((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff)) % jlim);
+            if (k & 2)
+                j = 1 + (j >> (PLCG() & 31));
+            int m = (k & 4) ? (PLCG() & 0x7fff) % (nmax + 1) : (k & 8) ? nmax : PLCG() & 1;
+            int n = (PLCG() & 1) ? -m : m;
+            mc_scurve_t c = {(int16_t)nmax, (int16_t)n, (frac32)j, (frac32)(n * j),
+                             (frac32)(j * m * (m - 1) / 2), (frac32)((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff))};
+            if (k & 16)
+                c.v = (frac32)(((uint32_t)c.v & 0xffff0000u) + (uint32_t)(PLCG() & 3) - 1u);
+            mc_scurve_t o = c;
+            frac16 tg = (k & 16) ? (frac16)(o.v >> 16) : (frac16)PLCG();
+            frac16 y = mc_scurve(&c, tg);
+            int64_t t = (int64_t)tg * 65536, e = t - o.v;
+            int sg = e < 0 ? -1 : 1, np = sg * o.n, dn;
+            int64_t ap = sg * (int64_t)o.a, ep = sg * e, D = o.d;
+            if (np < 0)
+                dn = 1;
+            else if (np < nmax && ep >= D + 2 * ap + j)
+                dn = 1;
+            else
+                dn = ep >= D + ap ? 0 : -1;
+            int n2 = o.n + sg * dn, m2 = abs(n2);
+            int64_t a2 = n2 * j, v2, d2 = j * m2 * (m2 - 1) / 2;
+            if (sg * n2 >= 0 && sg * n2 <= 1 && ep - sg * a2 < j)
+                n2 = 0, a2 = 0, d2 = 0, v2 = t;
+            else {
+                v2 = o.v + a2;
+                v2 = v2 > INT32_MAX ? INT32_MAX : v2 < INT32_MIN ? INT32_MIN : v2;
+            }
+            bad += y != (frac16)(v2 >> 16) || c.n != n2 || c.a != a2 || c.d != d2 || c.v != v2;
+        }
+#undef PLCG
+        int land = -1, over = 0, jbad = 0, settle[2] = {-1, -1};
+        int64_t amaxseen = 0;
+        for (int run = 0; run < 3; run++) {
+            mc_scurve_t c = {100, 0, 20000, 0, 0, 0};
+            frac16 tg = FRAC16(0.9);
+            int64_t pa = 0, t = (int64_t)tg * 65536;
+            int changed = 0;
+            for (int n = 0; n < 20000; n++) {
+                if (run == 1 && n == 500)
+                    tg = FRAC16(-0.3), changed = n, t = (int64_t)tg * 65536;
+                if (run == 2 && n == 700)
+                    tg = (frac16)((c.v >> 16) + 600), changed = n, t = (int64_t)tg * 65536;
+                mc_scurve(&c, tg);
+                int64_t da = llabs(c.a - pa);
+                int done = c.v == t && c.a == 0;
+                jbad += da > (done ? 40000 : 20000);
+                pa = c.a;
+                if (llabs(c.a) > amaxseen)
+                    amaxseen = llabs(c.a);
+                if (run == 0 && c.v > t)
+                    over = 1;
+                if (done && n >= changed) {
+                    if (run == 0 && land < 0)
+                        land = n + 1;
+                    if (run > 0 && settle[run - 1] < 0)
+                        settle[run - 1] = n + 1 - changed;
+                }
+            }
+        }
+        double ideal = 0.9 * 2147483648.0 / 2000000.0 + 100;
+        printf("%-14s %ld mismatches (300k random); step 0.9 lands after %d calls (ideal %.0f), overshoot %d, "
+               "jerk breaches %d, max |a| %lld; reversal settles after %d, target just ahead after %d\n",
+               "scurve", bad, land, ideal, over, jbad, (long long)amaxseen, settle[0], settle[1]);
+        if (bad || over || jbad || amaxseen > 2000000 || land < 0 || land > ideal + 5 || settle[0] < 0 ||
+            settle[1] < 0)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

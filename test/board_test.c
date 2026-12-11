@@ -297,6 +297,30 @@ int main(void)
     row("framp", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_scurve_t sc = {40, 0, 300000L, 0, 0, 0}, sa = sc;
+        frac16 tg = 0;
+        for (int16_t i = 0; i < N; i++) {
+            if ((i & 7) == 0)
+                tg = in3[i].a;
+            if ((i & 63) == 63) {
+                sc.nmax = sa.nmax = 1 + (in3[i].b & 63);
+                sc.j = sa.j = (frac32)((uint32_t)(uint16_t)(err[i] & 0x3fff) << 4) + 1;
+                sc.n = sa.n = 0, sc.a = sa.a = 0, sc.d = sa.d = 0;
+            }
+            cmp16(mc_scurve(&sc, tg), ASM(mc_scurve)(&sa, tg));
+            cmp16(sc.n, sa.n);
+            cmp16((frac16)sc.a, (frac16)sa.a);
+            cmp16((frac16)(sc.a >> 16), (frac16)(sa.a >> 16));
+            cmp16((frac16)sc.d, (frac16)sa.d);
+            cmp16((frac16)(sc.d >> 16), (frac16)(sa.d >> 16));
+            cmp16((frac16)sc.v, (frac16)sa.v);
+        }
+        TIME(sink = mc_scurve(&sc, in3[i_ & 1].a), cc);
+        TIME(sink = ASM(mc_scurve)(&sa, in3[i_ & 1].a), ca);
+    }
+    row("scurve", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_refgen_t gc = {1, 131, 26214, 40, 0, 8192, 0, 0, 0, 0, 0}, ga = gc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_refgen(&gc), ASM(mc_refgen)(&ga));

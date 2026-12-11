@@ -1,4 +1,4 @@
-/* Ramp, flex ramp, reference generator, foldback, V/f profile, exponential and plain moving average, inertia
+/* Ramp, flex ramp, S-curve ramp, reference generator, foldback, V/f profile, exponential and plain moving average, inertia
  * identification (see mclib.h). */
 #include "mc_internal.h"
 
@@ -39,6 +39,35 @@ frac16 mc_ramp(mc_ramp_t *r, frac16 target)
     }
     r->state = (frac16)s;
     return (frac16)s;
+}
+
+frac16 mc_scurve(mc_scurve_t *c, frac16 target)
+{
+    int32_t t = (int32_t)target * 65536;
+    int64_t e = (int64_t)t - c->v, a = c->a, d = c->d, j = c->j;
+    int n = c->n, neg = e < 0;
+    if (neg)
+        e = -e, a = -a, n = -n;                 /* frame where e >= 0 */
+    if (n < 0) {
+        a += j, n++;
+        d += a;
+    } else if (n < c->nmax && e >= d + 2 * a + j) {
+        d += a;
+        a += j, n++;
+    } else if (e < d + a) {
+        a -= j, n--;
+        d -= a;
+    }
+    if (n >= 0 && n <= 1 && e - a < j) {        /* lands */
+        c->n = 0, c->a = 0, c->d = 0, c->v = t;
+        return target;
+    }
+    if (neg)
+        a = -a, n = -n;
+    int64_t v = (int64_t)c->v + a;
+    c->n = (int16_t)n, c->a = (frac32)a, c->d = (frac32)d;
+    c->v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (frac32)v;
+    return (frac16)(c->v >> 16);
 }
 
 frac16 mc_foldback(const mc_foldback_t *f, frac16 x)
