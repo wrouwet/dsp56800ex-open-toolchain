@@ -4162,6 +4162,66 @@ int main(void)
         if (bad || worst > 1 || t90 < 143 || t90 > 152)
             fail = 1;
     }
+    /* vimp: random inputs against the definition; then a grid-forming
+     * inverter (E 0.9) on a line of X 0.5, R 0.02 (50 Hz at 10 kHz, dq
+     * model) with the grid dipping from 0.85 to 0.3: without the virtual
+     * impedance the current settles at 1.2 (overshooting on the way); with
+     * rv 0.02, xv 0.05, ith 0.15, kr 0.5, kx 1.0 it must settle below 0.6
+     * with less than half the peak, and before the dip the voltage must be
+     * exactly the reference less (rv + j xv) i. */
+    {
+        long bad = 0;
+        uint32_t s = 8642;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(v) ((v) > 32767 ? 32767 : (v) < -32768 ? -32768 : (v))
+        for (int k = 0; k < 300000; k++) {
+            mc_vimp_t z = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (frac16)PLCG()};
+            if (k & 1)
+                z.rv >>= 4, z.xv >>= 4, z.kr >>= 2, z.kx >>= 2;
+            mc_dq_t i = {(frac16)PLCG(), (frac16)PLCG()}, v = {(frac16)PLCG(), (frac16)PLCG()}, o = v;
+            if (k & 2)
+                i.d >>= 2, i.q >>= 2;
+            frac16 m = mc_vimp(&z, &i, &v);
+            double q = 2.0 * ((double)i.d * i.d + (double)i.q * i.q);
+            q = q > 2147483647.0 ? 2147483647.0 : q;
+            long long mag = (long long)floor(sqrt(floor(q / 2)));
+            long long e = mag - z.ith > 0 ? mag - z.ith : 0;
+            long long r = S16(z.rv + (long long)floor(z.kr * (double)e / 32768));
+            long long x = S16(z.xv + (long long)floor(z.kx * (double)e / 32768));
+            long long vd = S16((long long)floor((o.d * 32768.0 - r * i.d + x * i.q) / 32768));
+            long long vq = S16((long long)floor((o.q * 32768.0 - r * i.q - x * i.d) / 32768));
+            bad += m != mag || v.d != vd || v.q != vq;
+        }
+#undef PLCG
+#undef S16
+        double pk[2], fin[2], ipre = 0, exact = 0;
+        for (int m = 0; m < 2; m++) {
+            mc_vimp_t z = {655, 1638, 4915, 16384, 32767};
+            if (!m)
+                z.rv = z.xv = z.kr = z.kx = 0;
+            double id = 0, iq = 0, lts = 0.5 / (2 * M_PI * 50 / 10000), imax = 0;
+            for (int n = 0; n < 8000; n++) {
+                double vg = n < 3000 ? 0.85 : 0.3;
+                mc_dq_t i = {(frac16)lrint(id * 32767), (frac16)lrint(iq * 32767)}, v = {29491, 0};
+                mc_vimp(&z, &i, &v);
+                if (m && n == 2999) {
+                    ipre = hypot(id, iq);
+                    exact = fabs(v.d - floor((29491 * 32768.0 - 655.0 * i.d + 1638.0 * i.q) / 32768)) +
+                            fabs(v.q - floor((-655.0 * i.q - 1638.0 * i.d) / 32768));
+                }
+                double ud = v.d / 32768.0 - vg - 0.02 * id + 0.5 * iq, uq = v.q / 32768.0 - 0.02 * iq - 0.5 * id;
+                id += ud / lts, iq += uq / lts;
+                if (n >= 3000)
+                    imax = fmax(imax, hypot(id, iq));
+            }
+            pk[m] = imax, fin[m] = hypot(id, iq);
+        }
+        printf("%-14s %ld mismatches (300k random); grid-forming, dip 0.85 -> 0.3 on X 0.5: current %.3f before; "
+               "during the dip peak %.3f, settled %.3f (without: %.3f, %.3f); off the plain formula before the dip by "
+               "%.0f\n", "vimp", bad, ipre, pk[1], fin[1], pk[0], fin[0], exact);
+        if (bad || fin[1] > 0.6 || pk[1] > 0.5 * pk[0] || exact != 0 || ipre > 0.15)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

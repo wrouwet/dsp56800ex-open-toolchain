@@ -62,6 +62,7 @@ Built and tested with the open toolchain
 | `mc_sqrt` | square root of a Q31 value |
 | `mc_dqlimit` | dq voltage limit to a circle, d axis first |
 | `mc_decouple` | PMSM dq cross-coupling feed-forward |
+| `mc_vimp` | current-limiting (adaptive) virtual impedance for grid-forming inverters: R + jX drop on the voltage reference, growing with the current above a threshold |
 | `mc_torque` | PMSM / IPMSM electromagnetic torque estimate (magnet and reluctance torque) |
 | `mc_plim` | electrical power limit on the torque current (battery / PFC input power, regenerative power so the DC link does not overcharge): bounds iq where vd id + vq iq reaches the motoring or generating limit |
 | `mc_dtq` | direct torque control (Takahashi switching table): two-level flux and three-level torque hysteresis comparators, flux sector without atan2, zero vector one switch away; returns the inverter state |
@@ -197,6 +198,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sqrt | 149 | 145 |
 | dqlimit | 297 | 222 |
 | decouple | 276 | 57 |
+| vimp | 879 | 344 |
 | torque | 339 | 51 |
 | plim | 775 | 204 |
 | dtq | 331 | 261 |
@@ -338,6 +340,7 @@ host):
 | df22, df23 | 1 LSB against the same recursion in double |
 | sqrt, ripple | exact (floor), every input tried |
 | decouple | 1.24 LSB |
+| vimp | exact against the definition (300k random inputs); grid-forming inverter on X 0.5 with a grid dip 0.85 -> 0.3: current peak 0.784 and settled 0.588 with the adaptive virtual impedance, 2.227 and 1.175 without; plain rv + j xv drop exact below ith |
 | fal | within 2.80 LSB of abs(e)^alpha for every e (alpha 0.25 .. 1); linear region exact; a 3 LSB step at delta |
 | adrc | exact against the definition (100k random states); simulated plant with 20 % gain error and u clamped to +-0.15: reference steps without overshoot, final error below 3 LSB; a load disturbance is rejected back within 0.002 in 224 samples |
 | torque | 1.92 LSB (in units of 2^sh LSB; 400k random cases, every shift); the MTPA point from mc_mtpa gives more torque than its neighbours on the same current circle (12 currents) |

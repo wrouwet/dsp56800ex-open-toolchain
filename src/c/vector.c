@@ -1,6 +1,6 @@
 /* Square root, dq vector limit, decoupling, field weakening, MTPA, MTPV,
  * deadbeat and model-predictive current control, torque estimate, power
- * limit, direct torque control (see mclib.h). */
+ * limit, direct torque control, virtual impedance (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_sqrt(frac32 x)
@@ -42,6 +42,21 @@ void mc_decouple(const mc_decoup_t *k, mc_dq_t *u)
     /* sums in the 36-bit accumulator: up to three Q30 terms */
     u->d = sat_q30((int64_t)u->d * 32768 - mc_mul(wlq, k->i.q));
     u->q = sat_q30((int64_t)u->q * 32768 + mc_mul(wld, k->i.d) + mc_mul(k->w, k->psi));
+}
+
+frac16 mc_vimp(const mc_vimp_t *z, const mc_dq_t *i, mc_dq_t *v)
+{
+    int64_t s = 2 * ((int64_t)mc_mul(i->d, i->d) + mc_mul(i->q, i->q));
+    frac16 mag = mc_sqrt((frac32)(s > INT32_MAX ? INT32_MAX : s));
+    int32_t e = (int32_t)mag - z->ith;
+    if (e < 0)
+        e = 0;
+    frac16 r = sat_q30(((int64_t)z->rv << 15) + mc_mul(z->kr, (frac16)e));
+    frac16 x = sat_q30(((int64_t)z->xv << 15) + mc_mul(z->kx, (frac16)e));
+    frac16 vd = sat_q30(((int64_t)v->d << 15) - mc_mul(r, i->d) + mc_mul(x, i->q));
+    v->q = sat_q30(((int64_t)v->q << 15) - mc_mul(r, i->q) - mc_mul(x, i->d));
+    v->d = vd;
+    return mag;
 }
 
 frac16 mc_fw(mc_fw_t *f, const mc_dq_t *u)

@@ -1090,6 +1090,53 @@ mc_decouple_asm:
         move.w  A,X:(R3+1)              ; uq, saturated
         rts
 
+; frac16 mc_vimp_asm(const mc_vimp_t *z, const mc_dq_t *i, mc_dq_t *v)
+; mc_vimp_t, word offsets: 0 rv, 1 xv, 2 ith, 3 kr, 4 kx. mc_sqrt_asm
+; leaves the R registers alone; mag is kept on the stack.
+mc_vimp_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R1
+        lsra    R1
+        move.w  X:(R3),Y0               ; id
+        move.w  X:(R3+1),Y1             ; iq
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A                 ; 2 (id^2 + iq^2)
+        sat     A,A
+        jsr     mc_sqrt_asm             ; Y0 = mag
+        adda    #2,SP
+        move.w  Y0,X:(SP)
+        move.w  Y0,A
+        move.w  X:(R2+2),X0             ; ith
+        sub     X0,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,X0                   ; e
+        move.w  X:(R2),A                ; rv
+        move.w  X:(R2+3),Y0             ; kr
+        mac     Y0,X0,A
+        move.w  A,Y1                    ; r, saturated
+        move.w  X:(R2+1),B              ; xv
+        move.w  X:(R2+4),Y0             ; kx
+        mac     Y0,X0,B
+        move.w  B,Y0                    ; x, saturated
+        move.w  X:(R3),X0               ; id
+        move.w  X:(R1),A                ; vd
+        mac     -Y1,X0,A
+        move.w  X:(R1+1),B              ; vq
+        mac     -Y0,X0,B
+        move.w  X:(R3+1),X0             ; iq
+        mac     Y0,X0,A
+        mac     -Y1,X0,B
+        move.w  A,X0
+        move.w  X0,X:(R1)
+        move.w  B,X0
+        move.w  X0,X:(R1+1)
+        move.w  X:(SP),Y0               ; mag
+        suba    #2,SP
+        rts
+
 ; frac16 mc_dbeat_asm(mc_dbeat_t *c, frac16 iref, frac16 i, frac16 e)
 ; iref in Y0, i in Y1, e in A1; iref waits in R0.
 mc_dbeat_asm:

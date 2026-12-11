@@ -732,6 +732,25 @@ typedef struct {
 void mc_decouple(const mc_decoup_t *k, mc_dq_t *u);
 void mc_decouple_asm(const mc_decoup_t *k, mc_dq_t *u);
 
+/* Current-limiting virtual impedance for a grid-forming inverter (adaptive
+ * virtual impedance of grid-forming fault ride-through): the voltage
+ * reference drops by (r + jx) i, with r and x growing with the current
+ * magnitude above ith, so a grid fault doesn't drive the current past
+ * the switches' rating while the inverter stays a voltage source:
+ *   mag = mc_sqrt(min(2 (id^2 + iq^2), 2^31 - 1)),
+ *   e   = max(0, mag - ith),
+ *   r   = sat16(rv + floor(kr e / 2^15)),  x = sat16(xv + floor(kx e / 2^15)),
+ *   vd  = sat16(floor((vd 2^15 - r id + x iq) / 2^15)),
+ *   vq  = sat16(floor((vq 2^15 - r iq - x id) / 2^15)).
+ * v holds the voltage reference and is replaced; returns mag. ith >= 0;
+ * kx / kr sets the X/R ratio of the added impedance (high X/R keeps the
+ * droop loops working). Word offsets: 0 rv, 1 xv, 2 ith, 3 kr, 4 kx. */
+typedef struct {
+    frac16 rv, xv, ith, kr, kx;
+} mc_vimp_t;
+frac16 mc_vimp(const mc_vimp_t *z, const mc_dq_t *i, mc_dq_t *v);
+frac16 mc_vimp_asm(const mc_vimp_t *z, const mc_dq_t *i, mc_dq_t *v);
+
 /* Deadbeat (predictive) current control for one axis of an RL load, with
  * the one-sample delay of the PWM update compensated (as in Infineon's and
  * TI's predictive current control): the voltage computed at sample k is

@@ -729,6 +729,27 @@ int main(void)
     row("decouple", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_vimp_t z = {rnd(), rnd(), (frac16)(rnd() & 0x7fff), rnd(), rnd()};
+            if (i & 1)
+                z.rv >>= 4, z.xv >>= 4, z.kr >>= 2, z.kx >>= 2;
+            mc_dq_t c = {rnd(), rnd()}, vc = {rnd(), rnd()}, va = vc;
+            if (i & 2)
+                c.d >>= 2, c.q >>= 2;
+            if ((i & 63) == 9)
+                c.d = c.q = (frac16)-32768, z.ith = 0, z.kr = z.kx = (frac16)-32768;
+            cmp16(mc_vimp(&z, &c, &vc), ASM(mc_vimp)(&z, &c, &va));
+            cmp16(vc.d, va.d);
+            cmp16(vc.q, va.q);
+        }
+        mc_vimp_t z = {655, 1638, 4915, 16384, 32767};
+        mc_dq_t c = {16384, -8192}, vc = {29491, 0};
+        TIME(sink = mc_vimp(&z, &c, &vc), cc);
+        TIME(sink = ASM(mc_vimp)(&z, &c, &vc), ca);
+    }
+    row("vimp", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         /* random alpha and delta, kd 2^sh = delta^(alpha - 1) roughly (the
          * product stays below 1); every e class, the edges */
         mc_fal_t fc = {16384, 328, 32767, 5};
