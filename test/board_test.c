@@ -1822,6 +1822,28 @@ int main(void)
     row("fcbal", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_dtcv_t cc1 = {(frac16)(rnd() & ((i & 1) ? 0x7fff : 0x3ff)), (frac16)(rnd() & ((i & 2) ? 0x7fff : 0x3ff)),
+                             (int16_t)(rnd() & 1), (int16_t)((rnd() & 0x7fff) % 3 - 1), (int16_t)(rnd() & 7), 0}, ca1;
+            mc_2ph_t p = {rnd(), rnd()};
+            frac16 ef = rnd(), et = rnd();
+            if (i & 4)
+                ef >>= 6, et >>= 6;
+            ca1 = cc1;
+            cmp16(mc_dtcv(&cc1, &p, ef, et), ASM(mc_dtcv)(&ca1, &p, ef, et));
+            cmp16(cc1.sf, ca1.sf);
+            cmp16(cc1.st, ca1.st);
+            cmp16(cc1.sv, ca1.sv);
+            cmp16(cc1.sector, ca1.sector);
+        }
+        mc_dtcv_t c1 = {164, 164, 1, 0, 2, 0}, c2 = c1;
+        mc_2ph_t p = {-9000, 12000};
+        TIME(sink = mc_dtcv(&c1, &p, 30, 200), cc);
+        TIME(sink = ASM(mc_dtcv)(&c2, &p, 30, 200), ca);
+    }
+    row("dtcv", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {

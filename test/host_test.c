@@ -4495,6 +4495,67 @@ int main(void)
         if (bad || fin[0] > 0.001 || fin[1] > 0.001 || fin[2] > 0.01 || dev[2] < 0.4)
             fail = 1;
     }
+    /* dtcv: random inputs against the definition (sector from the angle in
+     * double away from the boundaries, exact rule otherwise); then a PMSM
+     * DTC: rotor flux 0.5 turning 0.002 rad per sample, stator flux moved
+     * 0.004 per sample along the chosen vector, torque psi_r x psi_s, flux
+     * reference 0.6, torque reference 0.1 then -0.1 (hf, ht 0.005). */
+    {
+        long bad = 0, secbad = 0;
+        uint32_t s = 7134;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_dtcv_t c = {(frac16)(PLCG() & ((k & 1) ? 0x7fff : 0x3ff)), (frac16)(PLCG() & ((k & 2) ? 0x7fff : 0x3ff)),
+                           (int16_t)(PLCG() & 1), (int16_t)(PLCG() % 3 - 1), (int16_t)(PLCG() & 7), 0};
+            mc_2ph_t p = {(frac16)PLCG(), (frac16)PLCG()};
+            frac16 ef = (frac16)PLCG(), et = (frac16)PLCG();
+            if (k & 4)
+                ef >>= 6, et >>= 6;
+            int sf = c.sf, st = c.st, sv = c.sv;
+            int16_t r = mc_dtcv(&c, &p, ef, et);
+            sf = ef > c.hf ? 1 : ef < -c.hf ? 0 : sf;
+            st = et > c.ht ? 1 : et < -c.ht ? -1 : ((st == 1 && et < 0) || (st == -1 && et > 0)) ? 0 : st;
+            double ang = atan2(p.beta, p.alpha) * 180 / M_PI, rel = fmod(ang + 390, 60);
+            int sec = (int)floor(fmod(ang + 390, 360) / 60);
+            if (rel > 0.2 && rel < 59.8 && hypot(p.alpha, p.beta) > 2000)
+                secbad += c.sector != sec;
+            long m = (long)floor(28378.0 * p.beta / 32768), h = (long)floor(p.alpha / 2.0), g2 = m - h, g3 = -m - h;
+            sec = p.alpha >= 0 ? (g2 > 0 ? 1 : g3 > 0 ? 5 : 0) : g3 > 0 ? (g2 > 0 ? 3 : 4) : 2;
+            if (st)
+                sv = (sec + (st > 0 ? 2 - sf : 4 + sf)) % 6 + 1;
+            else if (sv != 0 && sv != 7)
+                sv = (sv & 1) ? 0 : 7;
+            static const int leg[8] = {0, 1, 3, 2, 6, 4, 5, 7};
+            bad += c.sf != sf || c.st != st || c.sector != sec || c.sv != sv || r != leg[sv];
+        }
+#undef PLCG
+        mc_dtcv_t c = {164, 164, 1, 0, 0, 0};
+        double sa = 0.5, sb = 0, th = 0, fe2 = 0, temax = 0, tsum[2] = {0, 0};
+        long legs = 0, cnt[2] = {0, 0}, mult = 0;
+        int prev = 0;
+        for (int n = 0; n < 40000; n++) {
+            double tref = n < 20000 ? 0.1 : -0.1, ra = 0.5 * cos(th), rb = 0.5 * sin(th);
+            double T = ra * sb - rb * sa, f = hypot(sa, sb);
+            mc_2ph_t p = {FRAC16(sa), FRAC16(sb)};
+            int pat = mc_dtcv(&c, &p, FRAC16(0.6 - f), FRAC16(tref - T));
+            int ch = __builtin_popcount((unsigned)(pat ^ prev));
+            legs += ch, mult += ch > 1, prev = pat;
+            if (c.sv != 0 && c.sv != 7)
+                sa += 0.004 * cos((c.sv - 1) * M_PI / 3), sb += 0.004 * sin((c.sv - 1) * M_PI / 3);
+            th += 0.002;
+            int half = n >= 20000;
+            if (n % 20000 >= 2000) {
+                fe2 += (f - 0.6) * (f - 0.6), tsum[half] += T - tref, cnt[half]++;
+                temax = fmax(temax, fabs(T - tref));
+            }
+        }
+        double frms = sqrt(fe2 / (cnt[0] + cnt[1]));
+        printf("%-14s %ld mismatches (300k random), sector vs angle %ld wrong; PMSM DTC psi 0.6, T +-0.1: flux rms error "
+               "%.4f, torque mean error %+.4f / %+.4f, peak %.4f, %.3f leg changes per sample, %ld double changes\n",
+               "dtcv", bad, secbad, frms, tsum[0] / cnt[0], tsum[1] / cnt[1], temax, legs / 40000.0, mult);
+        if (bad || secbad || frms > 0.01 || fabs(tsum[0] / cnt[0]) > 0.01 || fabs(tsum[1] / cnt[1]) > 0.01 || temax > 0.03)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -165,6 +165,30 @@ void mc_phvolt_asm(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out);
 frac16 mc_idc(const mc_3ph_t *duty, const mc_3ph_t *i);
 frac16 mc_idc_asm(const mc_3ph_t *duty, const mc_3ph_t *i);
 
+/* Direct torque control vector selection (Takahashi DTC; TI and ST DTC
+ * application notes, NXP DTC for induction motors): hysteresis on the
+ * stator flux and torque errors, the flux sector and the switching table.
+ *   sf: 1 when ef > hf, 0 when ef < -hf, else kept       (flux up / down),
+ *   st: 1 when et > ht, -1 when et < -ht; inside the band 1 -> 0 when
+ *       et < 0 and -1 -> 0 when et > 0, else kept,
+ *   sector of psi, 60 degrees centred on 0, 60, .. 300 degrees (0 .. 5):
+ *       m = floor(28378 beta / 2^15), h = alpha >> 1, g2 = m - h,
+ *       g3 = -m - h; alpha >= 0: g2 > 0 -> 1, g3 > 0 -> 5, else 0;
+ *       alpha < 0: g3 > 0 ? (g2 > 0 ? 3 : 4) : 2,
+ *   sv: active vector V1 .. V6 at (sv - 1) 60 degrees,
+ *       sector + (st > 0 ? 2 - sf : 4 + sf), mod 6, + 1, when st != 0;
+ *       st = 0: zero vector with one leg change from the last vector
+ *       (V1, V3, V5 -> 0, V2, V4, V6 -> 7; 0 and 7 kept).
+ * Returns the leg states of sv (bit 0 a, bit 1 b, bit 2 c; V1 = a high).
+ * ef = psi_ref - |psi|, et = T_ref - T from the caller's estimator.
+ * hf, ht >= 0. Word offsets: 0 hf, 1 ht, 2 sf, 3 st, 4 sv, 5 sector. */
+typedef struct {
+    frac16 hf, ht;
+    int16_t sf, st, sv, sector;
+} mc_dtcv_t;
+int16_t mc_dtcv(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et);
+int16_t mc_dtcv_asm(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et);
+
 /* ---- three-shunt current reconstruction (ST MC SDK, NXP 3-shunt) ---- */
 /* The phase with the highest duty has the shortest low-side on-time, so
  * its shunt sample is the least reliable: rebuild it from the other two

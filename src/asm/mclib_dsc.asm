@@ -5555,6 +5555,129 @@ fcb_pos:
         move.w  Y1,Y0
         rts
 
+; int16_t mc_dtcv_asm(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et)
+; mc_dtcv_t, word offsets: 0 hf, 1 ht, 2 sf, 3 st, 4 sv, 5 sector. The leg
+; states come from mc_dtcv_pat (C table, word address).
+mc_dtcv_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+2),X0             ; sf
+        move.w  Y0,A                    ; ef
+        move.w  X:(R2),B                ; hf
+        cmp     B,A
+        ble     dtc_f0
+        move.w  #1,X0
+dtc_f0:
+        neg     B
+        cmp     B,A
+        bge     dtc_f1
+        clr.w   X0
+dtc_f1:
+        move.w  X0,X:(R2+2)
+        move.w  X:(R2+3),X0             ; st
+        move.w  Y1,A                    ; et
+        move.w  X:(R2+1),B              ; ht
+        cmp     B,A
+        bgt     dtc_tp
+        neg     B
+        cmp     B,A
+        blt     dtc_tn
+        tst     A
+        beq     dtc_td
+        blt     dtc_tl
+        tst.w   X0                      ; et > 0: -1 -> 0
+        bge     dtc_td
+        clr.w   X0
+        bra     dtc_td
+dtc_tl:
+        tst.w   X0                      ; et < 0: 1 -> 0
+        ble     dtc_td
+        clr.w   X0
+        bra     dtc_td
+dtc_tp:
+        move.w  #1,X0
+        bra     dtc_td
+dtc_tn:
+        move.w  #-1,X0
+dtc_td:
+        move.w  X0,X:(R2+3)
+        move.w  X:(R3+1),Y0             ; beta
+        move.w  #28378,Y1
+        mpy     Y0,Y1,A
+        move.w  A1,Y1                   ; m
+        move.w  Y1,A                    ; low word cleared
+        move.w  X:(R3),Y0               ; alpha
+        move.w  Y0,B
+        asr     B
+        move.w  B1,B                    ; h
+        sub     B,A                     ; g2
+        neg     B
+        sub     Y1,B                    ; g3
+        tst.w   Y0
+        blt     dtc_an
+        move.w  #1,X0
+        tst     A
+        bgt     dtc_sec
+        move.w  #5,X0
+        tst     B
+        bgt     dtc_sec
+        clr.w   X0
+        bra     dtc_sec
+dtc_an:
+        move.w  #2,X0
+        tst     B
+        ble     dtc_sec
+        move.w  #3,X0
+        tst     A
+        bgt     dtc_sec
+        move.w  #4,X0
+dtc_sec:
+        move.w  X0,X:(R2+5)
+        move.w  X:(R2+3),Y1             ; st
+        move.w  X:(R2+2),Y0             ; sf
+        tst.w   Y1
+        beq     dtc_zero
+        blt     dtc_neg
+        move.w  #2,A
+        sub     Y0,A                    ; 2 - sf
+        bra     dtc_v
+dtc_neg:
+        move.w  #4,A
+        add     Y0,A                    ; 4 + sf
+dtc_v:
+        add     X0,A
+        move.w  #6,B
+        cmp     B,A
+        blt     dtc_v1
+        sub     B,A
+dtc_v1:
+        move.w  #1,B
+        add     B,A
+        move.w  A1,X0                   ; sv
+        bra     dtc_out
+dtc_zero:
+        move.w  X:(R2+4),X0             ; last sv
+        tst.w   X0
+        beq     dtc_out
+        cmp.w   #7,X0
+        beq     dtc_out
+        move.w  X0,A
+        asr     A
+        move.w  A0,Y0                   ; $8000 when odd
+        clr.w   X0
+        tst.w   Y0
+        bne     dtc_out
+        move.w  #7,X0
+dtc_out:
+        move.w  X0,X:(R2+4)
+        clr     A
+        move.w  X0,A0
+        move.l  A10,R1
+        move.l  #mc_dtcv_pat,R0
+        adda    R1,R0
+        move.w  X:(R0),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

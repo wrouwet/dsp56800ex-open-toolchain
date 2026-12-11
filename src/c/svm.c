@@ -1,5 +1,6 @@
 /* Space-vector modulation: min-max injection, DPWM, sine PWM, three-level
- * NPC, DC-bus current from the duties (see mclib.h). */
+ * NPC, DC-bus current from the duties, DTC vector selection (see
+ * mclib.h). */
 #include "mc_internal.h"
 
 static int32_t sat16(int32_t v)
@@ -125,4 +126,32 @@ frac16 mc_idc(const mc_3ph_t *duty, const mc_3ph_t *i)
 {
     int64_t s = (int64_t)mc_mul(duty->a, i->a) + mc_mul(duty->b, i->b) + mc_mul(duty->c, i->c);
     return mc_q30_to_q15((int32_t)(s > INT32_MAX ? INT32_MAX : s < INT32_MIN ? INT32_MIN : s));
+}
+
+const uint16_t mc_dtcv_pat[8] = {0, 1, 3, 2, 6, 4, 5, 7};
+
+int16_t mc_dtcv(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et)
+{
+    if (ef > c->hf)
+        c->sf = 1;
+    else if (ef < -c->hf)
+        c->sf = 0;
+    if (et > c->ht)
+        c->st = 1;
+    else if (et < -c->ht)
+        c->st = -1;
+    else if ((c->st == 1 && et < 0) || (c->st == -1 && et > 0))
+        c->st = 0;
+    int32_t m = mc_mul(psi->beta, 28378) >> 15, h = psi->alpha >> 1;
+    int32_t g2 = m - h, g3 = -m - h;
+    if (psi->alpha >= 0)
+        c->sector = g2 > 0 ? 1 : g3 > 0 ? 5 : 0;
+    else
+        c->sector = g3 > 0 ? (g2 > 0 ? 3 : 4) : 2;
+    if (c->st != 0) {
+        int16_t v = c->sector + (c->st > 0 ? 2 - c->sf : 4 + c->sf);
+        c->sv = (v >= 6 ? v - 6 : v) + 1;
+    } else if (c->sv != 0 && c->sv != 7)
+        c->sv = (c->sv & 1) ? 0 : 7;
+    return (int16_t)mc_dtcv_pat[c->sv];
 }
