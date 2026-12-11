@@ -1545,6 +1545,22 @@ at_next:
         suba    #6,SP
         rts
 
+; frac16 mc_asin_asm(frac16 x)
+; x is kept on the stack across mc_sqrt_asm.
+mc_asin_asm:
+        adda    #2,SP
+        move.w  Y0,X:(SP)
+        mpy     Y0,Y0,A                 ; 2 x^2
+        move.l  #$7fffffff,B
+        sub     A,B                     ; >= -1
+        tfr     B,A
+        jsr     mc_sqrt_asm             ; Y0 = cos
+        move.w  Y0,Y1
+        move.w  X:(SP),Y0
+        jsr     mc_atan2_asm
+        suba    #2,SP
+        rts
+
 ; frac16 mc_bemfdq_asm(mc_bemfdq_t *o)
 ; Word offsets: 0 pid, 8 piq, 16 ki, 17 ku, 18 kw, 19 w, 20 i.d, 21 i.q,
 ; 22 u.d, 23 u.q, 24 iest.d, 25 iest.q, 26 e.d, 27 e.q. R4 keeps o (bytes).

@@ -1,4 +1,4 @@
-/* Arctangent, table lookup and integrator (see mclib.h). */
+/* Arctangent, arcsine, table lookup and integrator (see mclib.h). */
 #include "mc_internal.h"
 
 /* atan(2^-i) / pi in Q31, rounded */
@@ -76,4 +76,9 @@ frac16 mc_div(frac16 x, frac16 y)
     if ((x < 0) != (y < 0))
         q = -q;
     return q > 32767 ? 32767 : (frac16)q;
+}
+
+frac16 mc_asin(frac16 x)
+{
+    return mc_atan2(x, mc_sqrt((frac32)(2147483647 - 2 * (int64_t)mc_mul(x, x))));
 }

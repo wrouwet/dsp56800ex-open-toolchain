@@ -906,6 +906,15 @@ int main(void)
     }
     row("atan2", cc, ca, loop, bad - b0);
     b0 = bad;
+    for (int32_t x = -32768; x <= 32767; x += 7)
+        cmp16(mc_asin((frac16)x), ASM(mc_asin)((frac16)x));
+    cmp16(mc_asin(32767), ASM(mc_asin)(32767));
+    cmp16(mc_asin(-32767), ASM(mc_asin)(-32767));
+    cmp16(mc_asin(0), ASM(mc_asin)(0));
+    TIME(sink = mc_asin(in3[i_].a), cc);
+    TIME(sink = ASM(mc_asin)(in3[i_].a), ca);
+    row("asin", cc, ca, loop, bad - b0);
+    b0 = bad;
     {
         static const frac16 e[] = {0, 1, -1, 2, -2, 3, 32767, -32768, 32766, -32767, 16384, -16384};
         for (int16_t i = 0; i < 12; i++)

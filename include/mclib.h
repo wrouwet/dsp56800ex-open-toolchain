@@ -49,6 +49,13 @@ void mc_sincos_asm(frac16 angle, mc_sincos_t *out);
 frac16 mc_atan2(frac16 y, frac16 x);
 frac16 mc_atan2_asm(frac16 y, frac16 x);
 
+/* Arcsine (GFLIB_Asin, TI IQasin) as a Q15 angle (1.0 = pi), -0.5 .. 0.5:
+ *   asin x = mc_atan2(x, mc_sqrt(2147483647 - 2 x^2))
+ * (the cosine sqrt(1 - x^2) in Q15, 0 for x = -1). Within 1.2 LSB of
+ * asin over all inputs. acos x = 16384 - asin x. */
+frac16 mc_asin(frac16 x);
+frac16 mc_asin_asm(frac16 x);
+
 /* Fractional division (GFLIB_Div, TI IQdiv): x / y in Q15, truncated
  * toward zero, saturated: q = sat(trunc(x 2^15 / y)); |x| >= |y| gives
  * 32767 or -32768 by the signs, y = 0 the sign of x, x = 0 gives 0. */

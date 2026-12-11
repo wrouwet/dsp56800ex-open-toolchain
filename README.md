@@ -50,6 +50,7 @@ Built and tested with the open toolchain
 | `mc_mavg` | moving average over a 2^n-sample ring buffer |
 | `mc_speed` | speed from an angle: wrapped difference, averaged and scaled |
 | `mc_atan2` | four-quadrant arctangent, CORDIC (16 rotations) |
+| `mc_asin` | arcsine as a Q15 angle, atan2 of x and sqrt(1 - x^2) (acos = 0.5 - asin) |
 | `mc_div` | fractional division x / y, truncated, saturated (hardware DIV) |
 | `mc_lut1d` | 1-D lookup table with linear interpolation (2^n + 1 points) |
 | `mc_lut2d` | 2-D lookup table with bilinear interpolation ((2^ny + 1) x (2^nx + 1) grid; flux, inductance, efficiency maps) |
@@ -182,6 +183,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | mavg (16 samples) | 60 | 57 |
 | speed (sh 4) | 383 | 87 |
 | atan2 | 792 | 501 |
+| asin | 1167 | 808 |
 | div | 368 | 96 |
 | lut1d (65 points) | 76 | 55 |
 | lut2d (33 x 17) | 264 | 125 |
@@ -326,6 +328,7 @@ host):
 | mtpv | exact against the definition (200k random inputs); IPM (ld 0.5, lq 1, psi 0.5) for flux limits 0.1 .. 1: d flux within 3.96 LSB of the exact MTPV point, best torque on the flux circle at most 0.015 % higher; SPM gives d flux 0 |
 | fw | id stays 0 with voltage margin; at the limit settles on the id that puts the voltage at ulim (-0.1673 vs -0.1673) |
 | atan2 | 0.82 LSB |
+| asin | 1.07 LSB against asin over every input (acos = 16384 - asin) |
 | div | exact against trunc(x 2^15 / y) with saturation: every x for 600 divisors (all small ones, the edges) and 10^7 random pairs; under 1 LSB from x / y |
 | lut1d | exact against the definition (n 0..8, random tables); a 257-point sine table within 3.44 LSB of sin() |
 | lut2d | within 1.996 LSB of exact bilinear interpolation of the table (random full-range tables, 4 grid sizes; below 2 by construction: three floors); a 33 x 17 map of sin x cos y within 157.9 LSB, its grid's own interpolation error |

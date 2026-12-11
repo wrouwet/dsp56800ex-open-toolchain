@@ -4088,6 +4088,22 @@ int main(void)
         if (bad || fabs(inp[0]) > 0.001 || !(inp[1] < -0.001 && inp[2] > 0.001))
             fail = 1;
     }
+    /* asin: every input against asin in double and against its
+     * definition (mc_atan2 of x and mc_sqrt of 1 - x^2). */
+    {
+        long bad = 0;
+        double worst = 0;
+        for (long x = -32768; x <= 32767; x++) {
+            frac16 y = mc_asin((frac16)x);
+            frac32 r = (frac32)(2147483647 - 2 * (int64_t)x * x);
+            bad += y != mc_atan2((frac16)x, mc_sqrt(r));
+            double e = fabs(y - asin(x / 32768.0) / M_PI * 32768);
+            worst = e > worst ? e : worst;
+        }
+        printf("%-14s %ld mismatches; worst error %.2f LSB against asin (every input)\n", "asin", bad, worst);
+        if (bad || worst > 1.2)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
