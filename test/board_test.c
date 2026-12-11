@@ -197,6 +197,23 @@ int main(void)
     row("phvolt", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_3ph_t d = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff)};
+            mc_3ph_t c = {rnd(), rnd(), rnd()};
+            if ((i & 63) == 9)
+                d.a = d.b = d.c = 32767, c.a = c.b = c.c = (frac16)-32768;
+            if ((i & 63) == 10)
+                d.a = d.b = d.c = 32767, c.a = c.b = c.c = 32767;
+            if (i & 1)
+                d.a = rnd();
+            cmp16(mc_idc(&d, &c), ASM(mc_idc)(&d, &c));
+        }
+        TIME(sink = mc_idc(&in3[i_], &in3[(i_ + 1) & (N - 1)]), cc);
+        TIME(sink = ASM(mc_idc)(&in3[i_], &in3[(i_ + 1) & (N - 1)]), ca);
+    }
+    row("idc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_3ph_t uc, ua;
         for (int16_t i = 0; i < N; i++) {
             mc_3ph_t v = {in3[i].a, in3[i].b, in3[i].c};

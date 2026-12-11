@@ -228,6 +228,22 @@ mc_phvolt_asm:
         move.w  A1,X:(R3+1)             ; beta
         rts
 
+; frac16 mc_idc_asm(const mc_3ph_t *duty, const mc_3ph_t *i)
+mc_idc_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),X0               ; da
+        move.w  X:(R3),Y0               ; ia
+        mpy     X0,Y0,A
+        move.w  X:(R2+1),X0
+        move.w  X:(R3+1),Y0
+        mac     X0,Y0,A
+        move.w  X:(R2+2),X0
+        move.w  X:(R3+2),Y0
+        mac     X0,Y0,A                 ; 2 sum, 36 bits
+        move.w  A,Y0                    ; saturated
+        rts
+
 ; frac16 mc_svm_ovm_asm(const mc_2ph_t *in, mc_3ph_t *duty)
 mc_svm_ovm_asm:
         lsra    R2

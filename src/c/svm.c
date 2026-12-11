@@ -1,5 +1,5 @@
 /* Space-vector modulation: min-max injection, DPWM, sine PWM, three-level
- * NPC (see mclib.h). */
+ * NPC, DC-bus current from the duties (see mclib.h). */
 #include "mc_internal.h"
 
 static int32_t sat16(int32_t v)
@@ -119,4 +119,10 @@ frac16 mc_svm3l(const mc_3ph_t *v, frac16 dnp, mc_3ph_t *u)
     u->b = (frac16)(wb + off);
     u->c = (frac16)(wc + off);
     return (frac16)sat16(off);
+}
+
+frac16 mc_idc(const mc_3ph_t *duty, const mc_3ph_t *i)
+{
+    int64_t s = (int64_t)mc_mul(duty->a, i->a) + mc_mul(duty->b, i->b) + mc_mul(duty->c, i->c);
+    return mc_q30_to_q15((int32_t)(s > INT32_MAX ? INT32_MAX : s < INT32_MIN ? INT32_MIN : s));
 }

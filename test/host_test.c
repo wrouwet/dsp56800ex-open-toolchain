@@ -3984,6 +3984,43 @@ int main(void)
         if (bad || rms[0] / rms[1] < 20)
             fail = 1;
     }
+    /* idc: random duties and currents against the definition; then
+     * mc_svm duties of a rotating vector m = 0.8 with currents 0.5 lagging
+     * by 0 .. 90 degrees: idc must stay within 4 LSB of sqrt3 / 2 m I
+     * cos(phi) at every angle (power balance with the AC side). */
+    {
+        long bad = 0;
+        uint32_t s = 2468;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_3ph_t d = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff)};
+            mc_3ph_t i = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+            if (k & 1)
+                d.a = d.b = d.c = 32767, i.a = i.b = i.c = (frac16)((k & 2) ? 32767 : -32768);
+            if (k & 4)
+                d.a = (frac16)PLCG(), i.a = (frac16)-32768;
+            double e = floor(((double)d.a * i.a + (double)d.b * i.b + (double)d.c * i.c) / 32768);
+            e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+            bad += mc_idc(&d, &i) != e;
+        }
+#undef PLCG
+        double worst = 0;
+        for (int p = 0; p <= 90; p += 15)
+            for (int n = 0; n < 3600; n++) {
+                double th = 2 * M_PI * n / 3600, ph = p * M_PI / 180;
+                mc_2ph_t ab = {(frac16)lrint(0.8 * cos(th) * 32767), (frac16)lrint(0.8 * sin(th) * 32767)};
+                mc_3ph_t d, i = {(frac16)lrint(0.5 * cos(th - ph) * 32767),
+                                 (frac16)lrint(0.5 * cos(th - ph - 2 * M_PI / 3) * 32767),
+                                 (frac16)lrint(0.5 * cos(th - ph + 2 * M_PI / 3) * 32767)};
+                mc_svm(&ab, &d);
+                double e = fabs(mc_idc(&d, &i) - sqrt(3) / 2 * 0.8 * 0.5 * cos(ph) * 32768);
+                worst = e > worst ? e : worst;
+            }
+        printf("%-14s %ld mismatches (300k random); svm duties, m 0.8, I 0.5, phi 0 .. 90 deg: within %.2f LSB of "
+               "sqrt3/2 m I cos phi\n", "idc", bad, worst);
+        if (bad || worst > 4)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

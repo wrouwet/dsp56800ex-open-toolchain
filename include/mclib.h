@@ -147,6 +147,17 @@ frac16 mc_svm3l_asm(const mc_3ph_t *v, frac16 dnp, mc_3ph_t *u);
 void mc_phvolt(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out);
 void mc_phvolt_asm(const mc_3ph_t *duty, frac16 udc, mc_2ph_t *out);
 
+/* DC-bus current from the duty cycles and phase currents (TI and ST motor
+ * kits' input power estimate without a DC-link shunt; NXP's DC-bus
+ * current reconstruction): the switch-cycle average of the inverter's
+ * input current is da ia + db ib + dc ic, so
+ *   idc = sat16(floor((da ia + db ib + dc ic) / 2^15)),
+ * duties 0 .. 32767 (as from mc_svm), currents Q15. idc udc is the
+ * inverter input power; for sinusoidal currents and duties centred on
+ * 50 % the common-mode part drops out (ia + ib + ic = 0). */
+frac16 mc_idc(const mc_3ph_t *duty, const mc_3ph_t *i);
+frac16 mc_idc_asm(const mc_3ph_t *duty, const mc_3ph_t *i);
+
 /* ---- three-shunt current reconstruction (ST MC SDK, NXP 3-shunt) ---- */
 /* The phase with the highest duty has the shortest low-side on-time, so
  * its shunt sample is the least reliable: rebuild it from the other two

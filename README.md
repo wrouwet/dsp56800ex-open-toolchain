@@ -30,6 +30,7 @@ Built and tested with the open toolchain
 | `mc_svm_ovm` | space-vector modulation with overmodulation (minimum phase error): alpha-beta in units of Udc, the vector is shortened to the hexagon, its angle kept; returns the gain applied |
 | `mc_svm3l` | three-level NPC / T-type modulation equal to nearest-three-vector SVM: two zero-sequence offsets for phase-disposition carriers, neutral-point balancing offset within the levels |
 | `mc_phvolt` | phase voltages (alpha-beta) from the duty cycles and the bus voltage, the voltage input of observers |
+| `mc_idc` | DC-bus current from the duty cycles and phase currents (input power estimate without a DC-link shunt) |
 | `mc_pi` | parallel PI controller with anti-windup (clamped Q31 integrator) |
 | `mc_pr` | proportional-resonant controller, frequency adaptive (zero error on a sinusoid; grid inverters) |
 | `mc_rc` | plug-in repetitive controller: internal model of every harmonic of an N-sample period, zero-phase Q filter, phase lead, caller-supplied delay buffer |
@@ -151,6 +152,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | svm_ovm (outside, inside the hexagon) | 542, 535 | 154, 144 |
 | svm3l | 443 | 288 |
 | phvolt | 77 | 55 |
+| idc | 220 | 47 |
 | cur3sh | 132 | 69 |
 | ofs (calibrating / running) | 122 / 80 | 114 / 73 |
 | 1sh_pwm | 482 | 305 |
@@ -281,6 +283,7 @@ host):
 | svm_ovm | within 1.44 LSB of the definition inside the hexagon, 2.24 LSB outside; outside, the duties span the full bus and the produced vector keeps the angle within 0.004 degrees |
 | svm3l | exact against the definition (300k random inputs); balanced references 0.05 .. 1.15 every 0.5 degree: line voltages unchanged, redundant small vector equal at both ends of the period within 1 LSB (15742 LSB apart without the second offset); a neutral-point offset leaves the line voltages alone |
 | phvolt | within 2.65 LSB of the formula in double (rounded 2/3, 1/3, 1/sqrt3 and two floors); duties from svm_ovm give alpha-beta back within 3 LSB |
+| idc | exact against the definition (300k random inputs); mc_svm duties of m 0.8 with currents 0.5 lagging 0 .. 90 degrees: within 2.49 LSB of sqrt3/2 m I cos phi at every angle |
 | flux | angle within 0.010 degrees of the same leaky integrator in double; off the rotor flux by 1.22 x atan(wc / w), the leak's lead |
 | curmod | magnetising current within 0.56 LSB, slip within 0.45 LSB of the rotor-flux equations in double with the same constants (flux build-up, motoring, braking) |
 | mras | exact against the definition (100k random inputs and states); simulated current-fed induction motor (Ts / Tr = 1/500), rotor speed steps 0.3 -> 0.6 -> -0.4: the estimate is within 0.1 % after 503 and 701 samples (2838 from standstill with no flux) and then within 14.8 LSB |
