@@ -3771,6 +3771,60 @@ int main(void)
         if (bad || rip[0] / rip[1] < 30)
             fail = 1;
     }
+    /* anf: random inputs and states against the definition; then a tone
+     * 0.5 at 0.05 cycles per sample with +-0.03 noise from a = 0 (rho 0.95,
+     * mu 2000): a must reach -2 cos w0 within 0.5 % by 20000 samples, track
+     * a step to 0.08 within 4000 samples, and the tone fall below 1 %. */
+    {
+        long bad = 0;
+        uint32_t s = 1212;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(v) ((v) > 32767 ? 32767 : (v) < -32768 ? -32768 : (v))
+        for (int k = 0; k < 300000; k++) {
+            mc_anf_t f = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & ((k & 1) ? 0x7fff : 0xfff)),
+                          (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), 0,
+                          (frac32)((uint32_t)PLCG() << 16 | (uint32_t)(PLCG() & 0xffff))};
+            if (k & 2)
+                f.x1 >>= 4, f.x2 >>= 4, f.y1 >>= 4, f.y2 >>= 4;
+            mc_anf_t o = f;
+            frac16 x = (frac16)PLCG();
+            frac16 y = mc_anf(&f, x);
+            long long a = o.a >> 16, ra = (long long)floor(2.0 * o.rho * a / 65536);
+            long long acc = ((long long)x + o.x2) * 65536 + 4 * a * o.x1 - 4 * ra * o.y1 - 2LL * o.rho2 * o.y2;
+            long long yy = S16((long long)floor(acc / 65536.0));
+            long long g = S16((long long)floor(((long long)o.x1 * 65536 - 2LL * o.rho * o.y1) / 65536.0));
+            long long d = S16((long long)floor(2.0 * yy * g / 65536));
+            long long A = (long long)o.a - 2LL * o.mu * d;
+            A = A > INT32_MAX ? INT32_MAX : A < INT32_MIN ? INT32_MIN : A;
+            bad += y != yy || f.a != A || f.x1 != x || f.x2 != o.x1 || f.y1 != yy || f.y2 != o.y1;
+        }
+#undef PLCG
+#undef S16
+        mc_anf_t f = {31130, 29573, 2000, 0, 0, 0, 0, 0, 0};
+        uint32_t s2 = 3;
+        double ph = 0, fr = 0.05, e1 = 0, e2 = 0, yr = 0;
+        for (int n = 0; n < 40000; n++) {
+            if (n == 20000)
+                fr = 0.08;
+            s2 = s2 * 1103515245u + 12345u;
+            ph += 2 * M_PI * fr;
+            double x = 0.5 * sin(ph) + 0.03 * (((int)((s2 >> 16) % 2001) - 1000) / 1000.0);
+            double y = mc_anf(&f, (frac16)lrint(x * 32767)) / 32768.0;
+            double ae = fabs((f.a >> 16) / 16384.0 + 2 * cos(2 * M_PI * fr)) / (2 * cos(2 * M_PI * fr));
+            if (n == 19999)
+                e1 = ae;
+            if (n == 23999)
+                e2 = ae;
+            if (n >= 30000)
+                yr += y * 0.5 * sin(ph) * 2;
+        }
+        yr = fabs(yr / 10000) / 0.25;
+        printf("%-14s %ld mismatches (300k random); tone at 0.05 with noise: a within %.3f %% of -2 cos w0 after 20000 "
+               "samples, %.3f %% 4000 after a step to 0.08; tone left in the output %.3f %%\n", "anf", bad, 100 * e1,
+               100 * e2, 100 * yr);
+        if (bad || e1 > 0.005 || e2 > 0.005 || yr > 0.01)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

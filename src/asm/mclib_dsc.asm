@@ -1670,6 +1670,52 @@ mc_ato_asm:
         suba    #4,SP
         rts
 
+; frac16 mc_anf_asm(mc_anf_t *f, frac16 x)
+; mc_anf_t, word offsets: 0 rho, 1 rho2, 2 mu, 3 x1, 4 x2, 5 y1, 6 y2,
+; 8 A (long, a in the high word). N keeps x, Y1 keeps y.
+mc_anf_asm:
+        lsra    R2
+        move.w  Y0,N                    ; x
+        move.l  X:(R2+8),B
+        move.w  B1,X0                   ; a
+        move.w  Y0,A
+        move.w  X:(R2+4),B
+        add     B,A                     ; (x + x2) 2^16
+        move.w  X:(R2+3),Y1             ; x1
+        mac     Y1,X0,A
+        mac     Y1,X0,A                 ; + 4 a x1
+        move.w  X:(R2),Y1               ; rho
+        mpy     Y1,X0,B
+        move.w  B1,X0                   ; ra
+        move.w  X:(R2+5),Y1             ; y1
+        mac     -Y1,X0,A
+        mac     -Y1,X0,A                ; - 4 ra y1
+        move.w  X:(R2+6),Y1             ; y2
+        move.w  X:(R2+1),X0             ; rho2
+        mac     -Y1,X0,A                ; - 2 rho2 y2
+        move.w  A,Y1                    ; y, saturated
+        move.w  X:(R2+3),A              ; x1 2^16
+        move.w  X:(R2),X0               ; rho
+        move.w  X:(R2+5),Y0             ; y1
+        mac     -X0,Y0,A
+        move.w  A,X0                    ; g, saturated
+        mpy     Y1,X0,B
+        move.w  B,X0                    ; d, saturated
+        move.l  X:(R2+8),A
+        move.w  X:(R2+2),Y0             ; mu
+        mac     -Y0,X0,A
+        sat     A,A
+        move.l  A10,X:(R2+8)
+        move.w  X:(R2+3),X0
+        move.w  X0,X:(R2+4)             ; x2 = x1
+        move.w  N,X0
+        move.w  X0,X:(R2+3)             ; x1 = x
+        move.w  X:(R2+5),X0
+        move.w  X0,X:(R2+6)             ; y2 = y1
+        move.w  Y1,X:(R2+5)             ; y1 = y
+        move.w  Y1,Y0
+        rts
+
 ; void mc_notch_asm(frac16 w0, frac16 r, mc_df22_t *f)
 ; mc_sincos_asm writes sin and cos to f->b1 and f->b2 first.
 mc_notch_asm:

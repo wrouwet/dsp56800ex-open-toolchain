@@ -563,6 +563,28 @@ frac16 mc_df23_asm(mc_df23_t *f, frac16 x);
 void mc_notch(frac16 w0, frac16 r, mc_df22_t *f);
 void mc_notch_asm(frac16 w0, frac16 r, mc_df22_t *f);
 
+/* Adaptive notch filter (servo resonance suppression, frequency
+ * tracking; Nehorai's constrained-pole form): H(z) = (1 + a z^-1 + z^-2)
+ * / (1 + rho a z^-1 + rho^2 z^-2), a = -2 cos w0 (Q14, in the high word of
+ * A), tracking the strongest tone by a gradient step on y^2. In
+ * accumulator units (value 2^16):
+ *   ra  = floor(2 rho a / 2^16),                          (Q14)
+ *   y   = sat16(floor((x 2^16 + x2 2^16 + 4 a x1 - 4 ra y1
+ *                      - 2 rho2 y2) / 2^16)),
+ *   g   = sat16(floor((x1 2^16 - 2 rho y1) / 2^16)),
+ *   d   = sat16(floor(2 y g / 2^16)),
+ *   A   = sat32(A - 2 mu d),   a = A >> 16,
+ *   x2 = x1, x1 = x, y2 = y1, y1 = y; returns y.
+ * rho 0..32767 (pole radius), rho2 = rho^2 (Q15), mu >= 0. Word offsets:
+ * 0 rho, 1 rho2, 2 mu, 3 x1, 4 x2, 5 y1, 6 y2, 8 A (long). */
+typedef struct {
+    frac16 rho, rho2, mu;
+    frac16 x1, x2, y1, y2, pad;
+    frac32 a;
+} mc_anf_t;
+frac16 mc_anf(mc_anf_t *f, frac16 x);
+frac16 mc_anf_asm(mc_anf_t *f, frac16 x);
+
 /* FIR filter (GDFLIB_FilterFIR, TI's FIR16) over the last n samples, with
  * a delay line of 2n words: each sample is written twice, at idx and
  * idx + n, so the n newest samples always lie in one piece and the sum

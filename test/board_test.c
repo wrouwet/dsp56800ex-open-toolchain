@@ -2221,6 +2221,25 @@ int main(void)
     row("notch", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_anf_t fc = {31130, 29573, 2000, 0, 0, 0, 0, 0, 0}, fa = fc;
+        for (int16_t i = 0; i < N; i++) {
+            if ((i & 63) == 0) {
+                fc.rho = fa.rho = (frac16)(in3[i].a & 0x7fff);
+                fc.rho2 = fa.rho2 = (frac16)(in3[i].b & 0x7fff);
+                fc.mu = fa.mu = (frac16)(in3[i].c & ((i & 64) ? 0x7fff : 0xfff));
+            }
+            frac16 x = (i & 128) ? in3[i].c : err[i];
+            cmp16(mc_anf(&fc, x), ASM(mc_anf)(&fa, x));
+            cmp16((frac16)fc.a, (frac16)fa.a);
+            cmp16((frac16)(fc.a >> 16), (frac16)(fa.a >> 16));
+            cmp16(fc.y2, fa.y2);
+        }
+        TIME(sink = mc_anf(&fc, in3[i_].a), cc);
+        TIME(sink = ASM(mc_anf)(&fa, in3[i_].a), ca);
+    }
+    row("anf", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         static frac16 fco[16], fbc[32], fba[32];
         for (int16_t k = 0; k < 16; k++)
             fco[k] = (frac16)(in3[k].a >> 1);

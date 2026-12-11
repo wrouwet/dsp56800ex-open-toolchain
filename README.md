@@ -122,6 +122,7 @@ Built and tested with the open toolchain
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
 | `mc_sccal` | sin/cos encoder and resolver signal self-calibration: peak envelopes give offsets and amplitudes, angle from the corrected pair (atan2, cross-scaled, no division) |
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
+| `mc_anf` | adaptive notch filter (servo resonance suppression, frequency tracking; Nehorai constrained-pole form): a = -2 cos w0 adapted by a gradient step on the notch output |
 | `mc_fir` | FIR filter (GDFLIB_FilterFIR): doubled delay line so the taps never wrap, one MAC per tap with two parallel reads, rounded output |
 | `mc_goertzel`, `mc_goertzel_get` | Goertzel single-bin DFT (harmonics, grid impedance, frequency response), Q31 states and coefficients |
 | `mc_sinc` | sinc3 decimation filter for a sigma-delta modulator's bit stream (isolated current and voltage sensing without a hardware filter), 16 bits per call, OSR 16..128 |
@@ -251,6 +252,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | prechg | 65 | 79 |
 | jid (per sample) | 104 | 80 |
 | notch (design) | 324 | 218 |
+| anf | 683 | 83 |
 | fir (16 taps) | 967 | 84 |
 | goertzel (per sample) | 252 | 41 |
 | sinc (16 bits, new output every call) | 892 | 252 |
@@ -364,6 +366,7 @@ host):
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
 | sccal | exact against the definition (300k random inputs and states); encoder with offsets 0.05 and -0.08, amplitudes 0.7 and 0.55, +-50 LSB noise: angle error 15.9 degrees with plain atan2, 0.30 degrees calibrated after two revolutions |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
+| anf | exact against the definition (300k random inputs and states); tone 0.5 at 0.05 cycles per sample with +-0.03 noise, rho 0.95, mu 2000, from a = 0: a within 0.087 % of -2 cos w0 after 20000 samples, within 0.003 % 4000 samples after a step to 0.08, tone left in the output 0.07 % |
 | fir | exact against a plain ring buffer (400 random filters of 1..16 taps, 500 samples each); 31-tap windowed-sinc lowpass: -0.013 dB at 0.02 fs, -64.3 dB at 0.3 fs |
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |
 | sinc | exact against the direct convolution with the sinc^3 impulse response (10324 outputs, ndec 1..8, random streams of three densities and all ones through the integrators' wrap); sine of 0.7 through a second-order sigma-delta modulator at OSR 64: error 3.5 LSB rms, 19.3 LSB max (includes the 2.8 LSB droop of sinc^3 at fs / 200) |
