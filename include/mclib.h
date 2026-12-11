@@ -997,6 +997,30 @@ typedef struct {
 frac16 mc_rid(mc_rid_t *m, frac16 i);
 frac16 mc_rid_asm(mc_rid_t *m, frac16 i);
 
+/* Flux (back-EMF constant) identification (NXP motor parameter
+ * identification Ke, TI InstaSPIN flux ID): with the motor turning at a
+ * steady speed w, the back-EMF vector from the dq voltage equations
+ *   tq = floor(2 w lq / 2^16),  td = floor(2 w ld / 2^16),
+ *   ed = sat16(floor((vd 2^16 - 2 rs id + 2 tq iq) / 2^16)),
+ *   eq = sat16(floor((vq 2^16 - 2 rs iq - 2 td id) / 2^16)),
+ * is averaged after nskip calls over 2^sh calls (with w), and then
+ *   mag = mc_sqrt(min(2 (ad^2 + aq^2), 2^31 - 1)),
+ *   psi = mc_div(mag, min(|aw|, 32767)),   done = 1.
+ * The magnitude makes psi independent of a constant angle error (open-
+ * loop I/f running). Returns psi (0 until done, then held). rs, ld,
+ * lq 0..32767 in the voltage over current (and speed) scales; sh 0..14,
+ * nskip + 2^sh <= 32767; start with cnt, done, psi, sums = 0. Word
+ * offsets: 0 rs, 1 ld, 2 lq, 3 nskip, 4 sh, 5 cnt, 6 done, 7 psi, 8 sd,
+ * 10 sq, 12 sw (longs). */
+typedef struct {
+    frac16 rs, ld, lq;
+    int16_t nskip, sh, cnt, done;
+    frac16 psi;
+    int32_t sd, sq, sw;
+} mc_keid_t;
+frac16 mc_keid(mc_keid_t *k, const mc_dq_t *v, const mc_dq_t *i, frac16 w);
+frac16 mc_keid_asm(mc_keid_t *k, const mc_dq_t *v, const mc_dq_t *i, frac16 w);
+
 /* Catch spin (flying start) of a PMSM that is still turning: with the
  * inverter off, the phase voltages are the back-EMF (TI's InstaSPIN and
  * ST's MC SDK on-the-fly start). Per sample of the back-EMF in alpha-beta:

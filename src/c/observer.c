@@ -1,7 +1,7 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
  * stator resistance estimate, catch spin, stall detection, initial position
- * detection, load torque observer, open-phase detection, inductance and
- * resistance identification (see mclib.h). */
+ * detection, load torque observer, open-phase detection, inductance,
+ * resistance and flux identification (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -325,4 +325,28 @@ frac16 mc_rid(mc_rid_t *m, frac16 i)
             return 0;
     }
     return vo;
+}
+
+static frac16 ke_sat16(int64_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+frac16 mc_keid(mc_keid_t *k, const mc_dq_t *v, const mc_dq_t *i, frac16 w)
+{
+    if (k->done || ++k->cnt <= k->nskip)
+        return k->psi;
+    int32_t tq = (int32_t)((2 * (int64_t)w * k->lq) >> 16), td = (int32_t)((2 * (int64_t)w * k->ld) >> 16);
+    k->sd += ke_sat16(((int64_t)v->d * 65536 - 2 * (int64_t)k->rs * i->d + 2 * (int64_t)tq * i->q) >> 16);
+    k->sq += ke_sat16(((int64_t)v->q * 65536 - 2 * (int64_t)k->rs * i->q - 2 * (int64_t)td * i->d) >> 16);
+    k->sw += w;
+    if (k->cnt - k->nskip == (1 << k->sh)) {
+        int32_t ad = k->sd >> k->sh, aq = k->sq >> k->sh, aw = k->sw >> k->sh;
+        int64_t m2 = 2 * ((int64_t)ad * ad + (int64_t)aq * aq);
+        frac16 mag = mc_sqrt(m2 > INT32_MAX ? INT32_MAX : (frac32)m2);
+        aw = aw < 0 ? -aw : aw;
+        k->psi = mc_div(mag, aw > 32767 ? 32767 : (frac16)aw);
+        k->done = 1;
+    }
+    return k->psi;
 }

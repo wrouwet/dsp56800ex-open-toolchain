@@ -1371,6 +1371,38 @@ int main(void)
     row("rid", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_keid_t kc = {3277, 6554, 6554, 2, 2, 0, 0, 0, 0, 0, 0}, ka = kc;
+        int16_t runs = 0;
+        for (int16_t i = 0; i < N; i++) {
+            if (kc.done && ka.done) {
+                runs++;
+                kc.rs = (frac16)(in3[i].a & 0x7fff);
+                kc.ld = (frac16)(in3[i].b & 0x7fff);
+                kc.lq = (frac16)(in3[i].c & 0x7fff);
+                kc.nskip = (int16_t)(err[i] & 3);
+                kc.sh = (int16_t)((err[i] >> 2) & 3);
+                kc.cnt = kc.done = kc.psi = 0;
+                kc.sd = kc.sq = kc.sw = 0;
+                ka = kc;
+            }
+            const mc_dq_t *v = (const mc_dq_t *)&in3[i], *c = (const mc_dq_t *)&in3[(i + 7) & (N - 1)].b;
+            frac16 w = err[(i + 3) & (N - 1)];
+            cmp16(mc_keid(&kc, v, c, w), ASM(mc_keid)(&ka, v, c, w));
+            cmp16(kc.cnt, ka.cnt);
+            cmp16((frac16)kc.sd, (frac16)ka.sd);
+            cmp16((frac16)(kc.sq >> 16), (frac16)(ka.sq >> 16));
+            cmp16((frac16)kc.sq, (frac16)ka.sq);
+            cmp16((frac16)kc.sw, (frac16)ka.sw);
+        }
+        cmp16(runs > 8, 1);
+        mc_keid_t tc = {3277, 6554, 6554, 0, 14, 0, 0, 0, 0, 0, 0}, ta = tc;
+        mc_dq_t tv = {1000, 19000}, ti = {-3000, 9000};
+        TIME(sink = mc_keid(&tc, &tv, &ti, 19661), cc);
+        TIME(sink = ASM(mc_keid)(&ta, &tv, &ti, 19661), ca);
+    }
+    row("keid", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

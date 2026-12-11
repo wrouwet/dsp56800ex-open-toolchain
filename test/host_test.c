@@ -3572,6 +3572,72 @@ int main(void)
         if (bad || illegal || wc > 500 || wp < 5000 || emax > 500)
             fail = 1;
     }
+    /* keid: random inputs and states against the definition; then a PMSM
+     * at steady speed (w 0.6, psi 0.5, R 0.1, L 0.2, id -0.1, iq 0.3)
+     * seen in a dq frame 20 degrees off (open-loop I/f), +-20 LSB noise on
+     * voltages and currents: psi must read 16384 within 0.5 %, where the
+     * q-axis EMF alone reads 6 % low. */
+    {
+        long bad = 0;
+        uint32_t s = 7373;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define SAT16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (x))
+        for (int k = 0; k < 300000; k++) {
+            int sh = PLCG() % 15, nskip = (PLCG() & 0x7fff) % (32768 - (1 << sh));
+            mc_keid_t m = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                           (int16_t)nskip, (int16_t)sh, 0, (int16_t)((PLCG() & 15) == 0), (frac16)PLCG(), 0, 0, 0};
+            int r = PLCG() & 3;
+            m.cnt = (int16_t)(r == 0 ? PLCG() % (nskip + 1) : r == 1 ? nskip + (1 << sh) - 1 : nskip + PLCG() % (1 << sh));
+            int nsum = m.cnt > nskip ? m.cnt - nskip : 0;
+            if (nsum) {
+                m.sd = (int32_t)(PLCG() % 65536 - 32768) * nsum;
+                m.sq = (int32_t)(PLCG() % 65536 - 32768) * nsum;
+                m.sw = (int32_t)(PLCG() % 65536 - 32768) * nsum;
+            }
+            mc_dq_t v = {(frac16)PLCG(), (frac16)PLCG()}, i = {(frac16)PLCG(), (frac16)PLCG()};
+            frac16 w = (frac16)PLCG();
+            mc_keid_t o = m, x = o;
+            frac16 y = mc_keid(&m, &v, &i, w);
+            if (!x.done && ++x.cnt > x.nskip) {
+                long long tq = (2LL * w * x.lq) >> 16, td = (2LL * w * x.ld) >> 16;
+                long long e1 = ((long long)v.d * 65536 - 2LL * x.rs * i.d + 2 * tq * i.q) >> 16;
+                long long e2 = ((long long)v.q * 65536 - 2LL * x.rs * i.q - 2 * td * i.d) >> 16;
+                x.sd += (int32_t)SAT16(e1), x.sq += (int32_t)SAT16(e2), x.sw += w;
+                if (x.cnt == x.nskip + (1L << x.sh)) {
+                    long long ad = x.sd >> x.sh, aq = x.sq >> x.sh, aw = llabs((long long)(x.sw >> x.sh));
+                    long long m2 = 2 * (ad * ad + aq * aq);
+                    frac16 mag = mc_sqrt((frac32)(m2 > INT32_MAX ? INT32_MAX : m2));
+                    x.psi = mc_div(mag, (frac16)(aw > 32767 ? 32767 : aw));
+                    x.done = 1;
+                }
+            }
+            bad += y != x.psi || memcmp(&m, &x, sizeof m) != 0;
+        }
+#undef PLCG
+#undef SAT16
+        mc_keid_t m = {3277, 6554, 6554, 100, 10, 0, 0, 0, 0, 0, 0};
+        double R = 0.1, L = 0.2, w = 0.6, psi = 0.5, id = -0.1, iq = 0.3, del = 20 * M_PI / 180, qsum = 0;
+        double vd = R * id - w * L * iq, vq = R * iq + w * L * id + w * psi;
+        double c = cos(del), sn = sin(del);
+        uint32_t s2 = 31;
+        int nq = 0;
+        for (int n = 0; n < 2000 && !m.done; n++) {
+            double nz[4];
+            for (int x = 0; x < 4; x++) {
+                s2 = s2 * 1103515245u + 12345u;
+                nz[x] = ((int)((s2 >> 16) % 41) - 20) / 32768.0;
+            }
+            mc_dq_t v = {(frac16)lrint(32768 * (c * vd + sn * vq + nz[0])), (frac16)lrint(32768 * (-sn * vd + c * vq + nz[1]))};
+            mc_dq_t i = {(frac16)lrint(32768 * (c * id + sn * iq + nz[2])), (frac16)lrint(32768 * (-sn * id + c * iq + nz[3]))};
+            if (n >= 100)
+                qsum += (v.q - R * i.q - w * L * i.d) / (w * 32768), nq++;
+            mc_keid(&m, &v, &i, (frac16)lrint(w * 32768));
+        }
+        printf("%-14s %ld mismatches (300k random); PMSM 20 degrees off the dq frame, 20 LSB noise: psi %d (true 16384), "
+               "q-axis EMF alone %.4f (true 0.5)\n", "keid", bad, m.psi, qsum / nq);
+        if (bad || !m.done || abs(m.psi - 16384) > 82)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
