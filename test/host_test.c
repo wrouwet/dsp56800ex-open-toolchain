@@ -4338,6 +4338,49 @@ int main(void)
         if (bad || emax > 0.01 || worstb < -0.01)
             fail = 1;
     }
+    /* crm: random inputs against the definition; then a CrM boost PFC
+     * over a half line cycle (vo 0.8, vin 0.7 |sin|, ton 2000 ticks, tzvs 0,
+     * tmin 400, tmax 16000): the cycle-average current (peak / 2 when the
+     * cycle ends at zero current, scaled down when tmax holds it in DCM)
+     * gives the power factor, and the switching frequency range. */
+    {
+        long bad = 0;
+        uint32_t s = 4711;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_crm_t c = {(int16_t)(PLCG() & 0x7fff), (int16_t)(PLCG() & ((k & 1) ? 0x7fff : 0x3ff)), 0, 0, 0};
+            int a = PLCG() & 0x7fff, b = PLCG() & 0x7fff;
+            c.tmin = (int16_t)(a < b ? a : b), c.tmax = (int16_t)(a < b ? b : a);
+            frac16 vin = (frac16)(PLCG() & 0x7fff), vo = (frac16)PLCG();
+            if (k & 2)
+                c.ton >>= 6;
+            int16_t p = mc_crm(&c, vin, vo);
+            long long dv = (long long)vo - vin, n = (long long)c.ton * vin, q = 32767;
+            if (dv > 0 && n < dv * 32768)
+                q = n / dv;
+            long long toff = q + c.tzvs;
+            toff = toff > 32767 ? 32767 : toff;
+            long long tt = c.ton + toff;
+            tt = tt > c.tmax ? c.tmax : tt < c.tmin ? c.tmin : tt;
+            bad += c.toff != toff || p != tt;
+        }
+#undef PLCG
+        mc_crm_t c = {2000, 0, 400, 16000, 0};
+        double svi = 0, svv = 0, sii = 0, tmn = 1e9, tmx = 0;
+        for (int n = 0; n < 2000; n++) {
+            double v = 0.7 * fabs(sin(M_PI * (n + 0.5) / 2000));
+            int16_t T = mc_crm(&c, (frac16)lrint(v * 32768), 26214);
+            double pk = v * c.ton, nat = c.ton + c.toff;          /* L = 1 tick-volt */
+            double i = pk / 2 * (nat < T ? nat / T : 1);
+            svi += v * i, svv += v * v, sii += i * i;
+            tmn = fmin(tmn, T), tmx = fmax(tmx, T);
+        }
+        double pf = svi / sqrt(svv * sii);
+        printf("%-14s %ld mismatches (300k random); CrM PFC vin 0.7 |sin|, vo 0.8: power factor %.4f, period %.0f .. "
+               "%.0f ticks\n", "crm", bad, pf, tmn, tmx);
+        if (bad || pf < 0.99)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

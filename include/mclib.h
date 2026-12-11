@@ -1425,6 +1425,26 @@ typedef struct {
 frac16 mc_pfcmcm(const mc_pfcmcm_t *c, frac16 vin, frac16 vo, frac16 i);
 frac16 mc_pfcmcm_asm(const mc_pfcmcm_t *c, frac16 vin, frac16 vo, frac16 i);
 
+/* Critical conduction mode (CrM / TCM) boost PFC timing (TI's CrM
+ * totem-pole references, Infineon / ST CrM PFC): with a constant on-time
+ * from the voltage loop, the inductor current ramps up for ton and back
+ * to zero in ton vin / (vo - vin), so the cycle average is vin ton / 2L,
+ * a resistive input. tzvs adds the time the current runs negative to
+ * discharge the switch node (zero-voltage switching; 0 for plain CrM).
+ * All times in timer ticks (0 .. 32767):
+ *   q    = floor(ton vin / (vo - vin)), 32767 when that is >= 32768 or
+ *          vo <= vin,
+ *   toff = sat16(q + tzvs),
+ *   returns the period clamp(ton + toff, tmin, tmax) (tmax: the lowest
+ *   switching frequency, DCM below it; tmin: the highest).
+ * ton, tzvs >= 0, vin >= 0, tmin <= tmax. Word offsets: 0 ton, 1 tzvs,
+ * 2 tmin, 3 tmax, 4 toff (written). */
+typedef struct {
+    int16_t ton, tzvs, tmin, tmax, toff;
+} mc_crm_t;
+int16_t mc_crm(mc_crm_t *c, frac16 vin, frac16 vo);
+int16_t mc_crm_asm(mc_crm_t *c, frac16 vin, frac16 vo);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth

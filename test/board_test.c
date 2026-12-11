@@ -1768,6 +1768,26 @@ int main(void)
     row("pfcmcm", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_crm_t cc1 = {(int16_t)(rnd() & 0x7fff), (int16_t)(rnd() & ((i & 1) ? 0x7fff : 0x3ff)), 0, 0, 0}, ca1;
+            int16_t a = rnd() & 0x7fff, b = rnd() & 0x7fff;
+            cc1.tmin = a < b ? a : b, cc1.tmax = a < b ? b : a;
+            frac16 vin = (frac16)(rnd() & 0x7fff), vo = rnd();
+            if (i & 2)
+                cc1.ton >>= 6;
+            if ((i & 63) == 9)
+                vo = vin;
+            ca1 = cc1;
+            cmp16(mc_crm(&cc1, vin, vo), ASM(mc_crm)(&ca1, vin, vo));
+            cmp16(cc1.toff, ca1.toff);
+        }
+        mc_crm_t c1 = {2000, 100, 400, 16000, 0}, c2 = c1;
+        TIME(sink = mc_crm(&c1, 18000, 26214), cc);
+        TIME(sink = ASM(mc_crm)(&c2, 18000, 26214), ca);
+    }
+    row("crm", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {

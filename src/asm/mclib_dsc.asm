@@ -5427,6 +5427,43 @@ mcm_done:
         suba    #2,SP
         rts
 
+; int16_t mc_crm_asm(mc_crm_t *c, frac16 vin, frac16 vo)
+; mc_crm_t, word offsets: 0 ton, 1 tzvs, 2 tmin, 3 tmax, 4 toff. The
+; division is mc_div_asm's: 16 DIV steps on 2 n give floor(n / dv).
+mc_crm_asm:
+        lsra    R2
+        move.w  Y1,A
+        sub     Y0,A                    ; (vo - vin) << 16
+        move.w  X:(R2),X0               ; ton
+        mpy     X0,Y0,B                 ; 2 n
+        move.w  #32767,Y0               ; q saturated
+        tst     A
+        ble     crm_q                   ; vo <= vin
+        cmp     A,B
+        bge     crm_q                   ; n >= dv 2^15
+        move.w  A1,Y1                   ; dv
+        sxt.l   B,B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,Y0                   ; q
+crm_q:
+        move.w  Y0,A
+        move.w  X:(R2+1),Y1             ; tzvs
+        add     Y1,A
+        move.w  A,Y0                    ; toff, saturated
+        move.w  Y0,X:(R2+4)
+        move.w  Y0,A
+        add     X0,A                    ; (ton + toff) << 16
+        move.w  X:(R2+3),B              ; tmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+2),B              ; tmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
