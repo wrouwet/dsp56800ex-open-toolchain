@@ -3938,6 +3938,52 @@ int main(void)
         if (bad || pf[0][1] < pf[0][0] + 0.02 || pf[1][1] < 0.999)
             fail = 1;
     }
+    /* mff: random inputs and states against the definition; then a servo
+     * (w' = w + (T - 0.2 w - 0.05 sgn w) / 64 per sample) following
+     * 0.3 sin(2 pi n / 2000) with a P speed controller (gain 2): the rms
+     * speed error with the feedforward must be 20x lower than without. */
+    {
+        long bad = 0;
+        uint32_t s = 9191;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_mff_t f = {(frac16)PLCG(), (int16_t)(PLCG() & 15), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(),
+                          (int16_t)(PLCG() & 15), (frac16)PLCG()};
+            frac16 w = (frac16)PLCG();
+            if (k & 1)
+                f.wprev = (frac16)(w + (PLCG() >> 5));
+            mc_mff_t o = f;
+            frac16 y = mc_mff(&f, w);
+            double z = floor((double)o.kz * w / ldexp(1, o.shz));
+            z = z > 32767 ? 32767 : z < -32767 ? -32767 : z;
+            double dw = (double)w - o.wprev;
+            dw = dw > 32767 ? 32767 : dw < -32768 ? -32768 : dw;
+            double e = floor(o.kj * dw / ldexp(1, o.shj)) + floor(o.kb * (double)w / 32768) + floor(o.tc * z / 32768);
+            e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+            bad += y != e || f.wprev != w;
+        }
+#undef PLCG
+        double rms[2];
+        for (int m = 0; m < 2; m++) {
+            mc_mff_t f = {16384, 8, 6554, 1638, 25600, 8, 0};
+            double w = 0, se = 0;
+            for (int n = 0; n < 8000; n++) {
+                double wr = 0.3 * sin(2 * M_PI * n / 2000);
+                frac16 wq = (frac16)lrint(wr * 32767);
+                double ff = mc_mff(&f, wq) / 32768.0;
+                double t = 2 * (wr - w) + (m ? ff : 0);
+                t = t > 1 ? 1 : t < -1 ? -1 : t;
+                if (n >= 2000)
+                    se += (wr - w) * (wr - w);
+                w += (t - 0.2 * w - 0.05 * (w > 0 ? 1 : w < 0 ? -1 : 0)) / 64;
+            }
+            rms[m] = sqrt(se / 6000);
+        }
+        printf("%-14s %ld mismatches (300k random); servo tracking 0.3 sin: rms speed error %.5f P only, %.5f with the "
+               "feedforward (%.0fx lower)\n", "mff", bad, rms[0], rms[1], rms[0] / rms[1]);
+        if (bad || rms[0] / rms[1] < 20)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

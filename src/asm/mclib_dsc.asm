@@ -4435,6 +4435,55 @@ cog_i:
         move.w  A1,Y0
         rts
 
+; frac16 mc_mff_asm(mc_mff_t *f, frac16 w)
+; mc_mff_t, word offsets: 0 kj, 1 shj, 2 kb, 3 tc, 4 kz, 5 shz, 6 wprev.
+; The terms are integers in A10 / B10 (32-bit shifts of products below
+; 2^31); the clamps compare with integer constants built in B.
+mc_mff_asm:
+        lsra    R2
+        move.w  X:(R2+4),X0             ; kz
+        mpy     Y0,X0,A
+        asr     A                       ; kz w
+        move.w  X:(R2+5),Y1             ; shz
+        asrr.l  Y1,A
+        clr     B
+        move.w  #32767,B0
+        cmp     B,A
+        tgt     B,A
+        move.w  #-1,B
+        move.w  #$8001,B0               ; -32767
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,Y1                   ; z
+        move.w  X:(R2+3),X0             ; tc
+        mpy     X0,Y1,A
+        asr16   A,A                     ; tf
+        move.w  X:(R2+2),X0             ; kb
+        mpy     Y0,X0,B
+        asr16   B,B                     ; tb
+        add     B,A
+        move.w  X:(R2+6),X0             ; wprev
+        move.w  Y0,X:(R2+6)
+        move.w  Y0,B
+        sub     X0,B
+        move.w  B,X0                    ; dw, saturated
+        move.w  X:(R2),Y1               ; kj
+        mpy     X0,Y1,B
+        asr     B
+        move.w  X:(R2+1),Y1             ; shj
+        asrr.l  Y1,B                    ; tj
+        add     B,A
+        clr     B
+        move.w  #32767,B0
+        cmp     B,A
+        tgt     B,A
+        move.w  #-1,B
+        move.w  #$8000,B0               ; -32768
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,Y0
+        rts
+
 ; frac16 mc_fir_asm(mc_fir_t *f, frac16 x)
 ; mc_fir_t, word offsets: 0 c (long), 2 buf (long), 4 n, 5 idx. R0 walks
 ; the delay line and R3 the coefficients (the second parallel read must

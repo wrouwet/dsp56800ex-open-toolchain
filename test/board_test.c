@@ -2139,6 +2139,25 @@ int main(void)
     row("cog", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_mff_t fc = {0, 0, 0, 0, 0, 0, 0}, fa;
+        for (int16_t i = 0; i < N; i++) {
+            fc.kj = rnd(); fc.shj = rnd() & 15; fc.kb = rnd(); fc.tc = rnd(); fc.kz = rnd(); fc.shz = rnd() & 15;
+            frac16 w = rnd();
+            fc.wprev = (i & 1) ? (frac16)(w + (rnd() >> 5)) : rnd();
+            if ((i & 63) == 9)
+                w = (frac16)-32768, fc.wprev = 32767, fc.kj = fc.kz = fc.kb = fc.tc = (frac16)-32768, fc.shj = fc.shz = 0;
+            fa = fc;
+            cmp16(mc_mff(&fc, w), ASM(mc_mff)(&fa, w));
+            cmp16(fc.wprev, fa.wprev);
+        }
+        mc_mff_t f0 = {16384, 8, 6554, 1638, 25600, 8, 0};
+        fc = fa = f0;
+        TIME(sink = mc_mff(&fc, in3[i_].a), cc);
+        TIME(sink = ASM(mc_mff)(&fa, in3[i_].a), ca);
+    }
+    row("mff", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ilbal_t bc, ba;
         for (int16_t i = 0; i < N; i++) {
             bc.ln = i % 3; bc.kb = err[i]; bc.sh = (i >> 2) & 3;

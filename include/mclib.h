@@ -361,6 +361,29 @@ typedef struct {
 frac16 mc_cog(const mc_cog_t *c, uint16_t theta, frac16 e);
 frac16 mc_cog_asm(const mc_cog_t *c, uint16_t theta, frac16 e);
 
+/* Mechanical feedforward for a speed or position servo (TI
+ * InstaSPIN-MOTION inertia and friction feedforward, ST / Infineon servo
+ * examples): the torque the reference speed w needs, so the speed
+ * controller only corrects the remaining error:
+ *   dw = sat16(w - wprev), wprev = w,
+ *   tj = floor(kj dw / 2^shj)        inertia, gain kj / 2^shj = J / Ts,
+ *   tb = floor(kb w / 2^15)          viscous friction B,
+ *   z  = clamp(floor(kz w / 2^shz), -32767, 32767),
+ *   tf = floor(tc z / 2^15)          Coulomb friction, linear within
+ *                                    |w| < 2^(15+shz) / kz (no chatter),
+ * returns sat16(tj + tb + tf). shj, shz 0 .. 15; feed it the reference
+ * (e.g. from mc_scurve), not the measured speed. Word offsets: 0 kj,
+ * 1 shj, 2 kb, 3 tc, 4 kz, 5 shz, 6 wprev. */
+typedef struct {
+    frac16 kj;
+    int16_t shj;
+    frac16 kb, tc, kz;
+    int16_t shz;
+    frac16 wprev;
+} mc_mff_t;
+frac16 mc_mff(mc_mff_t *f, frac16 w);
+frac16 mc_mff_asm(mc_mff_t *f, frac16 w);
+
 /* ---- filters (GDFLIB_FilterIIR1 / TI DCL_DF11) ---- */
 /* First-order IIR: y = b0 x + b1 x1 + a1 y1, coefficients Q15 / 2
  * (b0, b1, a1 as Q14: |coefficient| < 2), state Q15. */

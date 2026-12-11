@@ -1,5 +1,5 @@
 /* PI controller, first-order IIR filter, NLPID gain, ADRC, repetitive
- * controller, cogging compensation (see mclib.h). 64-bit sums
+ * controller, cogging compensation, mechanical feedforward (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -164,4 +164,14 @@ frac16 mc_cog(const mc_cog_t *c, uint16_t theta, frac16 e)
     c->tab[i] = t > 32767 ? 32767 : t < -32768 ? -32768 : (frac16)t;
     int32_t t0 = c->tab[i], t1 = c->tab[i1];
     return (frac16)(t0 + (((int64_t)(t1 - t0) * f) >> 16));
+}
+
+frac16 mc_mff(mc_mff_t *f, frac16 w)
+{
+    int32_t z = mc_mul(f->kz, w) >> f->shz;
+    z = z > 32767 ? 32767 : z < -32767 ? -32767 : z;
+    frac16 dw = sat16a((int32_t)w - f->wprev);
+    f->wprev = w;
+    int32_t t = (mc_mul(f->kj, dw) >> f->shj) + (mc_mul(f->kb, w) >> 15) + (((int32_t)f->tc * z) >> 15);
+    return sat16a(t);
 }
