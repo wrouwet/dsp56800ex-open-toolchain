@@ -1445,6 +1445,25 @@ typedef struct {
 int16_t mc_crm(mc_crm_t *c, frac16 vin, frac16 vo);
 int16_t mc_crm_asm(mc_crm_t *c, frac16 vin, frac16 vo);
 
+/* Four-switch buck-boost duty allocation (TI four-switch buck-boost
+ * references, Microchip 4SWBB, ADI LTC378x mode logic): one conversion
+ * ratio M = vo / vin = dbuck / (1 - dboost) split over the two legs so
+ * that the mode changes without a step. The boost leg keeps at least dmin
+ * (bootstrap refresh) and the buck leg at most dmax:
+ *   a = floor(vo (32767 - dmin) / 2^15),  b = floor(dmax vin / 2^15),
+ *   vin <= 0:  dbuck 0, dboost dmin                       (off),
+ *   a <= b:    dbuck max(0, mc_div(a, vin)), dboost dmin  (buck),
+ *   a > b:     dbuck dmax, dboost 32767 - mc_div(b, vo)   (boost),
+ * returns dbuck, writes dboost. dmax, dmin 0 .. 32767. The inductor
+ * current is io / (1 - dboost): about io near M = 1 instead of 2 io for
+ * one duty on both legs. Word offsets: 0 dmax, 1 dmin, 2 dboost
+ * (written). */
+typedef struct {
+    frac16 dmax, dmin, dboost;
+} mc_fsbb_t;
+frac16 mc_fsbb(mc_fsbb_t *c, frac16 vin, frac16 vo);
+frac16 mc_fsbb_asm(mc_fsbb_t *c, frac16 vin, frac16 vo);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth

@@ -5464,6 +5464,46 @@ crm_q:
         move.w  A1,Y0
         rts
 
+; frac16 mc_fsbb_asm(mc_fsbb_t *c, frac16 vin, frac16 vo)
+; mc_fsbb_t, word offsets: 0 dmax, 1 dmin, 2 dboost. a and b are the high
+; words of the fractional products (floor of the Q15 products).
+mc_fsbb_asm:
+        lsra    R2
+        move.w  X:(R2+1),X0             ; dmin
+        move.w  X0,X:(R2+2)             ; dboost for off / buck
+        move.w  #32767,A
+        sub     X0,A
+        move.w  A1,X0                   ; 32767 - dmin
+        mpy     X0,Y1,A                 ; 2 vo (32767 - dmin)
+        move.w  X:(R2),X0               ; dmax
+        mpy     X0,Y0,B                 ; 2 dmax vin
+        tst.w   Y0
+        ble     fsbb_off
+        move.w  A1,X0                   ; a
+        move.w  B1,A                    ; b
+        cmp     X0,A
+        blt     fsbb_boost
+        move.w  Y0,Y1                   ; vin
+        move.w  X0,Y0
+        jsr     mc_div_asm              ; a / vin
+        move.w  Y0,A
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; >= 0
+        move.w  A1,Y0
+        rts
+fsbb_boost:
+        move.w  A1,Y0                   ; b (Y1 still vo)
+        jsr     mc_div_asm              ; b / vo
+        move.w  #32767,A
+        sub     Y0,A
+        move.w  A1,X:(R2+2)
+        move.w  X:(R2),Y0               ; dmax
+        rts
+fsbb_off:
+        move.w  #0,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

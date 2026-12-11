@@ -4381,6 +4381,65 @@ int main(void)
         if (bad || pf < 0.99)
             fail = 1;
     }
+    /* fsbb: random inputs against the definition; then dmax 0.9, dmin 0.05
+     * over vin 0.2 .. 1 and vo 0.02 .. 1: the active duty against the exact
+     * split (in vo LSB: the duty error over its slope), the duty limits, the duty step at each mode change against
+     * the slope 1 / vin (no jump), and the inductor current io / (1 - dboost) against one
+     * duty M / (1 + M) on both legs. */
+    {
+        long bad = 0;
+        uint32_t s = 5150;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_fsbb_t c = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & ((k & 1) ? 0x7fff : 0xfff)), 0};
+            frac16 vin = (frac16)PLCG(), vo = (frac16)PLCG();
+            if (k & 2)
+                vin &= 0x7fff;
+            if ((k & 63) == 5)
+                vo = vin;
+            frac16 d = mc_fsbb(&c, vin, vo);
+            long a = (long)floor((double)vo * (32767 - c.dmin) / 32768), b = (long)floor((double)c.dmax * vin / 32768);
+            long ed, eb;
+            if (vin <= 0)
+                ed = 0, eb = c.dmin;
+            else if (a <= b) {
+                ed = (long)trunc(a * 32768.0 / vin);
+                ed = ed < 0 ? 0 : ed > 32767 ? 32767 : ed;
+                eb = c.dmin;
+            } else {
+                long q = b >= vo ? 32767 : (long)(b * 32768.0 / vo);
+                ed = c.dmax, eb = 32767 - q;
+            }
+            bad += d != ed || c.dboost != eb;
+        }
+#undef PLCG
+        mc_fsbb_t c = {29491, 1638, 0};
+        double emax = 0, jump = 0;
+        int lim = 1, nch = 0;
+        for (int vi = 6554; vi <= 32767; vi += 1638) {
+            int pm = -1;
+            frac16 pb = 0, pd = 0;
+            for (int vo = 655; vo <= 32767; vo++) {
+                frac16 d = mc_fsbb(&c, (frac16)vi, (frac16)vo);
+                int mode = d == c.dmax && c.dboost > c.dmin;
+                double e = mode ? c.dboost - 32768 * (1 - c.dmax / 32768.0 * vi / vo)
+                                : d - (32767 - c.dmin) / 32768.0 * vo / vi * 32768;
+                double g = mode ? c.dmax * (double)vi / vo / vo : 32768.0 / vi;  /* LSB per vo LSB */
+                emax = fmax(emax, fabs(e) / fmax(1, g));
+                lim &= d >= 0 && d <= c.dmax && c.dboost >= c.dmin;
+                if (pm >= 0 && mode != pm)
+                    nch++, jump = fmax(jump, fmax(abs(d - pd), abs(c.dboost - pb)) / (32768.0 / vi));
+                pm = mode, pd = d, pb = c.dboost;
+            }
+        }
+        mc_fsbb(&c, 20000, 20000);
+        double il1 = 1 / (1 - c.dboost / 32768.0) / 2;  /* M = 1: one duty needs 1 + M = 2 */
+        printf("%-14s %ld mismatches (300k random); dmax 0.9, dmin 0.05: duties within %.2f vo LSB of the exact split, "
+               "limits %s, %d mode changes with steps at most %.2f x the slope 1 / vin, inductor current at M = 1 "
+               "%.2f of one-duty buck-boost\n", "fsbb", bad, emax, lim ? "kept" : "VIOLATED", nch, jump, il1);
+        if (bad || emax > 2.5 || !lim || nch != 17 || jump > 3 || il1 > 0.6)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

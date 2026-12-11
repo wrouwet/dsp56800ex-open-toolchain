@@ -3,7 +3,8 @@
  * dead times, peak current mode
  * duty, burst mode, QR valley switching, phase shedding, LLC synchronous
  * rectifier timing, PFC duty feedforward (CCM and mixed conduction mode),
- * PFC input capacitor current compensation, CrM PFC timing (see mclib.h). */
+ * PFC input capacitor current compensation, CrM PFC timing, four-switch
+ * buck-boost duties (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -291,4 +292,17 @@ int16_t mc_crm(mc_crm_t *c, frac16 vin, frac16 vo)
     c->toff = (int16_t)(toff > 32767 ? 32767 : toff);
     int32_t t = (int32_t)c->ton + c->toff;
     return (int16_t)(t > c->tmax ? c->tmax : t < c->tmin ? c->tmin : t);
+}
+
+frac16 mc_fsbb(mc_fsbb_t *c, frac16 vin, frac16 vo)
+{
+    frac16 a = (frac16)(mc_mul(vo, (frac16)(32767 - c->dmin)) >> 15);
+    frac16 b = (frac16)(mc_mul(c->dmax, vin) >> 15);
+    if (vin <= 0 || a <= b) {
+        c->dboost = c->dmin;
+        frac16 d = vin <= 0 ? 0 : mc_div(a, vin);
+        return d < 0 ? 0 : d;
+    }
+    c->dboost = (frac16)(32767 - mc_div(b, vo));
+    return c->dmax;
 }

@@ -1788,6 +1788,24 @@ int main(void)
     row("crm", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_fsbb_t cc1 = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & ((i & 1) ? 0x7fff : 0xfff)), 0}, ca1;
+            frac16 vin = rnd(), vo = rnd();
+            if (i & 2)
+                vin &= 0x7fff;
+            if ((i & 63) == 5)
+                vo = vin;
+            ca1 = cc1;
+            cmp16(mc_fsbb(&cc1, vin, vo), ASM(mc_fsbb)(&ca1, vin, vo));
+            cmp16(cc1.dboost, ca1.dboost);
+        }
+        mc_fsbb_t c1 = {29491, 1638, 0}, c2 = c1;
+        TIME(sink = mc_fsbb(&c1, 20000, 26214), cc);
+        TIME(sink = ASM(mc_fsbb)(&c2, 20000, 26214), ca);
+    }
+    row("fsbb", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {
