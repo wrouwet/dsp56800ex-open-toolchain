@@ -71,6 +71,7 @@ Built and tested with the open toolchain
 | `mc_ltob` | load torque observer: Luenberger speed and disturbance observer of the mechanical model, filtered speed and load torque for feedforward |
 | `mc_rse` | online stator resistance estimate for a PMSM: LMS fit of the steady-state d-axis voltage equation vd = rs id - w lq iq (needs a small d current) |
 | `mc_lid` | inductance identification (NXP motor parameter identification, ST motor profiler, TI InstaSPIN Ls ID): square-wave voltage injection, current ripple averaged over 2^sh half periods after a settling time, L = cl / ripple |
+| `mc_rid` | stator resistance identification (NXP motor parameter identification, TI InstaSPIN Rs ID): integral current control at two DC levels, voltage and current averaged in each, R from the differences so the inverter voltage drop cancels |
 | `mc_catch` | catch spin (flying start): back-EMF angle and speed with the inverter off, decides spinning or standstill |
 | `mc_stall` | sensorless observer plausibility and stall detection: back-EMF amplitude against the one the estimated speed implies, leaky fault counter |
 | `mc_ophase` | open-phase detection: low-passed mean absolute current of each phase against the average of the three, counter per phase, latched fault bits |
@@ -194,6 +195,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ltob | 543 | 78 |
 | rse | 443 | 73 |
 | lid | 144 | 96 |
+| rid | 388 | 99 |
 | catch | 948 | 549 |
 | stall | 165 | 94 |
 | ophase | 511 | 202 |
@@ -269,6 +271,7 @@ host):
 | ltob | exact against the definition (300k random inputs and states); drive at 10 kHz with a P speed loop and +-64 LSB speed noise, poles 0.98: load steps of iq 0.3 and -0.2 estimated within 5 % after 231 and 274 samples, then within 1.9 %; speed noise 37.2 -> 5.6 LSB rms |
 | rse | exact against the definition (200k random inputs and states); PMSM in steady state with w and iq wandering, a +-0.15 id square wave and 20 LSB of vd noise: within 1 % of rs after 1751 samples from 0, then a 30 % rise followed within 1.1 % (rounding g instead of a floor removed a 1 % low bias) |
 | lid | exact against the definition (300k random states); RL load (Ts / L 0.1, R Ts / L 0.002, u 0.25, 4 samples per half period, 8 skipped, 64 averaged) read through a Q15 ADC: L within 0.09 % (16369 for 16384), within 0.15 % with +-20 LSB noise; square wave exact until done after 288 calls, 0 after. Cycles: 2^14 half periods of one call, so each call ends one |
+| rid | exact against the definition (300k random states); RL load (R 0.5, Ts / L 0.05) behind a 0.02 inverter drop, currents 0.2 and 0.4 through a Q15 ADC with +-20 LSB noise: R within 0.03 % (16389 for 16384), where one point reads 0.599 (20 % high); done after 2 (300 + 256) calls |
 | catch | exact against the definition (300k random inputs and states, counter at +-32767); coasting rotor with 1 % noise: spinning after 32 samples, speed within 1.7 %, angle within 0.51 degree; back-EMF below emin: standstill after 32 samples |
 | stall | exact against the definition (300k random inputs and states, counter at 32767); with 15 % amplitude noise no fault in 100k samples; locked rotor and diverged speed estimate fault after nmax = 100 samples; below wmin no check |
 | ophase | exact against the definition (300k random inputs and states, counters at 32767); 50 Hz at 10 kHz, amplitude 0.5 with +-200 LSB noise and one phase 20 % low: no fault in 2 s; phase b opened: flagged after 850 samples (4.2 periods, sh 9, n 200), the other phases stay clear; at 0.02 (below imin) nothing |

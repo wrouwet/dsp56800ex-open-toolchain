@@ -1,7 +1,7 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
  * stator resistance estimate, catch spin, stall detection, initial position
- * detection, load torque observer, open-phase detection, inductance
- * identification (see mclib.h). */
+ * detection, load torque observer, open-phase detection, inductance and
+ * resistance identification (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -297,4 +297,32 @@ frac16 mc_lid(mc_lid_t *m, frac16 i)
         }
     }
     return m->neg ? (frac16)-m->u : m->u;
+}
+
+frac16 mc_rid(mc_rid_t *m, frac16 i)
+{
+    if (m->st >= 2)
+        return 0;
+    int32_t e = (int32_t)(m->st ? m->i2 : m->i1) - i;
+    e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+    int64_t v = (int64_t)m->v + 2 * (int32_t)m->ki * e, lim = (int64_t)m->vmax * 65536;
+    m->v = (frac32)(v > lim ? lim : v < -lim ? -lim : v);
+    frac16 vo = (frac16)(m->v >> 16);
+    m->cnt++;
+    if (m->cnt > m->nskip)
+        m->sv += vo, m->si += i;
+    if (m->cnt - m->nskip == (1 << m->sh)) {
+        int32_t va = m->sv >> m->sh, ia = m->si >> m->sh;
+        if (m->st == 0)
+            m->va0 = (frac16)va, m->ia0 = (frac16)ia;
+        else {
+            int32_t dv = va - m->va0, di = ia - m->ia0;
+            m->r = mc_div(dv > 32767 ? 32767 : dv < -32768 ? -32768 : (frac16)dv,
+                          di > 32767 ? 32767 : di < -32768 ? -32768 : (frac16)di);
+        }
+        m->st++, m->cnt = 0, m->sv = 0, m->si = 0;
+        if (m->st == 2)
+            return 0;
+    }
+    return vo;
 }

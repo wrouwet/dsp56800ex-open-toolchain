@@ -3424,6 +3424,80 @@ int main(void)
         if (bad || wave || abs(lr[0] - 16384) > 164 || abs(lr[1] - 16384) > 164 || calls[0] != 4 * 72)
             fail = 1;
     }
+    /* rid: random states against the definition; then an RL load (R 0.5,
+     * Ts / L 0.05) behind an inverter that drops 0.02, currents 0.2 and 0.4
+     * read through a Q15 ADC with +-20 LSB noise: r must read R (16384)
+     * within 1 %, where one point (va / ia) is 20 % high. */
+    {
+        long bad = 0;
+        uint32_t s = 5353;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define SAT16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (x))
+        for (int k = 0; k < 300000; k++) {
+            int sh = PLCG() % 15, nskip = (PLCG() & 0x7fff) % (32768 - (1 << sh));
+            mc_rid_t m = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                          (int16_t)nskip, (int16_t)sh, (int16_t)((PLCG() & 15) == 0 ? 2 : PLCG() & 1), 0,
+                          (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), 0, 0, 0, 0};
+            m.v = (frac32)(((int32_t)(PLCG() % (2 * m.vmax + 1)) - m.vmax) * 65536 + (PLCG() & 0xffff));
+            if (m.v > (int32_t)m.vmax * 65536)
+                m.v = (int32_t)m.vmax * 65536;
+            int r = PLCG() & 3;
+            m.cnt = (int16_t)(r == 0 ? PLCG() % (nskip + 1) : r == 1 ? nskip + (1 << sh) - 1 : nskip + PLCG() % (1 << sh));
+            int nsum = m.cnt > nskip ? m.cnt - nskip : 0;
+            m.sv = nsum ? (int32_t)(PLCG() % 65536 - 32768) * nsum : 0;
+            m.si = nsum ? (int32_t)(PLCG() % 65536 - 32768) * nsum : 0;
+            mc_rid_t o = m, w = o;
+            frac16 i = (frac16)PLCG();
+            frac16 y = mc_rid(&m, i);
+            long out = 0;
+            if (w.st < 2) {
+                long e = (long)(w.st ? w.i2 : w.i1) - i;
+                e = SAT16(e);
+                int64_t v = (int64_t)w.v + 2 * (int64_t)w.ki * e, lim = (int64_t)w.vmax * 65536;
+                w.v = (frac32)(v > lim ? lim : v < -lim ? -lim : v);
+                out = w.v >> 16;
+                w.cnt++;
+                if (w.cnt > w.nskip)
+                    w.sv += out, w.si += i;
+                if (w.cnt == w.nskip + (1L << w.sh)) {
+                    long va = w.sv >> w.sh, ia = w.si >> w.sh;
+                    if (!w.st)
+                        w.va0 = (frac16)va, w.ia0 = (frac16)ia;
+                    else
+                        w.r = mc_div((frac16)SAT16(va - w.va0), (frac16)SAT16(ia - w.ia0));
+                    w.st++, w.cnt = 0, w.sv = 0, w.si = 0;
+                    if (w.st == 2)
+                        out = 0;
+                }
+            }
+            bad += y != out || memcmp(&m, &w, sizeof m) != 0;
+        }
+#undef PLCG
+#undef SAT16
+        int rr = 0, done = 0;
+        double one = 0;
+        {
+            mc_rid_t m = {6554, 13107, 3277, 16384, 300, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+            double i = 0;
+            uint32_t s = 99;
+            for (int n = 0; n < 3000; n++) {
+                s = s * 1103515245u + 12345u;
+                long adc = lrint(i * 32768) + (long)((s >> 16) % 41) - 20;
+                frac16 v = mc_rid(&m, (frac16)adc);
+                if (m.st == 1 && !one)
+                    one = (double)m.va0 / m.ia0;
+                if (m.st == 2 && !done)
+                    done = n + 1;
+                double vl = v / 32768.0 - (i > 0 ? 0.02 : i < 0 ? -0.02 : 0);
+                i += 0.05 * (vl - 0.5 * i);
+            }
+            rr = m.r;
+        }
+        printf("%-14s %ld mismatches (300k random); RL load with a 0.02 inverter drop, 20 LSB noise: r %d (true 16384), "
+               "one point %.4f (true 0.5), done after %d calls\n", "rid", bad, rr, one, done);
+        if (bad || abs(rr - 16384) > 164 || done != 2 * (300 + 256))
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

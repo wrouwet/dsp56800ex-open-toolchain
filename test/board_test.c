@@ -1339,6 +1339,38 @@ int main(void)
     row("lid", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        mc_rid_t rc = {6554, 13107, 3277, 16384, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ra = rc;
+        int16_t runs = 0;
+        for (int16_t i = 0; i < N; i++) {
+            if (rc.st == 2 && ra.st == 2) {
+                cmp16(rc.r, ra.r);
+                runs++;
+                rc.i1 = in3[i].a, rc.i2 = in3[i].b;
+                rc.ki = (frac16)(in3[i].c & 0x7fff);
+                rc.vmax = (frac16)(err[i] & 0x7fff);
+                rc.nskip = (int16_t)(in3[(i + 1) & (N - 1)].a & 3);
+                rc.sh = (int16_t)(in3[(i + 1) & (N - 1)].b & 3);
+                rc.st = rc.cnt = 0;
+                rc.v = rc.sv = rc.si = 0;
+                ra = rc;
+            }
+            cmp16(mc_rid(&rc, in3[i].c), ASM(mc_rid)(&ra, in3[i].c));
+            cmp16(rc.cnt, ra.cnt);
+            cmp16((frac16)rc.v, (frac16)ra.v);
+            cmp16((frac16)(rc.v >> 16), (frac16)(ra.v >> 16));
+            cmp16((frac16)rc.sv, (frac16)ra.sv);
+            cmp16((frac16)(rc.si >> 16), (frac16)(ra.si >> 16));
+            cmp16(rc.va0, ra.va0);
+            cmp16(rc.ia0, ra.ia0);
+        }
+        cmp16(runs > 4, 1);
+        mc_rid_t tc = {6554, 13107, 3277, 16384, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ta = tc;
+        TIME(sink = mc_rid(&tc, in3[i_].c), cc);
+        TIME(sink = ASM(mc_rid)(&ta, in3[i_].c), ca);
+    }
+    row("rid", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

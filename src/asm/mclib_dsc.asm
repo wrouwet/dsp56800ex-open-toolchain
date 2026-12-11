@@ -5757,6 +5757,103 @@ lid_zero:
         move.w  #0,Y0
         rts
 
+; frac16 mc_rid_asm(mc_rid_t *m, frac16 i)
+; mc_rid_t, word offsets: 0 i1, 1 i2, 2 ki, 3 vmax, 4 nskip, 5 sh, 6 st,
+; 7 cnt, 8 r, 9 va0, 10 ia0, 12 v, 14 sv, 16 si (longs). N keeps vo.
+mc_rid_asm:
+        lsra    R2
+        move.w  X:(R2+6),X0             ; st
+        move.w  #2,Y1
+        cmp.w   Y1,X0
+        bge     rid_zero
+        move.w  X:(R2),Y1               ; i1
+        tst.w   X0
+        beq     rid_ref
+        move.w  X:(R2+1),Y1             ; i2
+rid_ref:
+        move.w  Y1,A
+        move.w  Y0,B
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.l  X:(R2+12),A
+        move.w  X:(R2+2),Y1             ; ki
+        mac     Y1,X0,A
+        move.w  X:(R2+3),B              ; vmax
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2+12)
+        move.w  A1,N                    ; vo
+        move.w  X:(R2+7),X0
+        add.w   #1,X0
+        move.w  X0,X:(R2+7)             ; cnt
+        move.w  X0,A
+        move.w  X:(R2+4),B              ; nskip
+        cmp     B,A
+        ble     rid_nosum
+        move.w  N,A
+        asr16   A,A
+        move.l  X:(R2+14),B
+        add     A,B
+        move.l  B10,X:(R2+14)           ; sv += vo
+        move.w  Y0,A
+        asr16   A,A
+        move.l  X:(R2+16),B
+        add     A,B
+        move.l  B10,X:(R2+16)           ; si += i
+rid_nosum:
+        move.w  X:(R2+4),Y0
+        sub     Y0,X0                   ; cnt - nskip
+        move.w  X:(R2+5),Y1             ; sh
+        move.w  #1,Y0
+        asll.w  Y1,Y0
+        cmp.w   Y0,X0
+        bne     rid_out
+        move.l  X:(R2+14),A
+        rep     Y1
+        asr     A
+        move.w  A0,X0                   ; va
+        move.l  X:(R2+16),B
+        rep     Y1
+        asr     B
+        move.w  B0,Y0                   ; ia
+        move.w  X:(R2+6),Y1
+        tst.w   Y1
+        bne     rid_r
+        move.w  X0,X:(R2+9)
+        move.w  Y0,X:(R2+10)
+        bra     rid_next
+rid_r:
+        move.w  Y0,A
+        move.w  X:(R2+10),B
+        sub     B,A
+        move.w  A,Y1                    ; sat16(ia - ia0)
+        move.w  X0,A
+        move.w  X:(R2+9),B
+        sub     B,A
+        move.w  A,Y0                    ; sat16(va - va0)
+        jsr     mc_div_asm
+        move.w  Y0,X:(R2+8)             ; r
+rid_next:
+        move.w  X:(R2+6),X0
+        add.w   #1,X0
+        move.w  X0,X:(R2+6)             ; st + 1
+        move.w  #0,X:(R2+7)
+        clr     A
+        move.l  A10,X:(R2+14)
+        move.l  A10,X:(R2+16)
+        move.w  #2,Y1
+        cmp.w   Y1,X0
+        beq     rid_zero
+rid_out:
+        move.w  N,Y0
+        rts
+rid_zero:
+        move.w  #0,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)

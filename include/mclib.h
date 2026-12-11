@@ -953,6 +953,32 @@ typedef struct {
 frac16 mc_lid(mc_lid_t *m, frac16 i);
 frac16 mc_lid_asm(mc_lid_t *m, frac16 i);
 
+/* Stator resistance identification (NXP motor parameter identification,
+ * TI InstaSPIN Rs ID): an integral current controller holds the current
+ * at i1, then at i2; in each stage it waits nskip calls, then averages
+ * the voltage it applies and the current over 2^sh calls, and the
+ * difference cancels the inverter's constant voltage drop:
+ *   e = sat16(iref - i),  v = clamp(v + 2 ki e, -vmax 2^16, vmax 2^16),
+ *   vo = v >> 16 (returned), cnt += 1,
+ *   cnt > nskip: sv += vo, si += i,
+ *   cnt = nskip + 2^sh: va = sv >> sh, ia = si >> sh; stage 0 keeps them,
+ *     stage 1: r = mc_div(sat16(va - va0), sat16(ia - ia0)); st += 1,
+ *     cnt, sv, si = 0,
+ * and 0 is returned once st = 2 (from that call on). r is R in units of
+ * the voltage over the current scale (|r| < 1). ki >= 0, vmax 0..32767,
+ * sh 0..14, nskip + 2^sh <= 32767; start with st, cnt, v, sv, si = 0.
+ * Word offsets: 0 i1, 1 i2, 2 ki, 3 vmax, 4 nskip, 5 sh, 6 st, 7 cnt,
+ * 8 r, 9 va0, 10 ia0, 12 v, 14 sv, 16 si (longs). */
+typedef struct {
+    frac16 i1, i2, ki, vmax;
+    int16_t nskip, sh, st, cnt;
+    frac16 r, va0, ia0, pad;
+    frac32 v;
+    int32_t sv, si;
+} mc_rid_t;
+frac16 mc_rid(mc_rid_t *m, frac16 i);
+frac16 mc_rid_asm(mc_rid_t *m, frac16 i);
+
 /* Catch spin (flying start) of a PMSM that is still turning: with the
  * inverter off, the phase voltages are the back-EMF (TI's InstaSPIN and
  * ST's MC SDK on-the-fly start). Per sample of the back-EMF in alpha-beta:
