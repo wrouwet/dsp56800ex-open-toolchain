@@ -1021,6 +1021,33 @@ typedef struct {
 frac16 mc_keid(mc_keid_t *k, const mc_dq_t *v, const mc_dq_t *i, frac16 w);
 frac16 mc_keid_asm(mc_keid_t *k, const mc_dq_t *v, const mc_dq_t *i, frac16 w);
 
+/* Inverter dead-time voltage identification (NXP motor parameter
+ * identification's transfer characteristic): an integral current
+ * controller steps the DC current through np levels ir = -imax, -imax +
+ * step, ..., records the voltage averaged over 2^sh calls after nskip at
+ * each level, U(I), in tab[], and from the end points and rs gives the
+ * dead-time voltage for mc_deadtime:
+ *   e = sat16(ir - i),  v = clamp(v + 2 ki e, -vmax 2^16, vmax 2^16),
+ *   vo = v >> 16 (returned), cnt += 1, cnt > nskip: sv += vo,
+ *   cnt = nskip + 2^sh: tab[p] = sv >> sh, sv, cnt = 0, p += 1,
+ *     ir += step; p = np: vdt = sat16(floor((tab[np-1] - tab[0]) / 2)
+ *     - floor(2 rs imax / 2^16)), done = 1, and 0 from then on.
+ * imax, rs, ki >= 0, vmax 0..32767, np >= 2, -imax + (np - 1) step must
+ * fit 16 bits, sh 0..14, nskip + 2^sh <= 32767; start with ir = -imax,
+ * p, cnt, done, v, sv = 0. Word offsets: 0 imax, 1 step, 2 ki, 3 vmax,
+ * 4 nskip, 5 sh, 6 np, 7 p, 8 cnt, 9 done, 10 rs, 11 vdt, 12 ir, 14 v,
+ * 16 sv, 18 tab (longs, tab a byte address). */
+typedef struct {
+    frac16 imax, step, ki, vmax;
+    int16_t nskip, sh, np, p, cnt, done;
+    frac16 rs, vdt, ir, pad;
+    frac32 v;
+    int32_t sv;
+    frac16 *tab;
+} mc_dtid_t;
+frac16 mc_dtid(mc_dtid_t *m, frac16 i);
+frac16 mc_dtid_asm(mc_dtid_t *m, frac16 i);
+
 /* Catch spin (flying start) of a PMSM that is still turning: with the
  * inverter off, the phase voltages are the back-EMF (TI's InstaSPIN and
  * ST's MC SDK on-the-fly start). Per sample of the back-EMF in alpha-beta:

@@ -1403,6 +1403,46 @@ int main(void)
     row("keid", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 tbc[9], tba[9];
+        mc_dtid_t dc = {13107, 3276, 3277, 16384, 1, 1, 9, 0, 0, 0, 6554, 0, -13107, 0, 0, 0, tbc}, da = dc;
+        da.tab = tba;
+        int16_t runs = 0;
+        for (int16_t i = 0; i < N; i++) {
+            if (dc.done && da.done) {
+                cmp16(dc.vdt, da.vdt);
+                for (int16_t p = 0; p < dc.np; p++)
+                    cmp16(tbc[p], tba[p]);
+                runs++;
+                dc.imax = (frac16)(in3[i].a & 0x3fff);
+                dc.step = (frac16)((in3[i].b & 0x3fff) >> 2);
+                dc.ki = (frac16)(in3[i].c & 0x7fff);
+                dc.vmax = (frac16)(err[i] & 0x7fff);
+                dc.nskip = (int16_t)(in3[(i + 1) & (N - 1)].a & 3);
+                dc.sh = (int16_t)(in3[(i + 1) & (N - 1)].b & 1);
+                dc.np = (int16_t)(2 + (in3[(i + 1) & (N - 1)].c & 7));
+                dc.rs = (frac16)(err[(i + 1) & (N - 1)] & 0x7fff);
+                dc.p = dc.cnt = dc.done = 0;
+                dc.ir = (frac16)-dc.imax;
+                dc.v = dc.sv = 0;
+                da = dc;
+                da.tab = tba;
+            }
+            cmp16(mc_dtid(&dc, in3[i].b), ASM(mc_dtid)(&da, in3[i].b));
+            cmp16(dc.p, da.p);
+            cmp16(dc.ir, da.ir);
+            cmp16((frac16)(dc.v >> 16), (frac16)(da.v >> 16));
+            cmp16((frac16)dc.sv, (frac16)da.sv);
+        }
+        cmp16(runs > 3, 1);
+        static frac16 ttc[4], tta[4];
+        mc_dtid_t tc = {13107, 3276, 3277, 16384, 0, 14, 4, 0, 0, 0, 6554, 0, -13107, 0, 0, 0, ttc}, ta = tc;
+        ta.tab = tta;
+        TIME(sink = mc_dtid(&tc, in3[i_].b), cc);
+        TIME(sink = ASM(mc_dtid)(&ta, in3[i_].b), ca);
+    }
+    row("dtid", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_i2t_t pc = {0, 3277, 9000, 6000, 0}, pa = pc;
         mc_i2t_t qc = {0, 32767, 32767, 30000, 0}, qa = qc;
         for (int16_t i = 0; i < N * 2; i++) {

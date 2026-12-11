@@ -74,6 +74,7 @@ Built and tested with the open toolchain
 | `mc_lid` | inductance identification (NXP motor parameter identification, ST motor profiler, TI InstaSPIN Ls ID): square-wave voltage injection, current ripple averaged over 2^sh half periods after a settling time, L = cl / ripple |
 | `mc_rid` | stator resistance identification (NXP motor parameter identification, TI InstaSPIN Rs ID): integral current control at two DC levels, voltage and current averaged in each, R from the differences so the inverter voltage drop cancels |
 | `mc_keid` | flux / back-EMF constant identification (NXP motor parameter identification Ke, TI InstaSPIN flux ID): back-EMF vector from the dq voltage equations averaged at steady speed, psi = \|e\| / w, independent of a constant angle error |
+| `mc_dtid` | inverter dead-time voltage identification (NXP motor parameter identification transfer characteristic): DC current stepped through np levels by an integral controller, mean voltage per level into a U(I) table, dead-time voltage for `mc_deadtime` from the end points and Rs |
 | `mc_catch` | catch spin (flying start): back-EMF angle and speed with the inverter off, decides spinning or standstill |
 | `mc_stall` | sensorless observer plausibility and stall detection: back-EMF amplitude against the one the estimated speed implies, leaky fault counter |
 | `mc_ophase` | open-phase detection: low-passed mean absolute current of each phase against the average of the three, counter per phase, latched fault bits |
@@ -200,6 +201,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | lid | 144 | 96 |
 | rid | 388 | 99 |
 | keid | 644 | 148 |
+| dtid | 376 | 85 |
 | catch | 948 | 549 |
 | stall | 165 | 94 |
 | ophase | 511 | 202 |
@@ -277,6 +279,7 @@ host):
 | lid | exact against the definition (300k random states); RL load (Ts / L 0.1, R Ts / L 0.002, u 0.25, 4 samples per half period, 8 skipped, 64 averaged) read through a Q15 ADC: L within 0.09 % (16369 for 16384), within 0.15 % with +-20 LSB noise; square wave exact until done after 288 calls, 0 after. Cycles: 2^14 half periods of one call, so each call ends one |
 | rid | exact against the definition (300k random states); RL load (R 0.5, Ts / L 0.05) behind a 0.02 inverter drop, currents 0.2 and 0.4 through a Q15 ADC with +-20 LSB noise: R within 0.03 % (16389 for 16384), where one point reads 0.599 (20 % high); done after 2 (300 + 256) calls |
 | keid | exact against the definition (300k random inputs and states); PMSM at w 0.6, psi 0.5, R 0.1, L 0.2 seen 20 degrees off the dq frame with +-20 LSB noise: psi within 0.03 % (16379 for 16384), where the q-axis EMF alone reads 0.470 (6 % low). Cycles: 2^14 averaged calls, so mostly the accumulating path |
+| dtid | exact against the definition (300k random states, 2 to 8 levels); RL load (R 0.2) behind an inverter losing 0.03 tanh(i / 0.02), 17 levels over -0.4 .. 0.4 with +-20 LSB ADC noise: U(I) - R I within 0.18 % of the loss amplitude at every level, vdt 982 (true 983). Cycles: 2^14 averaged calls per level |
 | catch | exact against the definition (300k random inputs and states, counter at +-32767); coasting rotor with 1 % noise: spinning after 32 samples, speed within 1.7 %, angle within 0.51 degree; back-EMF below emin: standstill after 32 samples |
 | stall | exact against the definition (300k random inputs and states, counter at 32767); with 15 % amplitude noise no fault in 100k samples; locked rotor and diverged speed estimate fault after nmax = 100 samples; below wmin no check |
 | ophase | exact against the definition (300k random inputs and states, counters at 32767); 50 Hz at 10 kHz, amplitude 0.5 with +-200 LSB noise and one phase 20 % low: no fault in 2 s; phase b opened: flagged after 850 samples (4.2 periods, sh 9, n 200), the other phases stay clear; at 0.02 (below imin) nothing |

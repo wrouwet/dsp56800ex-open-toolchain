@@ -1,7 +1,7 @@
 /* BEMF, sliding-mode and flux observers, HFI, resolver demodulation and
  * stator resistance estimate, catch spin, stall detection, initial position
  * detection, load torque observer, open-phase detection, inductance,
- * resistance and flux identification (see mclib.h). */
+ * resistance, flux and dead-time voltage identification (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -349,4 +349,29 @@ frac16 mc_keid(mc_keid_t *k, const mc_dq_t *v, const mc_dq_t *i, frac16 w)
         k->done = 1;
     }
     return k->psi;
+}
+
+frac16 mc_dtid(mc_dtid_t *m, frac16 i)
+{
+    if (m->done)
+        return 0;
+    int64_t v = (int64_t)m->v + 2 * (int32_t)m->ki * ke_sat16((int32_t)m->ir - i), lim = (int64_t)m->vmax * 65536;
+    m->v = (frac32)(v > lim ? lim : v < -lim ? -lim : v);
+    frac16 vo = (frac16)(m->v >> 16);
+    m->cnt++;
+    if (m->cnt > m->nskip)
+        m->sv += vo;
+    if (m->cnt - m->nskip == (1 << m->sh)) {
+        m->tab[m->p] = (frac16)(m->sv >> m->sh);
+        m->sv = 0, m->cnt = 0;
+        m->p++;
+        m->ir = (frac16)(m->ir + m->step);
+        if (m->p == m->np) {
+            int32_t d = ((int32_t)m->tab[m->np - 1] - m->tab[0]) >> 1;
+            m->vdt = ke_sat16(d - (int32_t)((2 * (int64_t)m->rs * m->imax) >> 16));
+            m->done = 1;
+            return 0;
+        }
+    }
+    return vo;
 }

@@ -3638,6 +3638,83 @@ int main(void)
         if (bad || !m.done || abs(m.psi - 16384) > 82)
             fail = 1;
     }
+    /* dtid: random states against the definition; then an RL load (R 0.2,
+     * Ts / L 0.05) behind an inverter losing vdt tanh(i / 0.02), vdt 0.03,
+     * swept over 17 levels -0.4 .. 0.4 with +-20 LSB ADC noise: tab - R i
+     * must follow the loss within 1 % of vdt, and vdt read within 2 %. */
+    {
+        long bad = 0;
+        uint32_t s = 8484;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define SAT16(x) ((x) > 32767 ? 32767 : (x) < -32768 ? -32768 : (x))
+        for (int k = 0; k < 300000; k++) {
+            frac16 tab[8], tw[8];
+            int sh = PLCG() % 15, nskip = (PLCG() & 0x7fff) % (32768 - (1 << sh)), np = 2 + PLCG() % 7;
+            mc_dtid_t m = {(frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                           (int16_t)nskip, (int16_t)sh, (int16_t)np, (int16_t)(PLCG() % np), 0,
+                           (int16_t)((PLCG() & 15) == 0), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (frac16)PLCG(), 0,
+                           0, 0, tab};
+            if (k & 1)
+                m.p = (int16_t)(np - 1);
+            for (int x = 0; x < 8; x++)
+                tab[x] = (frac16)PLCG();
+            m.v = (frac32)(((int32_t)(PLCG() % (2 * m.vmax + 1)) - m.vmax) * 65536 + (PLCG() & 0xffff));
+            if (m.v > (int32_t)m.vmax * 65536)
+                m.v = (int32_t)m.vmax * 65536;
+            int r = PLCG() & 3;
+            m.cnt = (int16_t)(r == 0 ? PLCG() % (nskip + 1) : r == 1 ? nskip + (1 << sh) - 1 : nskip + PLCG() % (1 << sh));
+            int nsum = m.cnt > nskip ? m.cnt - nskip : 0;
+            m.sv = nsum ? (int32_t)(PLCG() % 65536 - 32768) * nsum : 0;
+            memcpy(tw, tab, sizeof tab);
+            mc_dtid_t w = m;
+            w.tab = tw;
+            frac16 i = (frac16)PLCG();
+            frac16 y = mc_dtid(&m, i);
+            long out = 0;
+            if (!w.done) {
+                long e = (long)w.ir - i;
+                e = SAT16(e);
+                int64_t v = (int64_t)w.v + 2 * (int64_t)w.ki * e, lim = (int64_t)w.vmax * 65536;
+                w.v = (frac32)(v > lim ? lim : v < -lim ? -lim : v);
+                out = w.v >> 16;
+                w.cnt++;
+                if (w.cnt > w.nskip)
+                    w.sv += out;
+                if (w.cnt == w.nskip + (1L << w.sh)) {
+                    tw[w.p] = (frac16)(w.sv >> w.sh);
+                    w.sv = 0, w.cnt = 0, w.p++;
+                    w.ir = (frac16)(w.ir + w.step);
+                    if (w.p == w.np) {
+                        long d = (long)floor(((long)tw[w.np - 1] - tw[0]) / 2.0) - (long)floor(2.0 * w.rs * w.imax / 65536);
+                        w.vdt = (frac16)SAT16(d);
+                        w.done = 1, out = 0;
+                    }
+                }
+            }
+            w.tab = tab;
+            bad += y != out || memcmp(&m, &w, sizeof m) != 0 || memcmp(tab, tw, sizeof tab) != 0;
+        }
+#undef PLCG
+#undef SAT16
+        frac16 tab[17];
+        mc_dtid_t m = {13107, 1638, 3277, 16384, 1000, 8, 17, 0, 0, 0, 6554, 0, -13107, 0, 0, 0, tab};
+        double i = 0, worst = 0;
+        uint32_t s2 = 5;
+        int n;
+        for (n = 0; n < 40000 && !m.done; n++) {
+            s2 = s2 * 1103515245u + 12345u;
+            frac16 v = mc_dtid(&m, (frac16)(lrint(i * 32768) + (long)((s2 >> 16) % 41) - 20));
+            i += 0.05 * (v / 32768.0 - 0.03 * tanh(i / 0.02) - 0.2 * i);
+        }
+        for (int p = 0; p < 17; p++) {
+            double ip = (-13107 + 1638 * p) / 32768.0;
+            worst = fmax(worst, fabs(tab[p] / 32768.0 - 0.2 * ip - 0.03 * tanh(ip / 0.02)));
+        }
+        printf("%-14s %ld mismatches (300k random); inverter loss 0.03 tanh(i / 0.02) over 17 levels: U(I) - R I within "
+               "%.2f %% of vdt, vdt %d (true 983), done after %d calls\n", "dtid", bad, 100 * worst / 0.03, m.vdt, n);
+        if (bad || !m.done || worst > 0.0003 || abs(m.vdt - 983) > 20)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

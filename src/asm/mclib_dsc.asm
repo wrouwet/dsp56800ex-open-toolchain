@@ -6001,6 +6001,95 @@ ke_ret:
         move.w  X:(R2+7),Y0
         rts
 
+; frac16 mc_dtid_asm(mc_dtid_t *m, frac16 i)
+; mc_dtid_t, word offsets: 0 imax, 1 step, 2 ki, 3 vmax, 4 nskip, 5 sh,
+; 6 np, 7 p, 8 cnt, 9 done, 10 rs, 11 vdt, 12 ir, 14 v, 16 sv, 18 tab
+; (longs, tab a byte address). N keeps vo, R1 walks the table.
+mc_dtid_asm:
+        lsra    R2
+        move.w  X:(R2+9),X0             ; done
+        tst.w   X0
+        bne     dti_zero
+        move.w  X:(R2+12),A             ; ir
+        move.w  Y0,B
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.l  X:(R2+14),A
+        move.w  X:(R2+2),Y1             ; ki
+        mac     Y1,X0,A
+        move.w  X:(R2+3),B              ; vmax
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2+14)
+        move.w  A1,N                    ; vo
+        move.w  X:(R2+8),X0
+        add.w   #1,X0
+        move.w  X0,X:(R2+8)             ; cnt
+        move.w  X0,A
+        move.w  X:(R2+4),B              ; nskip
+        cmp     B,A
+        ble     dti_nosum
+        move.w  N,A
+        asr16   A,A
+        move.l  X:(R2+16),B
+        add     A,B
+        move.l  B10,X:(R2+16)           ; sv += vo
+dti_nosum:
+        move.w  X:(R2+4),Y0
+        sub     Y0,X0                   ; cnt - nskip
+        move.w  X:(R2+5),Y1             ; sh
+        move.w  #1,Y0
+        asll.w  Y1,Y0
+        cmp.w   Y0,X0
+        bne     dti_out
+        move.l  X:(R2+16),A
+        rep     Y1
+        asr     A
+        move.w  A0,Y0                   ; mean
+        move.l  X:(R2+18),R1
+        lsra    R1
+        move.w  X:(R2+7),X0             ; p
+        move.w  X0,R3
+        adda    R3,R1
+        move.w  Y0,X:(R1)               ; tab[p]
+        clr     A
+        move.l  A10,X:(R2+16)
+        move.w  #0,X:(R2+8)
+        add.w   #1,X0
+        move.w  X0,X:(R2+7)             ; p + 1
+        move.w  X:(R2+12),Y0
+        move.w  X:(R2+1),Y1
+        add     Y1,Y0
+        move.w  Y0,X:(R2+12)            ; ir += step
+        move.w  X:(R2+6),Y1             ; np
+        cmp.w   Y1,X0
+        bne     dti_out
+        move.w  X:(R1),A                ; tab[np - 1]
+        move.l  X:(R2+18),R1
+        lsra    R1
+        move.w  X:(R1),B                ; tab[0]
+        sub     B,A
+        asr     A
+        move.w  #0,A0                   ; floor(d / 2)
+        move.w  X:(R2+10),Y1            ; rs
+        move.w  X:(R2),X0               ; imax
+        mpy     Y1,X0,B
+        move.w  #0,B0                   ; floor(2 rs imax / 2^16)
+        sub     B,A
+        move.w  A,Y0
+        move.w  Y0,X:(R2+11)            ; vdt, saturated
+        move.w  #1,X:(R2+9)
+        bra     dti_zero
+dti_out:
+        move.w  N,Y0
+        rts
+dti_zero:
+        move.w  #0,Y0
+        rts
+
 ; frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt)
 ; Word offsets: 0 kth (long: 0 kl, 1 kh), 2 cpr, 3 prev, 4 pos, 5 w.
 ; x kth >> 16 mod 2^16 = x kh + floor(x kl / 2^16): MPYSU (kl unsigned)
