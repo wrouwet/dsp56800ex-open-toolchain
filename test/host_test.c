@@ -5634,6 +5634,85 @@ int main(void)
         if (bad || emax > 0.03 || !det)
             fail = 1;
     }
+    /* hiccup: random inputs against the definition; then a converter at
+     * 20 kHz whose current follows the reference (load 1: i = ref, 0.5 at
+     * vref 0.5; shorted: i = 10 ref, capped at 1): ilim 0.8, nocp 3, toff
+     * 100 ms, soft start 0 -> 0.5 in 25 ms, nretry 5, tok 200 ms.
+     * Scenarios: a 300 ms short (hiccup, then recovery), a persistent
+     * short (latch after 6 trips), a load step to 0.75 (no trip); and the
+     * share of time enabled during the short (the soft start up to the
+     * trip current, ~83 of every ~2080 samples). */
+    {
+        long bad = 0;
+        uint32_t s = 30277;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_hiccup_t c = {(frac16)PLCG(), (int16_t)(PLCG() & 7), (int16_t)(PLCG() & 31), (frac16)(PLCG() & 0x7fff),
+                             (int16_t)(PLCG() & 7), (int16_t)(PLCG() & 63), (int16_t)(PLCG() % 3), (int16_t)(PLCG() & 15),
+                             (int16_t)(PLCG() & 3), (int16_t)(PLCG() & 7), (frac16)PLCG()};
+            if ((r & 7) == 3)
+                c.cnt = 32766;
+            if (r & 1)
+                c.step &= 0x3ff;
+            for (int n = 0; n < 100; n++) {
+                frac16 i = (frac16)PLCG(), vref = (frac16)PLCG();
+                mc_hiccup_t e = c;
+                int ret = 0;
+                if (e.st == 1) {
+                    if (++e.cnt >= e.toff)
+                        e.st = 0, e.cnt = e.oc = 0;
+                    e.ref = 0;
+                } else if (e.st == 0) {
+                    int trip = 0;
+                    if (i > e.ilim) {
+                        if (++e.oc >= e.nocp)
+                            e.st = ++e.ntry > e.nretry ? 2 : 1, e.cnt = e.oc = 0, e.ref = 0, trip = 1;
+                    } else
+                        e.oc = 0;
+                    if (!trip) {
+                        e.cnt = e.cnt < 32767 ? e.cnt + 1 : 32767;
+                        if (e.cnt >= e.tok)
+                            e.ntry = 0;
+                        e.ref = (frac16)((long)e.ref + e.step > vref ? vref : e.ref + e.step);
+                        ret = e.ref;
+                    }
+                }
+                int16_t y = mc_hiccup(&c, i, vref);
+                bad += y != ret || c.st != e.st || c.cnt != e.cnt || c.oc != e.oc || c.ntry != e.ntry || c.ref != e.ref;
+            }
+        }
+#undef PLCG
+        double trec = -1, tlatch = -1, on = 0, nshort = 0;
+        int trips[3] = {0, 0, 0}, latched[3];
+        for (int sc = 0; sc < 3; sc++) {
+            mc_hiccup_t c = {FRAC16(0.8), 3, 2000, 33, 5, 4000, 0, 0, 0, 0, 0};
+            frac16 i = 0;
+            for (int n = 0; n < 40000; n++) {
+                double t = n / 20000.0;
+                int sh = (sc == 0 && t >= 0.2 && t < 0.5) || (sc == 1 && t >= 0.2);
+                int st0 = c.st;
+                frac16 ref = mc_hiccup(&c, i, FRAC16(0.5));
+                if (c.st != st0 && c.st != 0)
+                    trips[sc]++;
+                double load = sc == 2 && t >= 0.2 ? 1.5 : 1;
+                i = FRAC16(fmin(1.0 - 1e-6, (sh ? 10 : load) * ref / 32768.0));
+                if (sc == 1 && t >= 0.2 && t < 0.7)
+                    on += ref > 0, nshort++;
+                if (sc == 0 && t >= 0.5 && trec < 0 && ref == FRAC16(0.5))
+                    trec = t - 0.5;
+                if (sc == 1 && c.st == 2 && tlatch < 0)
+                    tlatch = t - 0.2;
+            }
+            latched[sc] = c.st == 2;
+        }
+        printf("%-14s %ld mismatches (300k random); 300 ms short: %d trips, back at vref %.0f ms after it clears, not "
+               "latched: %s; persistent short: latched after %d trips at %.0f ms, enabled %.2f %% of the time; load step "
+               "to 0.75: %d trips\n", "hiccup", bad, trips[0], 1000 * trec, latched[0] ? "no" : "yes", trips[1],
+               1000 * tlatch, 100 * on / nshort, trips[2]);
+        if (bad || trips[0] < 2 || trec < 0 || trec > 0.15 || latched[0] || !latched[1] || trips[1] != 6 || trips[2] ||
+            on / nshort > 0.05)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

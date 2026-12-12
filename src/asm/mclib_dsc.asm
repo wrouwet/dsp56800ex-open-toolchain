@@ -6704,6 +6704,83 @@ ri_sat:
         move.w  #32767,Y1
         rts
 
+; frac16 mc_hiccup_asm(mc_hiccup_t *c, frac16 i, frac16 vref)
+; mc_hiccup_t, word offsets: 0 ilim, 1 nocp, 2 toff, 3 step, 4 nretry,
+; 5 tok, 6 st, 7 cnt, 8 oc, 9 ntry, 10 ref.
+mc_hiccup_asm:
+        lsra    R2
+        move.w  X:(R2+6),X0             ; st
+        tst.w   X0
+        beq     hc_run
+        cmp.w   #1,X0
+        bne     hc_zero                 ; latched
+        move.w  X:(R2+7),X0             ; cnt
+        inc.w   X0
+        move.w  X:(R2+2),B              ; toff
+        cmp.w   X0,B
+        bgt     hc_off
+        clr.w   X0
+        move.w  X0,X:(R2+6)             ; st = 0
+        move.w  X0,X:(R2+8)             ; oc
+hc_off:
+        move.w  X0,X:(R2+7)             ; cnt
+        bra     hc_clr
+hc_run:
+        move.w  X:(R2),X0               ; ilim
+        cmp.w   X0,Y0
+        ble     hc_ok
+        move.w  X:(R2+8),X0             ; oc
+        inc.w   X0
+        move.w  X0,X:(R2+8)
+        move.w  X:(R2+1),B              ; nocp
+        cmp.w   X0,B
+        bgt     hc_ramp
+        move.w  X:(R2+9),X0             ; ntry
+        inc.w   X0
+        move.w  X0,X:(R2+9)
+        move.w  #1,Y0
+        move.w  X:(R2+4),B              ; nretry
+        cmp.w   X0,B
+        bge     hc_st
+        move.w  #2,Y0                   ; latch
+hc_st:
+        move.w  Y0,X:(R2+6)             ; st
+        clr.w   X0
+        move.w  X0,X:(R2+7)             ; cnt
+        move.w  X0,X:(R2+8)             ; oc
+hc_clr:
+        clr.w   Y0
+        move.w  Y0,X:(R2+10)            ; ref
+        rts
+hc_ok:
+        clr.w   X0
+        move.w  X0,X:(R2+8)             ; oc
+hc_ramp:
+        move.w  X:(R2+7),X0             ; cnt
+        cmp.w   #32767,X0
+        beq     hc_tok
+        inc.w   X0
+        move.w  X0,X:(R2+7)
+hc_tok:
+        move.w  X:(R2+5),B              ; tok
+        cmp.w   X0,B
+        bgt     hc_ref
+        clr.w   Y0
+        move.w  Y0,X:(R2+9)             ; ntry = 0
+hc_ref:
+        move.w  X:(R2+10),A             ; ref
+        move.w  X:(R2+3),B              ; step
+        add     B,A
+        move.w  Y1,B                    ; vref
+        cmp     B,A
+        tgt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+10)
+        rts
+hc_zero:
+        clr.w   Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

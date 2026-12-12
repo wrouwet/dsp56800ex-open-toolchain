@@ -2513,6 +2513,33 @@ int main(void)
     row("riso", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_hiccup_t hc = {rnd(), (int16_t)(rnd() & 7), (int16_t)(rnd() & 31), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 7),
+                              (int16_t)(rnd() & 63), (int16_t)((uint16_t)rnd() % 3), (int16_t)(rnd() & 15), (int16_t)(rnd() & 3),
+                              (int16_t)(rnd() & 7), rnd()},
+                        ha;
+            if ((r & 7) == 3)
+                hc.cnt = 32766;
+            if (r & 1)
+                hc.step &= 0x3ff;
+            ha = hc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 i = rnd(), vref = rnd();
+                cmp16(mc_hiccup(&hc, i, vref), ASM(mc_hiccup)(&ha, i, vref));
+                cmp16(hc.st, ha.st);
+                cmp16(hc.cnt, ha.cnt);
+                cmp16(hc.oc, ha.oc);
+                cmp16(hc.ntry, ha.ntry);
+                cmp16(hc.ref, ha.ref);
+            }
+        }
+        mc_hiccup_t h1 = {26214, 3, 2000, 33, 5, 4000, 0, 100, 0, 1, 10000}, h2 = h1;
+        TIME(sink = mc_hiccup(&h1, 9000, 16384), cc);
+        TIME(sink = ASM(mc_hiccup)(&h2, 9000, 16384), ca);
+    }
+    row("hiccup", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

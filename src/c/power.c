@@ -1,6 +1,7 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
- * detection, residual current monitoring, insulation resistance (see mclib.h). */
+ * detection, residual current monitoring, insulation resistance, hiccup
+ * protection (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -279,4 +280,34 @@ frac16 mc_riso(const frac16 *v, int16_t rsh, frac16 *r)
     r[0] = riso_q(det2, 2 * (int64_t)v[3] * u1, rsh);
     r[1] = riso_q(det2, 2 * (int64_t)v[0] * u2, rsh);
     return r[0] < r[1] ? r[0] : r[1];
+}
+
+frac16 mc_hiccup(mc_hiccup_t *c, frac16 i, frac16 vref)
+{
+    if (c->st == 1) {
+        if (++c->cnt >= c->toff) {
+            c->st = 0;
+            c->cnt = c->oc = 0;
+        }
+        c->ref = 0;
+        return 0;
+    }
+    if (c->st != 0)
+        return 0;
+    if (i > c->ilim) {
+        if (++c->oc >= c->nocp) {
+            c->st = ++c->ntry > c->nretry ? 2 : 1;
+            c->cnt = c->oc = 0;
+            c->ref = 0;
+            return 0;
+        }
+    } else
+        c->oc = 0;
+    if (c->cnt < 32767)
+        c->cnt++;
+    if (c->cnt >= c->tok)
+        c->ntry = 0;
+    int32_t r = (int32_t)c->ref + c->step;
+    c->ref = (frac16)(r > vref ? vref : r);
+    return c->ref;
 }

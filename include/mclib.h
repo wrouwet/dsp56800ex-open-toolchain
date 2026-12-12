@@ -16,8 +16,8 @@
 typedef int16_t frac16;
 typedef int32_t frac32;
 
-#define FRAC16(x) ((frac16)((x) >= 1.0 ? 32767 : (x) * 32768.0 + ((x) < 0 ? -0.5 : 0.5)))
-#define FRAC32(x) ((frac32)((x) >= 1.0 ? 2147483647 : (x) * 2147483648.0 + ((x) < 0 ? -0.5 : 0.5)))
+#define FRAC16(x) ((frac16)((x) >= 32767.0 / 32768.0 ? 32767 : (x) <= -1.0 ? -32768 : (x) * 32768.0 + ((x) < 0 ? -0.5 : 0.5)))
+#define FRAC32(x) ((frac32)((x) >= 2147483647.0 / 2147483648.0 ? 2147483647 : (x) <= -1.0 ? (-2147483647 - 1) : (x) * 2147483648.0 + ((x) < 0 ? -0.5 : 0.5)))
 
 typedef struct { frac16 a, b, c; } mc_3ph_t;            /* phase quantities */
 typedef struct { frac16 alpha, beta; } mc_2ph_t;        /* stationary frame */
@@ -1993,6 +1993,29 @@ int16_t mc_rcmu_asm(mc_rcmu_t *c, frac16 i);
  * smaller one. */
 frac16 mc_riso(const frac16 *v, int16_t rsh, frac16 *r);
 frac16 mc_riso_asm(const frac16 *v, int16_t rsh, frac16 *r);
+
+/* Hiccup over-current protection with soft-start retry (TI's and
+ * Microchip's digital power fault handling): per sample with the
+ * current i and the target reference vref, returns the reference to use
+ * (0 while off):
+ *   st 0 (run):  i > ilim: ++oc >= nocp: trip: st = ++ntry > nretry ?
+ *                    2 : 1, cnt = oc = 0, ref = 0, return 0;
+ *                else oc = 0;
+ *                cnt = min(cnt + 1, 32767);  cnt >= tok: ntry = 0;
+ *                ref = min(ref + step, vref)  (soft start; step >= 0),
+ *   st 1 (off):  ++cnt >= toff: st = 0, cnt = oc = 0;  ref = 0, return 0,
+ *   other (latched): return 0 until the caller resets st.
+ * Word offsets: 0 ilim, 1 nocp, 2 toff, 3 step, 4 nretry, 5 tok, 6 st,
+ * 7 cnt, 8 oc, 9 ntry, 10 ref. */
+typedef struct {
+    frac16 ilim;
+    int16_t nocp, toff;
+    frac16 step;
+    int16_t nretry, tok, st, cnt, oc, ntry;
+    frac16 ref;
+} mc_hiccup_t;
+frac16 mc_hiccup(mc_hiccup_t *c, frac16 i, frac16 vref);
+frac16 mc_hiccup_asm(mc_hiccup_t *c, frac16 i, frac16 vref);
 
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
