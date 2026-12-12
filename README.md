@@ -130,6 +130,7 @@ Built and tested with the open toolchain
 | `mc_qrv` | quasi-resonant flyback valley switching: valley times from demagnetization time and ringing period, valley lock with hysteresis against valley hopping |
 | `mc_psr` | flyback primary-side regulation knee sampling: after blanking the leakage ringing, latch the auxiliary winding sample just before it collapses (secondary current at zero) |
 | `mc_pwmin` | PWM speed-command input (fans, ESCs, pumps): period check from an input capture, duty by division, start / stop hysteresis, linear speed map, fail-safe command after n lost captures |
+| `mc_qi_ce`, `mc_qi` | Qi wireless power transmitter control (WPC power transfer PID): each control error packet sets the coil current target ia (1 + ce / 128); per iteration PID with integral and output limits moves the operating point (frequency, duty or rail voltage) by sv PID, clamped |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -289,6 +290,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | qrv | 439 | 211 |
 | psr | 80 | 66 |
 | pwmin | 739 | 128 |
+| qi | 603 | 94 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -417,6 +419,7 @@ host):
 | qrv | exact against the definition (300k random inputs and states); off time ramped 200 -> 1500 -> 200 ticks with +-25 ticks of noise: always on a valley at or after the request, 18 valley changes with h 60 (the 18 crossings) against 4696 with h 0 |
 | psr | exact against the definition (300k random); 400 synthetic aux-winding cycles (demagnetization 20 .. 60 samples, +-2 LSB noise): knee within 0.0079 of vo + vf0, none missed; a fixed mid-demagnetization sample is off by up to 0.077 |
 | pwmin | exact against the definition (300k random); 25 kHz fan command, duty swept 0 .. 1 .. 0 with +-1 count jitter and lost captures: starts at 0.119 (don 0.12), stops at 0.079 (doff 0.08), speed map exact to 1 LSB, a 20-capture dropout gives sloss after 3 misses |
+| qi | exact against the definition (300k random, ce and iterations); closed loop with a resonant coil current vs frequency, ce every 20 iterations: within 2 % of the target after 11 packets from the highest frequency, load step 1.0 -> 0.7 recovered in 1 packet, last 20 packets within 0.31 % (ce resolution 1/128) |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

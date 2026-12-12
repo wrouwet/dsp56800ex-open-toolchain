@@ -2307,6 +2307,40 @@ int main(void)
     row("pwmin", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 lo = rnd(), hi = rnd();
+            if (lo > hi) {
+                frac16 t = lo;
+                lo = hi, hi = t;
+            }
+            mc_qi_t qc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), rnd(), rnd(), rnd(), (int16_t)(r & 7),
+                          (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), rnd(), lo, hi, rnd(), rnd(), rnd()},
+                    qa;
+            if ((r & 3) == 1)
+                qc.ki >>= 8, qc.kp >>= 6, qc.kd >>= 6, qc.ip >>= 8;
+            qa = qc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 ia = (r & 2) ? rnd() : (frac16)(qc.id + (rnd() >> 6));
+                if ((n & 15) == 0) {
+                    int16_t ce = (int16_t)((rnd() & 255) - 128);
+                    mc_qi_ce(&qc, ce, ia);
+                    ASM(mc_qi_ce)(&qa, ce, ia);
+                } else
+                    cmp16(mc_qi(&qc, ia), ASM(mc_qi)(&qa, ia));
+                cmp16(qc.id, qa.id);
+                cmp16(qc.ep, qa.ep);
+                cmp16(qc.op, qa.op);
+                cmp16((frac16)(qc.ip >> 16), (frac16)(qa.ip >> 16));
+                cmp16((frac16)qc.ip, (frac16)qa.ip);
+            }
+        }
+        mc_qi_t q1 = {0, 16384, 655, 0, 0, 8192, 16384, 1966, 9830, 22938, 11469, 0, 22938}, q2 = q1;
+        TIME(sink = mc_qi(&q1, 11000), cc);
+        TIME(sink = ASM(mc_qi)(&q2, 11000), ca);
+    }
+    row("qi", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

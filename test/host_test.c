@@ -5092,6 +5092,75 @@ int main(void)
         if (bad || !lostok || fabs(son - 0.12) > 0.002 || fabs(soff - 0.08) > 0.002 || emap > 0.001)
             fail = 1;
     }
+    /* qi: random inputs against the definition in double; then a closed
+     * loop: primary coil current 0.9 / (1 + ((f - 0.25) / 0.08)^2) with a
+     * first-order lag (0.3 per iteration), operating above resonance from
+     * f = 0.7 (opmin 0.3); the receiver's rectified voltage is ia R and it
+     * sends ce = 128 (vd - vr) / vr (clamped) every 20 iterations for
+     * vd = 0.35; R steps 1.0 -> 0.7 at packet 60 (ia 0.35 -> 0.5). Counts the packets to
+     * reach and to recover within 2 %, and the error over the last 20. */
+    {
+        long bad = 0;
+        uint32_t s = 31416;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = (int16_t)PLCG(), hi = (int16_t)PLCG();
+            if (lo > hi) {
+                int t = lo;
+                lo = hi, hi = t;
+            }
+            mc_qi_t c = {(frac32)((uint32_t)PLCG() << 16 | (uint16_t)PLCG()), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(),
+                         (int16_t)(r & 7), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (frac16)lo,
+                         (frac16)hi, (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+            if ((r & 3) == 1)
+                c.ki >>= 8, c.kp >>= 6, c.kd >>= 6, c.ip >>= 8;
+            for (int n = 0; n < 100; n++) {
+                frac16 ia = (frac16)((r & 2) ? PLCG() : c.id + (PLCG() >> 6));
+                if (n % 25 == 0) {
+                    int ce = (PLCG() & 255) - 128;
+                    double id = fmin(32767, fmax(-32768, ia + floor(ia * (double)ce / 128)));
+                    mc_qi_ce(&c, (int16_t)ce, ia);
+                    bad += c.id != id || c.ip != 0 || c.ep != fmin(32767, fmax(-32768, id - ia));
+                    continue;
+                }
+                double e = fmin(32767, fmax(-32768, (double)c.id - ia)), de = fmin(32767, fmax(-32768, e - c.ep));
+                double v = fmin(2147483647.0, fmax(-2147483648.0, 2.0 * c.kp * e + 2.0 * c.kd * de));
+                for (int k = 0; k < c.sh; k++)
+                    v = fmin(2147483647.0, fmax(-2147483648.0, 2 * v));
+                double im = c.mi * 65536.0, ip = fmin(im, fmax(-im, c.ip + 2.0 * c.ki * e));
+                double pid = fmin(c.mpid, fmax(-c.mpid, floor(v / 65536) + floor(ip / 65536)));
+                double op = fmin(c.opmax, fmax(c.opmin, c.op + floor(-c.sv * pid / 32768)));
+                frac16 y = mc_qi(&c, ia);
+                bad += y != op || c.op != op || c.ip != ip || c.ep != e;
+            }
+        }
+#undef PLCG
+        mc_qi_t c = {0, FRAC16(0.5), FRAC16(0.02), 0, 0, FRAC16(0.25), FRAC16(0.5), FRAC16(0.06), FRAC16(0.3), FRAC16(0.7), 0, 0, FRAC16(0.7)};
+        double ia = 0, rl = 1.0, vd = 0.35, elast = 0;
+        int reach = -1, recover = -1;
+        for (int pk = 0; pk < 120; pk++) {
+            if (pk == 60)
+                rl = 0.7;
+            double vr = ia * rl, ce = vr > 0.001 ? 128 * (vd - vr) / vr : 127;
+            ce = fmin(127, fmax(-128, lround(ce)));
+            mc_qi_ce(&c, (int16_t)ce, FRAC16(ia));
+            for (int j = 0; j < 20; j++) {
+                double f = mc_qi(&c, FRAC16(ia)) / 32768.0, x = (f - 0.25) / 0.08;
+                ia += 0.3 * (0.9 / (1 + x * x) - ia);
+            }
+            double err = fabs(ia * rl - vd) / vd;
+            if (pk < 60 && reach < 0 && err < 0.02)
+                reach = pk;
+            if (pk >= 60 && recover < 0 && err < 0.02)
+                recover = pk - 60;
+            if (pk >= 100)
+                elast = fmax(elast, err);
+        }
+        printf("%-14s %ld mismatches (300k random); Qi loop, ce every 20 iterations: within 2 %% of vd after %d packets, "
+               "load step 1.0 -> 0.7 recovered in %d, last 20 packets within %.2f %%\n", "qi", bad, reach, recover, 100 * elast);
+        if (bad || reach < 0 || reach > 15 || recover < 0 || recover > 10 || elast > 0.005)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

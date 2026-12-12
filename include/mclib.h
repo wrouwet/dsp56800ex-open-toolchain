@@ -1823,6 +1823,33 @@ typedef struct {
 frac16 mc_pwmin(mc_pwmin_t *c, int16_t hi, int16_t per);
 frac16 mc_pwmin_asm(mc_pwmin_t *c, int16_t hi, int16_t per);
 
+/* Qi wireless power transmitter control (the WPC power transfer PID):
+ * each control error packet ce (-128 .. 127) from the receiver sets the
+ * primary coil current target and restarts the integrator,
+ *   mc_qi_ce:  id = sat16(ia + floor(ia ce / 128)),  ip = 0,
+ *              ep = sat16(id - ia),
+ * then each control iteration (tinner) moves the operating point
+ * (frequency, duty or rail voltage):
+ *   e  = sat16(id - ia),  de = sat16(e - ep),  ep = e,
+ *   v  = sat32(2 kp e + 2 kd de) doubled sh times (saturating),
+ *   ip = clamp(ip + 2 ki e, +-mi 2^16)   (32 bits),
+ *   pid = clamp(v >> 16 + ip >> 16, +-mpid),
+ *   op = clamp(op + floor(-sv pid / 2^15), opmin, opmax),  returned.
+ * sv > 0 when a lower op gives more current (frequency above resonance),
+ * sv < 0 when a higher one does (duty, rail voltage). mi, mpid >= 0.
+ * Word offsets: 0 ip (long), 2 kp, 3 ki, 4 kd, 5 sh, 6 mi, 7 mpid, 8 sv,
+ * 9 opmin, 10 opmax, 11 id, 12 ep, 13 op. */
+typedef struct {
+    frac32 ip;
+    frac16 kp, ki, kd;
+    int16_t sh;
+    frac16 mi, mpid, sv, opmin, opmax, id, ep, op;
+} mc_qi_t;
+void mc_qi_ce(mc_qi_t *c, int16_t ce, frac16 ia);
+void mc_qi_ce_asm(mc_qi_t *c, int16_t ce, frac16 ia);
+frac16 mc_qi(mc_qi_t *c, frac16 ia);
+frac16 mc_qi_asm(mc_qi_t *c, frac16 ia);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

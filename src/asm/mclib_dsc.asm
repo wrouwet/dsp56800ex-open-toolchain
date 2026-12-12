@@ -6141,6 +6141,86 @@ pwi_off:
         move.w  Y0,X:(R2+10)
         rts
 
+; void mc_qi_ce_asm(mc_qi_t *c, int16_t ce, frac16 ia)
+; frac16 mc_qi_asm(mc_qi_t *c, frac16 ia)
+; mc_qi_t, word offsets: 0 ip (long), 2 kp, 3 ki, 4 kd, 5 sh, 6 mi,
+; 7 mpid, 8 sv, 9 opmin, 10 opmax, 11 id, 12 ep, 13 op. The clamps run on
+; the 36-bit accumulator against limit x 2^16, so A1 is the floor of the
+; clamped value.
+mc_qi_ce_asm:
+        lsra    R2
+        mpy     Y0,Y1,A                 ; 2 ia ce
+        rep     #8
+        asl     A                       ; A1 = floor(ia ce / 128)
+        move.w  Y1,B
+        add     B,A
+        move.w  A,X0                    ; id, saturated
+        move.w  X0,X:(R2+11)
+        move.w  X0,A
+        sub     Y1,A
+        move.w  A,X0
+        move.w  X0,X:(R2+12)            ; ep
+        clr     A
+        move.l  A10,X:(R2)              ; ip
+        rts
+
+mc_qi_asm:
+        lsra    R2
+        move.w  X:(R2+11),A             ; id
+        sub     Y0,A
+        move.w  A,Y0                    ; e, saturated
+        move.w  Y0,A
+        move.w  X:(R2+12),X0            ; ep
+        sub     X0,A
+        move.w  A,Y1                    ; de, saturated
+        move.w  Y0,X:(R2+12)
+        move.w  X:(R2+2),X0             ; kp
+        mpy     X0,Y0,A
+        move.w  X:(R2+4),X0             ; kd
+        mac     X0,Y1,A
+        sat     A,A
+        move.w  X:(R2+5),Y1             ; sh
+        tst.w   Y1
+        beq     qi_p
+qi_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     qi_shift
+qi_p:
+        move.w  A1,Y1                   ; v >> 16
+        move.l  X:(R2),A                ; ip
+        move.w  X:(R2+3),X0             ; ki
+        mac     X0,Y0,A
+        move.w  X:(R2+6),B              ; mi
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2)              ; ip
+        move.w  Y1,B
+        add     B,A
+        move.w  X:(R2+7),B              ; mpid
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0                   ; pid
+        move.w  X:(R2+13),A             ; op
+        move.w  X:(R2+8),X0             ; sv
+        mac     -X0,Y0,A
+        move.w  X:(R2+10),B             ; opmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+9),B              ; opmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+13)            ; op
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

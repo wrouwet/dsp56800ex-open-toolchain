@@ -1,5 +1,5 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
- * LCL active damping, state of charge (see mclib.h). */
+ * LCL active damping, state of charge, Qi transmitter control (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -177,4 +177,35 @@ frac16 mc_soc(mc_soc_t *s, frac16 i, frac16 v)
     }
     s->soc = (frac32)q;
     return (frac16)(q >> 16);
+}
+
+static int32_t qi_sat16(int32_t v)
+{
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+}
+
+void mc_qi_ce(mc_qi_t *c, int16_t ce, frac16 ia)
+{
+    c->id = (frac16)qi_sat16(ia + (((int32_t)ia * ce) >> 7));
+    c->ip = 0;
+    c->ep = (frac16)qi_sat16((int32_t)c->id - ia);
+}
+
+frac16 mc_qi(mc_qi_t *c, frac16 ia)
+{
+    int32_t e = qi_sat16((int32_t)c->id - ia), de = qi_sat16(e - c->ep);
+    c->ep = (frac16)e;
+    int64_t v = 2 * (int64_t)c->kp * e + 2 * (int64_t)c->kd * de;
+    v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    for (int16_t k = 0; k < c->sh; k++) {
+        v *= 2;
+        v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    }
+    int64_t i = (int64_t)c->ip + 2 * (int64_t)c->ki * e, im = (int64_t)c->mi << 16;
+    c->ip = (frac32)(i > im ? im : i < -im ? -im : i);
+    int32_t pid = (int32_t)(v >> 16) + (c->ip >> 16);
+    pid = pid > c->mpid ? c->mpid : pid < -c->mpid ? -c->mpid : pid;
+    int32_t o = c->op + ((-(int32_t)c->sv * pid) >> 15);
+    c->op = (frac16)(o > c->opmax ? c->opmax : o < c->opmin ? c->opmin : o);
+    return c->op;
 }
