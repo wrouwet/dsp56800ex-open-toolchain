@@ -2496,6 +2496,23 @@ int main(void)
     row("rcmu", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t n = 0; n < N; n++) {
+            static frac16 v[4], rc2[2], ra2[2];
+            int16_t sc = (n & 3) == 0 ? 0x7fff : (n & 3) == 1 ? 0x3fff : 0xfff;
+            for (int16_t k = 0; k < 4; k++)
+                v[k] = (frac16)(rnd() & sc);
+            int16_t rsh = (int16_t)(rnd() & 3);
+            cmp16(mc_riso(v, rsh, rc2), ASM(mc_riso)(v, rsh, ra2));
+            cmp16(rc2[0], ra2[0]);
+            cmp16(rc2[1], ra2[1]);
+        }
+        static frac16 v1[4] = {9000, 10661, 14000, 5661}, o1[2];
+        TIME(sink = mc_riso(v1, 3, o1), cc);
+        TIME(sink = ASM(mc_riso)(v1, 3, o1), ca);
+    }
+    row("riso", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

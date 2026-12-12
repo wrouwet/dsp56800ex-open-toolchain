@@ -6640,6 +6640,70 @@ rc_n3:
         move.w  X:(R2+2),Y0             ; trip
         rts
 
+; frac16 mc_riso_asm(const frac16 *v, int16_t rsh, frac16 *r)
+; v: 0 V+1, 1 V-1, 2 V+2, 3 V-2. det2 waits on the stack between the two
+; divisions; ri_div is a restoring division on the 36-bit accumulators
+; (n < d 2^rsh <= 2^34, so 2 n never overflows).
+mc_riso_asm:
+        lsra    R2
+        lsra    R3
+        move.w  Y0,X0                   ; rsh
+        move.w  X:(R2+1),Y0             ; V-1
+        move.w  X:(R2+2),Y1             ; V+2
+        mpy     Y0,Y1,A
+        move.w  X:(R2),Y0               ; V+1
+        move.w  X:(R2+3),Y1             ; V-2
+        mac     -Y0,Y1,A                ; det2
+        adda    #2,SP
+        move.l  A10,X:(SP)
+        move.w  X:(R2+1),B
+        add     Y0,B
+        move.w  B,Y0                    ; u1, saturated
+        mpy     Y0,Y1,B                 ; 2 V-2 u1
+        jsr     ri_div
+        move.w  Y1,X:(R3)               ; Rp / Rs
+        move.l  X:(SP),A
+        move.w  X:(R2+2),B
+        move.w  X:(R2+3),Y0
+        add     Y0,B
+        move.w  B,Y0                    ; u2, saturated
+        move.w  X:(R2),Y1               ; V+1
+        mpy     Y0,Y1,B                 ; 2 V+1 u2
+        jsr     ri_div
+        move.w  Y1,X:(R3+1)             ; Rn / Rs
+        suba    #2,SP
+        move.w  X:(R3),Y0
+        cmp.w   Y1,Y0
+        ble     ri_min
+        move.w  Y1,Y0
+ri_min:
+        rts
+; Y1 = q(A, B) with the shift in X0; uses Y0.
+ri_div:
+        clr.w   Y1
+        tst     A
+        ble     ri_out                  ; n <= 0
+        rep     X0
+        asl     B                       ; d 2^rsh
+        cmp     B,A
+        bge     ri_sat
+        move.w  #15,Y0
+ri_loop:
+        asl     A
+        lsl.w   Y1
+        cmp     B,A
+        blt     ri_next
+        sub     B,A
+        inc.w   Y1
+ri_next:
+        dec.w   Y0
+        bne     ri_loop
+ri_out:
+        rts
+ri_sat:
+        move.w  #32767,Y1
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

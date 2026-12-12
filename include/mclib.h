@@ -1979,6 +1979,21 @@ typedef struct {
 int16_t mc_rcmu(mc_rcmu_t *c, frac16 i);
 int16_t mc_rcmu_asm(mc_rcmu_t *c, frac16 i);
 
+/* PV array insulation resistance before connection (IEC 62109-2 Riso
+ * test; the switched-resistor "unbalanced bridge" of TI's and
+ * Infineon's string inverter designs). A known Rs is switched from PV+
+ * to ground (state 1) and then from PV- to ground (state 2); v holds the
+ * settled magnitudes 0 V+1, 1 V-1, 2 V+2, 3 V-2 (PV+ to ground, ground to
+ * PV-; v >= 0 with V+ + V- <= 1). With
+ *   det2 = 2 (V-1 V+2 - V+1 V-2),  u1 = sat16(V+1 + V-1),
+ *   u2 = sat16(V+2 + V-2),
+ *   r[0] = Rp / Rs = q(det2, 2 V-2 u1),  r[1] = Rn / Rs = q(det2, 2 V+1 u2),
+ *   q(n, d) = n <= 0 ? 0 : n >= d 2^rsh ? 32767 : floor(n 2^15 / (d 2^rsh)),
+ * the results read Rs 2^rsh at full scale (rsh 0 .. 3); returns the
+ * smaller one. */
+frac16 mc_riso(const frac16 *v, int16_t rsh, frac16 *r);
+frac16 mc_riso_asm(const frac16 *v, int16_t rsh, frac16 *r);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

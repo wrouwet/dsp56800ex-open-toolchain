@@ -5581,6 +5581,59 @@ int main(void)
             tt[4] >= 0 || tt[5] < 0 || tb[5] != 8)
             fail = 1;
     }
+    /* riso: random inputs against the definition (exact integers); then
+     * the bridge in double: a 600 V string on a 1000 V full scale, Rs
+     * 100 k, rsh 3 (full scale 800 k), Rp and Rn swept log-spaced over
+     * 10 k .. 800 k, +-2 LSB noise on the four voltages; the relative
+     * error of both results, and a 20 k fault on either side against the
+     * 33 k (1000 V / 30 mA) limit. */
+    {
+        long bad = 0;
+        uint32_t s = 26180;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int n = 0; n < 300000; n++) {
+            frac16 v[4], r[2];
+            int sc = (n & 3) == 0 ? 0x7fff : (n & 3) == 1 ? 0x3fff : 0xfff;
+            for (int k = 0; k < 4; k++)
+                v[k] = (frac16)(PLCG() & sc);
+            int16_t rsh = (int16_t)(PLCG() & 3);
+            int64_t det2 = 2 * ((int64_t)v[1] * v[2] - (int64_t)v[0] * v[3]);
+            int64_t u1 = v[0] + v[1] > 32767 ? 32767 : v[0] + v[1], u2 = v[2] + v[3] > 32767 ? 32767 : v[2] + v[3];
+            int64_t d[2] = {2 * v[3] * u1 << rsh, 2 * v[0] * u2 << rsh};
+            int ref[2];
+            for (int k = 0; k < 2; k++)
+                ref[k] = det2 <= 0 ? 0 : det2 >= d[k] ? 32767 : (int)((det2 * 32768) / d[k]);
+            frac16 y = mc_riso(v, rsh, r);
+            bad += r[0] != ref[0] || r[1] != ref[1] || y != (ref[0] < ref[1] ? ref[0] : ref[1]);
+        }
+#undef PLCG
+        double emax = 0;
+        uint32_t ns = 9;
+        for (int a = 0; a <= 20; a++)
+            for (int b = 0; b <= 20; b++) {
+                double rp = 0.1 * pow(80, a / 20.0) * 0.999, rn = 0.1 * pow(80, b / 20.0) * 0.999, U = 0.6, rs = 1;
+                double p1 = rp * rs / (rp + rs), n2 = rn * rs / (rn + rs);
+                double vv[4] = {U * p1 / (p1 + rn), U * rn / (p1 + rn), U * rp / (rp + n2), U * n2 / (rp + n2)};
+                frac16 v[4], r[2];
+                for (int k = 0; k < 4; k++)
+                    ns = ns * 1103515245u + 12345u, v[k] = (frac16)(FRAC16(vv[k]) + (int)(ns >> 16) % 5 - 2);
+                mc_riso(v, 3, r);
+                emax = fmax(emax, fabs(r[0] / 4096.0 - rp) / rp);
+                emax = fmax(emax, fabs(r[1] / 4096.0 - rn) / rn);
+            }
+        int det = 1;
+        for (int side = 0; side < 2; side++) {
+            double rp = side ? 50 : 0.2, rn = side ? 0.2 : 50, U = 0.6, rs = 1;
+            double p1 = rp * rs / (rp + rs), n2 = rn * rs / (rn + rs);
+            frac16 v[4] = {FRAC16(U * p1 / (p1 + rn)), FRAC16(U * rn / (p1 + rn)), FRAC16(U * rp / (rp + n2)), FRAC16(U * n2 / (rp + n2))},
+                   r[2];
+            det &= mc_riso(v, 3, r) < FRAC16(0.33 / 8);
+        }
+        printf("%-14s %ld mismatches (300k random); 600 V string, Rs 100 k: Rp, Rn 10 k .. 800 k within %.2f %%, 20 k fault on "
+               "either side (other side 5 M) below the 33 k limit: %s\n", "riso", bad, 100 * emax, det ? "yes" : "no");
+        if (bad || emax > 0.03 || !det)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
