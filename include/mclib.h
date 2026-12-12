@@ -1956,6 +1956,29 @@ typedef struct {
 int16_t mc_hrduty(mc_hrduty_t *c, frac16 duty);
 int16_t mc_hrduty_asm(mc_hrduty_t *c, frac16 duty);
 
+/* Residual current monitoring for a transformerless PV inverter (the
+ * RCMU of IEC 62109-2 / VDE 0126-1-1 in TI's and Infineon's PV inverter
+ * designs: trip on a sudden rise of 30, 60 or 150 mA within 0.3, 0.15
+ * or 0.04 s, and on 300 mA continuous). Called once per line cycle with
+ * the residual current's RMS i; ring holds the last m + 1 values
+ * (m = 2^k - 1, at most 15; fill it with the first value at start):
+ *   ref  = min(ring),  ring[idx] = i,  idx = (idx + 1) & m,
+ *   jump = sat16(i - ref),
+ *   level j = 0 .. 2: x = jump,  j = 3: x = i,
+ *       cnt[j] = x > thr[j] ? min(cnt[j] + 1, 32767) : 0,
+ *       cnt[j] >= nt[j]: trip |= 1 << j   (latched),
+ *   return trip.
+ * Word offsets: 0 m, 1 idx, 2 trip, 3 thr[4], 7 nt[4], 11 cnt[4],
+ * 15 ring[16]. */
+typedef struct {
+    int16_t m, idx, trip;
+    frac16 thr[4];
+    int16_t nt[4], cnt[4];
+    frac16 ring[16];
+} mc_rcmu_t;
+int16_t mc_rcmu(mc_rcmu_t *c, frac16 i);
+int16_t mc_rcmu_asm(mc_rcmu_t *c, frac16 i);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

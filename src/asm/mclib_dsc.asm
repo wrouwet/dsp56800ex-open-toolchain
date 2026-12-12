@@ -6542,6 +6542,104 @@ hr_clamp:
         move.w  X0,X:(R2+5)
         rts
 
+; int16_t mc_rcmu_asm(mc_rcmu_t *c, frac16 i)
+; mc_rcmu_t, word offsets: 0 m, 1 idx, 2 trip, 3 thr[4], 7 nt[4],
+; 11 cnt[4], 15 ring[16].
+mc_rcmu_asm:
+        lsra    R2
+        adda    #15,R2,R0               ; ring
+        move.w  X:(R2),Y1               ; m
+        inc.w   Y1
+        move.w  #32767,A
+rc_min:
+        move.w  X:(R0)+,B
+        cmp     B,A
+        tgt     B,A                     ; ref = min
+        dec.w   Y1
+        bne     rc_min
+        adda    #15,R2,R1
+        move.w  X:(R2+1),X0             ; idx
+        move.w  X0,N
+        move.w  Y0,X:(R1+N)             ; ring[idx] = i
+        inc.w   X0
+        move.w  X:(R2),Y1
+        and.w   Y1,X0
+        move.w  X0,X:(R2+1)             ; idx
+        move.w  Y0,B
+        sub     A,B
+        move.w  B,X0                    ; jump, saturated
+        move.w  X:(R2+3),B               ; thr[0]
+        cmp.w   X0,B
+        bge     rc_z0
+        move.w  X:(R2+11),Y1             ; cnt[0]
+        cmp.w   #32767,Y1
+        beq     rc_s0
+        inc.w   Y1
+        bra     rc_s0
+rc_z0:
+        clr.w   Y1
+rc_s0:
+        move.w  Y1,X:(R2+11)
+        move.w  X:(R2+7),B               ; nt[0]
+        cmp.w   Y1,B
+        bgt     rc_n0
+        bfset   #1,X:(R2+2)             ; trip
+rc_n0:
+        move.w  X:(R2+4),B              ; thr[1]
+        cmp.w   X0,B
+        bge     rc_z1
+        move.w  X:(R2+12),Y1             ; cnt[1]
+        cmp.w   #32767,Y1
+        beq     rc_s1
+        inc.w   Y1
+        bra     rc_s1
+rc_z1:
+        clr.w   Y1
+rc_s1:
+        move.w  Y1,X:(R2+12)
+        move.w  X:(R2+8),B              ; nt[1]
+        cmp.w   Y1,B
+        bgt     rc_n1
+        bfset   #2,X:(R2+2)             ; trip
+rc_n1:
+        move.w  X:(R2+5),B              ; thr[2]
+        cmp.w   X0,B
+        bge     rc_z2
+        move.w  X:(R2+13),Y1             ; cnt[2]
+        cmp.w   #32767,Y1
+        beq     rc_s2
+        inc.w   Y1
+        bra     rc_s2
+rc_z2:
+        clr.w   Y1
+rc_s2:
+        move.w  Y1,X:(R2+13)
+        move.w  X:(R2+9),B              ; nt[2]
+        cmp.w   Y1,B
+        bgt     rc_n2
+        bfset   #4,X:(R2+2)             ; trip
+rc_n2:
+        move.w  Y0,X0                   ; level 3 on i itself
+        move.w  X:(R2+6),B              ; thr[3]
+        cmp.w   X0,B
+        bge     rc_z3
+        move.w  X:(R2+14),Y1             ; cnt[3]
+        cmp.w   #32767,Y1
+        beq     rc_s3
+        inc.w   Y1
+        bra     rc_s3
+rc_z3:
+        clr.w   Y1
+rc_s3:
+        move.w  Y1,X:(R2+14)
+        move.w  X:(R2+10),B              ; nt[3]
+        cmp.w   Y1,B
+        bgt     rc_n3
+        bfset   #8,X:(R2+2)             ; trip
+rc_n3:
+        move.w  X:(R2+2),Y0             ; trip
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

@@ -5503,6 +5503,84 @@ int main(void)
         if (bad || eavg[1] > 0.02 || eavg[2] > 0.02 || eavg[0] < 0.4)
             fail = 1;
     }
+    /* rcmu: random inputs against the definition; then per line cycle at
+     * 50 Hz (1.0 = 1 A) with a 50 mA capacitive baseline and +-3 mA
+     * noise: thresholds 27 / 54 / 135 mA (jump) and 290 mA (continuous)
+     * after 10 / 5 / 1 / 10 cycles, ring of 16 cycles. Steps of 35, 70
+     * and 160 mA must trip within 0.3, 0.15 and 0.04 s; a 25 mA step and
+     * a slow 100 mA drift must not; a slow rise past 300 mA trips the
+     * continuous level. */
+    {
+        long bad = 0;
+        uint32_t s = 24494;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_rcmu_t c;
+            c.m = (int16_t)((1 << (r & 3) * 4 / 3) - 1);
+            if ((r & 7) == 7)
+                c.m = 15;
+            c.idx = (int16_t)(PLCG() & c.m);
+            c.trip = (int16_t)(PLCG() & 15) * ((r & 1) == 0);
+            for (int j = 0; j < 4; j++) {
+                c.thr[j] = (frac16)((r & 2) ? PLCG() : PLCG() & 0x3ff);
+                c.nt[j] = (int16_t)(PLCG() & 7);
+                c.cnt[j] = (int16_t)((r & 8) ? 32765 + (PLCG() & 1) : PLCG() & 7);
+            }
+            for (int k = 0; k < 16; k++)
+                c.ring[k] = (frac16)((r & 4) ? PLCG() : PLCG() & 0x7ff);
+            for (int n = 0; n < 100; n++) {
+                frac16 i = (frac16)((r & 4) ? PLCG() : PLCG() & 0x7ff);
+                int ref = 32767, cnt[4], trip = c.trip;
+                for (int k = 0; k <= c.m; k++)
+                    ref = c.ring[k] < ref ? c.ring[k] : ref;
+                int idx = c.idx;
+                double jump = fmin(32767, fmax(-32768, (double)i - ref));
+                for (int j = 0; j < 4; j++) {
+                    double x = j < 3 ? jump : i;
+                    cnt[j] = x > c.thr[j] ? (c.cnt[j] < 32767 ? c.cnt[j] + 1 : 32767) : 0;
+                    if (cnt[j] >= c.nt[j])
+                        trip |= 1 << j;
+                }
+                int16_t y = mc_rcmu(&c, i);
+                bad += y != trip || c.trip != trip || c.ring[idx] != i || c.idx != ((idx + 1) & c.m);
+                for (int j = 0; j < 4; j++)
+                    bad += c.cnt[j] != cnt[j];
+            }
+        }
+#undef PLCG
+        /* scenario: returns the time of the first trip after t0 (or -1) and its bits */
+        double tt[6];
+        int tb[6];
+        for (int sc = 0; sc < 6; sc++) {
+            static const double step[6] = {0.035, 0.070, 0.160, 0.025, 0, 0};
+            mc_rcmu_t c = {15, 0, 0, {FRAC16(0.027), FRAC16(0.054), FRAC16(0.135), FRAC16(0.290)}, {10, 5, 1, 10}, {0}, {0}};
+            for (int k = 0; k < 16; k++)
+                c.ring[k] = FRAC16(0.05);
+            uint32_t ns = 77 + sc;
+            tt[sc] = -1, tb[sc] = 0;
+            for (int n = 0; n < 1000; n++) {
+                double t = n * 0.02, i = 0.05;
+                if (sc < 4 && t >= 2)
+                    i += step[sc];
+                if (sc == 4)
+                    i += 0.1 * fmin(1, t / 10);                /* 100 mA over 10 s */
+                if (sc == 5)
+                    i += 0.3 * fmin(1, t / 10);                /* to 350 mA over 10 s */
+                ns = ns * 1103515245u + 12345u;
+                i += 0.003 * ((int)(ns >> 16) / 32768.0 - 1);
+                int y = mc_rcmu(&c, FRAC16(i));
+                if (y && tt[sc] < 0)
+                    tt[sc] = sc < 4 ? t - 2 + 0.02 : t, tb[sc] = y;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); 50 mA baseline: 35 / 70 / 160 mA steps trip after %.2f / %.2f / %.2f s "
+               "(limits 0.3 / 0.15 / 0.04), 25 mA step %s, 100 mA drift over 10 s %s, rise to 350 mA trips at %.0f mA "
+               "(level bits %d)\n", "rcmu", bad, tt[0], tt[1], tt[2], tt[3] < 0 ? "no trip" : "TRIPPED",
+               tt[4] < 0 ? "no trip" : "TRIPPED", 1000 * (0.05 + 0.3 * tt[5] / 10), tb[5]);
+        if (bad || tt[0] < 0 || tt[0] > 0.3 || tt[1] < 0 || tt[1] > 0.15 || tt[2] < 0 || tt[2] > 0.04 || tt[3] >= 0 ||
+            tt[4] >= 0 || tt[5] < 0 || tb[5] != 8)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -1,6 +1,6 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
- * detection (see mclib.h). */
+ * detection, residual current monitoring (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -241,4 +241,23 @@ int16_t mc_brown(mc_brown_t *c, frac16 v)
         c->hc = 0;
     }
     return c->ok | (c->low >= c->tdrop) << 1;
+}
+
+int16_t mc_rcmu(mc_rcmu_t *c, frac16 i)
+{
+    frac16 ref = 32767;
+    for (int16_t k = 0; k <= c->m; k++)
+        if (c->ring[k] < ref)
+            ref = c->ring[k];
+    c->ring[c->idx] = i;
+    c->idx = (c->idx + 1) & c->m;
+    int32_t jump = (int32_t)i - ref;
+    jump = jump > 32767 ? 32767 : jump < -32768 ? -32768 : jump;
+    for (int16_t j = 0; j < 4; j++) {
+        int32_t x = j < 3 ? jump : i;
+        c->cnt[j] = x > c->thr[j] ? (c->cnt[j] < 32767 ? c->cnt[j] + 1 : 32767) : 0;
+        if (c->cnt[j] >= c->nt[j])
+            c->trip |= 1 << j;
+    }
+    return c->trip;
 }

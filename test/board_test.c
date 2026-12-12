@@ -2462,6 +2462,40 @@ int main(void)
     row("hrduty", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static mc_rcmu_t rc, ra;
+        for (int16_t r = 0; r < 32; r++) {
+            static const int16_t ms[4] = {0, 1, 3, 15};
+            rc.m = ms[r & 3];
+            rc.idx = (int16_t)(rnd() & rc.m);
+            rc.trip = (int16_t)((rnd() & 15) * ((r & 1) == 0));
+            for (int16_t j = 0; j < 4; j++) {
+                rc.thr[j] = (r & 2) ? rnd() : (frac16)(rnd() & 0x3ff);
+                rc.nt[j] = (int16_t)(rnd() & 7);
+                rc.cnt[j] = (int16_t)((r & 8) ? 32765 + (rnd() & 1) : rnd() & 7);
+            }
+            for (int16_t k = 0; k < 16; k++)
+                rc.ring[k] = (r & 4) ? rnd() : (frac16)(rnd() & 0x7ff);
+            ra = rc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 i = (r & 4) ? rnd() : (frac16)(rnd() & 0x7ff);
+                cmp16(mc_rcmu(&rc, i), ASM(mc_rcmu)(&ra, i));
+                cmp16(rc.idx, ra.idx);
+                for (int16_t j = 0; j < 4; j++)
+                    cmp16(rc.cnt[j], ra.cnt[j]);
+                for (int16_t k = 0; k < 16; k++)
+                    cmp16(rc.ring[k], ra.ring[k]);
+            }
+        }
+        static mc_rcmu_t r1 = {15, 0, 0, {885, 1769, 4424, 9503}, {10, 5, 1, 10}, {0}, {0}};
+        for (int16_t k = 0; k < 16; k++)
+            r1.ring[k] = 1638;
+        ra = r1;
+        TIME(sink = mc_rcmu(&r1, 1700), cc);
+        TIME(sink = ASM(mc_rcmu)(&ra, 1700), ca);
+    }
+    row("rcmu", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
