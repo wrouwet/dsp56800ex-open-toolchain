@@ -5927,6 +5927,80 @@ int main(void)
         if (bad || fabs(err[0]) > 1.01 || fabs(err[1]) > 1.01 || maxerr > 1.6)
             fail = 1;
     }
+    /* apf: random inputs against the definition; then a balanced 50 Hz
+     * grid (|v| 0.5) at 10 kHz and a load drawing 0.3 at 30 degrees lag
+     * plus a 5th (0.06, negative sequence) and a 7th (0.07, positive)
+     * harmonic; sh 9. Over 10 cycles after 0.5 s: grid current THD and
+     * displacement before / after, amplitude against p / |v|; then pdc
+     * 0.02 must add 0.04 to the grid current amplitude. */
+    {
+        long bad = 0;
+        uint32_t s = 5150;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_apf_t c = {(frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()), (int16_t)(PLCG() & 15), (frac16)PLCG(), 0, 0, 0};
+            for (int n = 0; n < 100; n++) {
+                frac16 x[4];
+                for (int k = 0; k < 4; k++)
+                    x[k] = (frac16)PLCG();
+                if (r & 1)
+                    x[0] >>= PLCG() & 15, x[1] >>= PLCG() & 15;
+                if ((r & 7) == 2)
+                    x[0] = x[1] = x[2] = x[3] = -32768;
+                double va = x[0], vb = x[1], ia = x[2], ib = x[3];
+                double p = floor(fmin(2147483647.0, fmax(-2147483648.0, 2 * (va * ia + vb * ib))) / 65536);
+                double q = floor(fmin(2147483647.0, fmax(-2147483648.0, 2 * (vb * ia - va * ib))) / 65536);
+                double pb = c.pbar + floor((p * 65536 - c.pbar) / ldexp(1, c.sh));
+                double pc = fmin(32767, fmax(-32768, c.pdc - p + floor(pb / 65536))), qc = fmin(32767, -q);
+                double d = floor(fmin(2147483647.0, 2 * (va * va + vb * vb)) / 65536);
+                double ic[2];
+                for (int k = 0; k < 2; k++) {
+                    double nn = k ? vb * pc - va * qc : va * pc + vb * qc, m = fabs(nn);
+                    double qq = nn == 0 ? 0 : d < 2 || m >= d * 32768 ? 32768 : floor(m / d);
+                    ic[k] = nn < 0 ? -qq : fmin(qq, 32767);
+                }
+                mc_2ph_t o;
+                mc_apf(&c, x, &o);
+                bad += c.p != p || c.q != q || c.pbar != pb || c.d != d || o.alpha != ic[0] || o.beta != ic[1];
+            }
+        }
+#undef PLCG
+        mc_apf_t c = {0, 9, 0, 0, 0, 0};
+        double re[2][41], im[2][41], amp[2] = {0, 0}, thd[2], ph[2], a2 = 0;
+        for (int stage = 0; stage < 2; stage++) {
+            memset(re, 0, sizeof re), memset(im, 0, sizeof im);
+            c.pdc = stage ? FRAC16(0.02) : 0;
+            for (int n = 0; n < 8000; n++) {
+                double th = 2 * M_PI * 50 * n / 10000, f30 = M_PI / 6;
+                double va = 0.5 * cos(th), vb = 0.5 * sin(th);
+                double ia = 0.3 * cos(th - f30) + 0.06 * cos(5 * th) + 0.07 * cos(7 * th);
+                double ib = 0.3 * sin(th - f30) - 0.06 * sin(5 * th) + 0.07 * sin(7 * th);
+                frac16 x[4] = {FRAC16(va), FRAC16(vb), FRAC16(ia), FRAC16(ib)};
+                mc_2ph_t o;
+                mc_apf(&c, x, &o);
+                double is[2] = {ia, ia + o.alpha / 32768.0};
+                if (n >= 6000)
+                    for (int w = 0; w < 2; w++)
+                        for (int h = 1; h <= 40; h++)
+                            re[w][h] += is[w] * cos(h * th), im[w][h] += is[w] * sin(h * th);
+            }
+            for (int w = 0; w < 2; w++) {
+                double hs = 0;
+                for (int h = 2; h <= 40; h++)
+                    hs += re[w][h] * re[w][h] + im[w][h] * im[w][h];
+                double f = hypot(re[w][1], im[w][1]);
+                if (stage)
+                    a2 = f / 1000;
+                else
+                    amp[w] = f / 1000, thd[w] = sqrt(hs) / f, ph[w] = atan2(im[w][1], re[w][1]) * 180 / M_PI;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); grid current THD %.1f %% -> %.2f %%, displacement %.1f -> %.2f deg, "
+               "amplitude %.4f (p / |v| %.4f); pdc 0.02: %.4f\n", "apf", bad, 100 * thd[0], 100 * thd[1], ph[0], ph[1], amp[1],
+               0.3 * cos(M_PI / 6), a2);
+        if (bad || thd[1] > 0.01 || fabs(ph[1]) > 0.2 || fabs(amp[1] - 0.3 * cos(M_PI / 6)) > 0.002 || fabs(a2 - amp[1] - 0.04) > 0.002)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

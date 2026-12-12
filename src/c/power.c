@@ -1,7 +1,8 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
  * detection, residual current monitoring, insulation resistance, hiccup
- * protection, load sharing, low-voltage ride-through (see mclib.h). */
+ * protection, load sharing, low-voltage ride-through, active power filter
+ * reference (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -358,4 +359,36 @@ int16_t mc_lvrt(mc_lvrt_t *c, frac16 u, mc_dq_t *i)
         c->fault = 0;
     }
     return c->fault;
+}
+
+static frac16 apf_hi(int64_t a)                /* sat16(sat32(a) >> 16) */
+{
+    a = a > 2147483647 ? 2147483647 : a < -2147483647 - 1 ? -2147483647 - 1 : a;
+    return (frac16)(a >> 16);
+}
+
+static frac16 apf_div(int64_t n, frac16 d)      /* n Q30 / d Q15 as mc_ripple */
+{
+    uint64_t m = n < 0 ? (uint64_t)-n : (uint64_t)n;
+    if (m == 0)
+        return 0;
+    uint32_t q = d < 2 || m >= (uint64_t)d << 15 ? 32768 : (uint32_t)(m / (uint16_t)d);
+    if (n < 0)
+        return (frac16)(-(int32_t)q);
+    return q > 32767 ? 32767 : (frac16)q;
+}
+
+void mc_apf(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic)
+{
+    int64_t va = x[0], vb = x[1], ia = x[2], ib = x[3];
+    c->p = apf_hi(2 * (va * ia + vb * ib));
+    c->q = apf_hi(2 * (vb * ia - va * ib));
+    int64_t d = ((int64_t)c->p << 16) - c->pbar;
+    c->pbar = (frac32)(c->pbar + (d >> c->sh));
+    int32_t pc = (int32_t)c->pdc - c->p + (c->pbar >> 16);
+    pc = pc > 32767 ? 32767 : pc < -32768 ? -32768 : pc;
+    int32_t qc = c->q == -32768 ? 32767 : -c->q;
+    c->d = apf_hi(2 * (va * va + vb * vb));
+    ic->alpha = apf_div(va * pc + vb * qc, c->d);
+    ic->beta = apf_div(vb * pc - va * qc, c->d);
 }

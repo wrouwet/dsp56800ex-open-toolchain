@@ -7024,6 +7024,105 @@ rp_done:
         move.w  X:(R2+11),Y0
         rts
 
+; void mc_apf_asm(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic)
+; mc_apf_t, word offsets: 0 pbar (long), 2 sh, 3 pdc, 4 p, 5 q, 6 d.
+; pc and qc wait in ic; the numerators fit 32 bits (|qc| <= 32767), so
+; one of them can wait on the stack while apf_dv divides the other.
+mc_apf_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R0
+        lsra    R0
+        move.w  X:(R3),X0               ; va
+        move.w  X:(R3+1),Y0             ; vb
+        move.w  X:(R3+2),Y1             ; ia
+        mpy     X0,Y1,A
+        mpy     Y0,Y1,B
+        move.w  X:(R3+3),Y1             ; ib
+        mac     Y0,Y1,A                 ; 2 (va ia + vb ib)
+        mac     -X0,Y1,B                ; 2 (vb ia - va ib)
+        move.w  A,Y1
+        move.w  Y1,X:(R2+4)             ; p, saturated
+        move.w  B,Y1
+        move.w  Y1,X:(R2+5)             ; q
+        mpy     X0,X0,A
+        mac     Y0,Y0,A
+        move.w  A,Y1
+        move.w  Y1,X:(R2+6)             ; d
+        move.w  X:(R2+4),A
+        move.l  X:(R2),B                ; pbar
+        sub     B,A
+        move.w  X:(R2+2),Y1             ; sh
+        rep     Y1
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,Y1
+        move.w  Y1,B                    ; (pbar >> 16) 2^16
+        move.w  X:(R2+3),A              ; pdc
+        add     A,B
+        move.w  X:(R2+4),A              ; p
+        sub     A,B
+        move.w  B,Y1                    ; pc, saturated
+        move.w  Y1,X:(R0)
+        move.w  X:(R2+5),B
+        neg     B
+        move.w  B,Y1                    ; qc = sat(-q)
+        mpy     Y0,Y1,A                 ; 2 vb qc
+        mpy     -X0,Y1,B                ; -2 va qc
+        move.w  X:(R0),Y1               ; pc
+        mac     X0,Y1,A                 ; 2 na
+        mac     Y0,Y1,B                 ; 2 nb
+        asr     A
+        asr     B
+        move.w  X:(R2+6),Y1             ; d
+        adda    #2,SP
+        move.l  A10,X:(SP)              ; na
+        adda    #1,R0,R1
+        jsr     apf_dv
+        move.l  X:(SP),B
+        suba    #2,SP
+        tfra    R0,R1
+        jsr     apf_dv
+        rts
+; X:(R1) = B / Y1 as mc_ripple's division (B = n, Q30); uses A, B, X0
+apf_dv:
+        clr.w   X0                      ; sign flag
+        tst     B
+        beq     apf_z
+        bge     apf_pos
+        neg     B                       ; m = |n|
+        move.w  #1,X0
+apf_pos:
+        cmp.w   #2,Y1                   ; d < 2: saturate
+        blt     apf_sat
+        clr     A
+        move.w  Y1,A1
+        asr     A                       ; d << 15
+        cmp     A,B
+        bge     apf_sat
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        clr     A
+        move.w  B0,A1                   ; q < 2^15
+        bra     apf_sg
+apf_sat:
+        clr     A
+        move.w  #$8000,A1               ; +32768
+apf_sg:
+        tst.w   X0
+        beq     apf_st
+        neg     A
+apf_st:
+        move.w  A,X:(R1)                ; saturating: +32768 -> 32767
+        rts
+apf_z:
+        move.w  B,X:(R1)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

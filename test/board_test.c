@@ -2622,6 +2622,37 @@ int main(void)
     row("ripcnt", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_apf_t pc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15), rnd(), 0, 0, 0}, pa = pc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 x[4];
+                for (int16_t k = 0; k < 4; k++)
+                    x[k] = rnd();
+                if (r & 1)
+                    x[0] >>= rnd() & 15, x[1] >>= rnd() & 15;
+                if ((r & 7) == 2)
+                    x[0] = x[1] = x[2] = x[3] = -32768;
+                mc_2ph_t oc, oa;
+                mc_apf(&pc, x, &oc);
+                ASM(mc_apf)(&pa, x, &oa);
+                cmp16(oc.alpha, oa.alpha);
+                cmp16(oc.beta, oa.beta);
+                cmp16((frac16)(pc.pbar >> 16), (frac16)(pa.pbar >> 16));
+                cmp16((frac16)pc.pbar, (frac16)pa.pbar);
+                cmp16(pc.p, pa.p);
+                cmp16(pc.q, pa.q);
+                cmp16(pc.d, pa.d);
+            }
+        }
+        static const frac16 xa[4] = {14189, 8192, 9830, -2000};
+        mc_apf_t p1 = {0, 9, 0, 0, 0, 0}, p2 = p1;
+        mc_2ph_t o1, o2;
+        TIME(mc_apf(&p1, xa, &o1), cc);
+        TIME(ASM(mc_apf)(&p2, xa, &o2), ca);
+    }
+    row("apf", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

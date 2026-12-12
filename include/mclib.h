@@ -2092,6 +2092,30 @@ typedef struct {
 int16_t mc_ripcnt(mc_ripcnt_t *c, frac16 i, int16_t dir);
 int16_t mc_ripcnt_asm(mc_ripcnt_t *c, frac16 i, int16_t dir);
 
+/* Shunt active power filter current reference by the instantaneous power
+ * (p-q) theory (Akagi; the APF references of TI, Infineon and Microchip):
+ * x = {va, vb, ia, ib} (alpha-beta grid voltage and load current),
+ *   p = sat16(sat32(2 (va ia + vb ib)) >> 16),
+ *   q = sat16(sat32(2 (vb ia - va ib)) >> 16),
+ *   pbar = pbar + ((p 2^16 - pbar) >> sh)  (the mean power),
+ *   pc = sat16(pdc - p + (pbar >> 16)),  qc = sat16(-q),
+ *   d = sat16(sat32(2 (va^2 + vb^2)) >> 16),
+ *   ic = {va pc + vb qc, vb pc - va qc} / d  (Q30 / Q15 per component as
+ *       in mc_ripple: floor of |n| / d with the sign of n, saturated when
+ *       d < 2 or |n| >= d 2^15; 0 for n = 0).
+ * The filter injects ic, so the grid carries il + ic: the mean power
+ * plus pdc (the DC-link controller's demand) at unity power factor, the
+ * oscillating power and all of q (harmonics and reactive) come from the
+ * filter. p, q and d are outputs for monitoring. Word offsets: 0 pbar
+ * (long), 2 sh, 3 pdc, 4 p, 5 q, 6 d. */
+typedef struct {
+    frac32 pbar;
+    int16_t sh;
+    frac16 pdc, p, q, d;
+} mc_apf_t;
+void mc_apf(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic);
+void mc_apf_asm(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current
