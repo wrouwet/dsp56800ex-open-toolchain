@@ -140,6 +140,7 @@ Built and tested with the open toolchain
 | `mc_riso` | PV array insulation resistance before connection (IEC 62109-2): switched-resistor bridge, Rp and Rn from the four settled voltages of the two states, by a 32-bit restoring division; returns the smaller |
 | `mc_hiccup` | hiccup over-current protection: trip after nocp samples over the limit, off for toff, retry with a soft-start reference, latch after nretry retries; the retry count clears after tok fault-free samples |
 | `mc_lshare` | load sharing between parallel modules over a share bus (max-share as in the UCC39002, or average share): deadband, clamped 32-bit trim integrator for the voltage reference, latched fault when the module cannot follow the bus |
+| `mc_lvrt` | low-voltage ride-through (VDE-AR-N 4110/4120, ENTSO-E RfG): outside the voltage deadband, reactive current k (u - un -/+ db) on top of the request, dq limited with q priority; afterwards the active current returns on a ramp, d priority |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -309,6 +310,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | riso | 5863 | 560 |
 | hiccup | 84 | 79 |
 | lshare | 415 | 79 |
+| lvrt | 1123 | 452 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -447,6 +449,7 @@ host):
 | riso | exact against the definition (300k random); 600 V string, Rs 100 k, +-2 LSB noise: Rp and Rn over 10 k .. 800 k within 0.97 %, a 20 k fault on either side found below the 33 k limit (C: 64-bit library division) |
 | hiccup | exact against the definition (300k random); converter at 20 kHz, ilim 0.8, off 100 ms, 25 ms soft start, 5 retries: a 300 ms short gives 3 trips and the output is back 33 ms after it clears; a persistent short latches after 6 trips (521 ms) with the converter enabled 3.3 % of the time; a load step to 0.75 does not trip |
 | lshare | exact against the definition (300k random); three modules with +-0.5 % reference mismatch and 0.02 output resistance: current imbalance 133 % unshared, 0.58 % with max-share, 1.6 % with average share (deadband 1 %); a module failing open sets only its own fault flag while the other two carry the load |
+| lvrt | exact against the definition (300k random); 1 pu = 0.5, k 2, deadband 0.1 pu, imax 1.1 pu, request d 0.9 pu: a dip to 0.5 pu gives q 0.800 pu and d 0.755 pu (on the circle), d back on the ramp in 118.8 ms; a dip to 0.1 pu gives q 1.1 pu, d 0; a swell to 1.2 pu gives q -0.2 pu |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

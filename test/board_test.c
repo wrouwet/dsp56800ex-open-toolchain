@@ -2570,6 +2570,28 @@ int main(void)
     row("lshare", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_lvrt_t lc = {rnd(), (frac16)(rnd() & ((r & 1) ? 0x7fff : 0xfff)), rnd(), (int16_t)((uint16_t)rnd() % 5 - 1),
+                            (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x3ff), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 1)},
+                      la = lc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 u = rnd();
+                mc_dq_t ic = {rnd(), rnd()}, ia = ic;
+                cmp16(mc_lvrt(&lc, u, &ic), ASM(mc_lvrt)(&la, u, &ia));
+                cmp16(ic.d, ia.d);
+                cmp16(ic.q, ia.q);
+                cmp16(lc.ilim, la.ilim);
+                cmp16(lc.fault, la.fault);
+            }
+        }
+        mc_lvrt_t l1 = {16384, 1638, 16384, 2, 18022, 2, 18022, 0}, l2 = l1;
+        mc_dq_t v1 = {14746, 0}, v2 = v1;
+        TIME((v1.d = 14746, v1.q = 0, sink = mc_lvrt(&l1, 8192, &v1)), cc);
+        TIME((v2.d = 14746, v2.q = 0, sink = ASM(mc_lvrt)(&l2, 8192, &v2)), ca);
+    }
+    row("lvrt", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

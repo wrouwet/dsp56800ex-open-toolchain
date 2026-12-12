@@ -5789,6 +5789,71 @@ int main(void)
         if (bad || imb[0] < 1 || imb[1] > 0.06 || imb[2] > 0.06 || flt[0] || flt[1] || !flt[2] || fabs(ifail[0] + ifail[1] - 0.9) > 0.001)
             fail = 1;
     }
+    /* lvrt: random inputs against the definition; then a grid-tie
+     * inverter in per unit (1 pu = 0.5): un 0.5, deadband 0.1 pu, k 2
+     * (0.5 << 2), imax 1.1 pu, rr 2 LSB per call (10 kHz), request
+     * d 0.9 pu, q 0: a dip to 0.5 pu for 150 ms must give dq = 0.8 pu,
+     * d on the circle, then d back on the ramp; a dip to 0.1 pu gives
+     * q = imax and d = 0; a swell to 1.2 pu gives q = -0.2 pu. */
+    {
+        long bad = 0;
+        uint32_t s = 4110;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_lvrt_t c = {(frac16)PLCG(), (frac16)(PLCG() & ((r & 1) ? 0x7fff : 0xfff)), (frac16)PLCG(), (int16_t)(PLCG() % 5 - 1),
+                           (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x3ff), 0, (int16_t)(PLCG() & 1)};
+            c.ilim = (frac16)(PLCG() & 0x7fff);
+            for (int n = 0; n < 100; n++) {
+                frac16 u = (frac16)PLCG();
+                mc_dq_t i = {(frac16)PLCG(), (frac16)PLCG()};
+                double dv = fmin(32767, fmax(-32768, (double)u - c.un)), d = i.d, q = i.q, il = c.ilim, mx = c.imax;
+                int f = fmin(32767, fabs(dv)) > c.db;
+                if (f) {
+                    double v = 2.0 * c.k * (dv > 0 ? dv - c.db : dv + c.db);
+                    for (int k = 0; k < c.sh; k++)
+                        v = fmin(2147483647.0, fmax(-2147483648.0, 2 * v));
+                    q = floor(fmin(2147483647.0, fmax(-2147483648.0, q * 65536 - v)) / 65536);
+                    q = fmin(mx, fmax(-mx, q));
+                    double l = floor(sqrt(mx * mx - q * q));
+                    d = fmin(l, fmax(-l, d));
+                    il = fabs(d);
+                } else {
+                    il = fmin(il + c.rr, mx);
+                    d = fmin(il, fmax(-il, d));
+                    double l = floor(sqrt(mx * mx - d * d));
+                    q = fmin(l, fmax(-l, q));
+                }
+                int y = mc_lvrt(&c, u, &i);
+                bad += y != f || c.fault != f || i.d != d || i.q != q || c.ilim != il;
+            }
+        }
+#undef PLCG
+        mc_lvrt_t c = {FRAC16(0.5), FRAC16(0.05), FRAC16(0.5), 2, FRAC16(0.55), 2, FRAC16(0.55), 0};
+        mc_dq_t i;
+        double qd = 0, dd = 0, qd2 = 0, dd2 = 0, qs = 0;
+        int nf = 0, ramp = -1, ok = 1;
+        for (int n = 0; n < 8000; n++) {
+            double u = n >= 1000 && n < 2500 ? 0.25 : n >= 5000 && n < 5500 ? 0.05 : n >= 6500 && n < 7000 ? 0.6 : 0.5;
+            i.d = FRAC16(0.45), i.q = 0;
+            nf += mc_lvrt(&c, FRAC16(u), &i);
+            if (n == 2499)
+                qd = i.q / 32768.0, dd = i.d / 32768.0;
+            if (n == 5499)
+                qd2 = i.q / 32768.0, dd2 = i.d / 32768.0;
+            if (n == 6999)
+                qs = i.q / 32768.0;
+            if (n > 2500 && n < 5000 && ramp < 0 && i.d == FRAC16(0.45))
+                ramp = n - 2500;
+            if (n < 1000 && (i.d != FRAC16(0.45) || i.q))
+                ok = 0;
+        }
+        printf("%-14s %ld mismatches (300k random); dip to 0.5 pu: q %.3f d %.3f pu (circle %.3f), d back in %.1f ms; dip to "
+               "0.1 pu: q %.3f d %.3f pu; swell to 1.2 pu: q %.3f pu; %d fault samples\n", "lvrt", bad, 2 * qd, 2 * dd,
+               2 * sqrt(0.55 * 0.55 - qd * qd), ramp / 10.0, 2 * qd2, 2 * dd2, 2 * qs, nf);
+        if (bad || !ok || fabs(qd - 0.4) > 0.0002 || fabs(dd - sqrt(0.55 * 0.55 - qd * qd)) > 0.0001 || fabs(qd2 - 0.55) > 0.0001 ||
+            dd2 != 0 || fabs(qs + 0.1) > 0.0002 || nf != 2500 || ramp < 1100 || ramp > 1300)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -2038,6 +2038,31 @@ typedef struct {
 frac16 mc_lshare(mc_lshare_t *c, frac16 iown, frac16 ibus);
 frac16 mc_lshare_asm(mc_lshare_t *c, frac16 iown, frac16 ibus);
 
+/* Low-voltage ride-through reactive current injection (grid codes
+ * VDE-AR-N 4110/4120 and ENTSO-E RfG; the fault ride-through of TI's,
+ * Infineon's and ST's solar and storage inverter references). u is the
+ * positive-sequence voltage magnitude and i holds the current requests
+ * (d active, q reactive, q > 0 capacitive); i is replaced by the
+ * references:
+ *   dv = sat16(u - un),  |dv| > db (fault, returns 1):
+ *     e = dv - db (dv > 0) or dv + db,
+ *     q = sat32(q 2^16 - sat32(2 k e 2^sh)) >> 16  (k e 2^sh in Q15),
+ *     q, d limited to the circle imax with q priority (mc_dqlimit with
+ *       d and q swapped),  ilim = |d|;
+ *   otherwise (returns 0): ilim = min(ilim + rr, imax), d clamped to
+ *     +-ilim, then mc_dqlimit(i, imax) (d priority): the active current
+ *     comes back on the ramp rr per call.
+ * db, imax >= 0, rr >= 0; start with ilim = imax. Word offsets: 0 un,
+ * 1 db, 2 k, 3 sh, 4 imax, 5 rr, 6 ilim, 7 fault. */
+typedef struct {
+    frac16 un, db, k;
+    int16_t sh;
+    frac16 imax, rr, ilim;
+    int16_t fault;
+} mc_lvrt_t;
+int16_t mc_lvrt(mc_lvrt_t *c, frac16 u, mc_dq_t *i);
+int16_t mc_lvrt_asm(mc_lvrt_t *c, frac16 u, mc_dq_t *i);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

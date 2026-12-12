@@ -1,7 +1,7 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
  * detection, residual current monitoring, insulation resistance, hiccup
- * protection, load sharing (see mclib.h). */
+ * protection, load sharing, low-voltage ride-through (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -328,4 +328,34 @@ frac16 mc_lshare(mc_lshare_t *c, frac16 iown, frac16 ibus)
     t = t < lo ? lo : t;
     c->t = (frac32)t;
     return (frac16)(c->t >> 16);
+}
+
+int16_t mc_lvrt(mc_lvrt_t *c, frac16 u, mc_dq_t *i)
+{
+    int32_t dv = (int32_t)u - c->un;
+    dv = dv > 32767 ? 32767 : dv < -32768 ? -32768 : dv;
+    int32_t a = dv < 0 ? -dv : dv;
+    if ((a > 32767 ? 32767 : a) > c->db) {
+        int32_t e = dv > 0 ? dv - c->db : dv + c->db;
+        int64_t v = 2 * (int64_t)c->k * e;      /* 2^31 for -1 * -1 */
+        for (int16_t n = 0; n < c->sh; n++) {
+            v *= 2;
+            v = v > 2147483647 ? 2147483647 : v < -2147483647 - 1 ? -2147483647 - 1 : v;
+        }
+        v = ((int64_t)i->q << 16) - v;
+        v = v > 2147483647 ? 2147483647 : v < -2147483647 - 1 ? -2147483647 - 1 : v;
+        mc_dq_t s = {(frac16)(v >> 16), i->d};  /* q first: q priority */
+        mc_dqlimit(&s, c->imax);
+        i->q = s.d;
+        i->d = s.q;
+        c->ilim = i->d < 0 ? (frac16)-i->d : i->d;
+        c->fault = 1;
+    } else {
+        int32_t l = (int32_t)c->ilim + c->rr;
+        c->ilim = l > c->imax ? c->imax : (frac16)l;
+        i->d = i->d > c->ilim ? c->ilim : i->d < -c->ilim ? (frac16)-c->ilim : i->d;
+        mc_dqlimit(i, c->imax);
+        c->fault = 0;
+    }
+    return c->fault;
 }

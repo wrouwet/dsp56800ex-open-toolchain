@@ -6829,6 +6829,111 @@ ls_int:
         move.w  A1,Y0
         rts
 
+; int16_t mc_lvrt_asm(mc_lvrt_t *c, frac16 u, mc_dq_t *i)
+; mc_lvrt_t, word offsets: 0 un, 1 db, 2 k, 3 sh, 4 imax, 5 rr, 6 ilim,
+; 7 fault. The circle limit is mc_dqlimit_asm's on two pointers (lv_lim),
+; so the fault branch can give q the priority.
+mc_lvrt_asm:
+        lsra    R2
+        lsra    R3
+        move.w  Y0,A
+        move.w  X:(R2),B                ; un
+        sub     B,A
+        move.w  A,X0                    ; dv, saturated
+        move.w  X0,A
+        abs     A
+        move.w  A,Y1                    ; |dv|, saturated
+        move.w  X:(R2+1),B              ; db
+        cmp.w   Y1,B
+        bge     lv_ok
+        move.w  X0,A
+        tst     A
+        blt     lv_neg
+        sub     B,A                     ; e = dv - db
+        bra     lv_e
+lv_neg:
+        add     B,A                     ; e = dv + db
+lv_e:
+        move.w  A1,Y0
+        move.w  X:(R2+2),Y1             ; k
+        mpy     Y0,Y1,A                 ; 2 k e
+        move.w  X:(R2+3),Y1             ; sh
+        tst.w   Y1
+        ble     lv_sh0
+lv_shl:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     lv_shl
+lv_sh0:
+        move.w  X:(R3+1),B              ; q
+        sub     A,B
+        sat     B,B
+        move.w  B1,Y0
+        move.w  Y0,X:(R3+1)
+        adda    #1,R3,R0                ; q first
+        tfra    R3,R1
+        move.w  X:(R2+4),Y0             ; imax
+        jsr     lv_lim
+        move.w  X:(R3),A
+        abs     A                       ; |d| <= imax
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+6)             ; ilim
+        move.w  #1,Y0
+        move.w  Y0,X:(R2+7)
+        rts
+lv_ok:
+        move.w  X:(R2+6),A              ; ilim
+        move.w  X:(R2+5),B              ; rr
+        add     B,A
+        move.w  X:(R2+4),B              ; imax
+        cmp     B,A
+        tgt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+6)
+        tfr     A,B                     ; ilim
+        move.w  X:(R3),A                ; d
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R3)
+        tfra    R3,R0                   ; d first
+        adda    #1,R3,R1
+        move.w  X:(R2+4),Y0             ; imax
+        jsr     lv_lim
+        clr.w   Y0
+        move.w  Y0,X:(R2+7)
+        rts
+; X:(R0) clamped to [-Y0, Y0], then X:(R1) to +/- sqrt(Y0^2 - X:(R0)^2);
+; uses A, B, X0, Y0, Y1 (mc_sqrt_asm leaves the R registers alone).
+lv_lim:
+        move.w  X:(R0),A
+        move.w  Y0,B
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y1
+        move.w  Y1,X:(R0)
+        mpy     Y0,Y0,B                 ; 2 max^2
+        mac     -Y1,Y1,B                ; 2 (max^2 - p^2), >= 0
+        tfr     B,A
+        jsr     mc_sqrt_asm             ; Y0 = limit
+        move.w  X:(R1),A
+        move.w  Y0,B
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R1)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
