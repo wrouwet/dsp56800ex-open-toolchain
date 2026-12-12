@@ -1,4 +1,5 @@
-/* Hall sensor angle and speed, sensorless BLDC commutation (see mclib.h). */
+/* Hall sensor angle and speed, sensorless BLDC commutation, SRM commutation
+ * and current chopping (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_hall(mc_hall_t *h, int16_t code)
@@ -97,4 +98,25 @@ comm:
     b->cnt = 0;
     b->zc = 0;
     return 1;
+}
+
+int16_t mc_srm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref)
+{
+    static const uint16_t sh3[3] = {0, 21845, 43690};
+    const frac16 ik[3] = {i->a, i->b, i->c};
+    uint16_t w = (uint16_t)((uint16_t)c->off - (uint16_t)c->on);
+    int16_t g = 0;
+    for (int16_t k = 0; k < 3; k++) {
+        uint16_t d = (uint16_t)((uint16_t)theta - sh3[k] - (uint16_t)c->on);
+        int16_t on = (c->g >> k) & 1;
+        if (d >= w)
+            on = 0;
+        else if (ik[k] < (int32_t)iref - c->h)
+            on = 1;
+        else if (ik[k] > (int32_t)iref + c->h)
+            on = 0;
+        g |= on << k;
+    }
+    c->g = g;
+    return g;
 }

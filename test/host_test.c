@@ -4556,6 +4556,77 @@ int main(void)
         if (bad || secbad || frms > 0.01 || fabs(tsum[0] / cnt[0]) > 0.01 || fabs(tsum[1] / cnt[1]) > 0.01 || temax > 0.03)
             fail = 1;
     }
+    /* srm: random inputs against the definition; then a 3-phase SRM with
+     * L = 0.1 + 0.25 (1 - cos theta_k) (aligned at pi), flux linkage
+     * driven by +-0.0015 per sample (asymmetric bridge, hard chopping,
+     * current >= 0),
+     * 800 samples per electrical cycle, iref 0.5, h 0.02, window -0.1 ..
+     * 0.75: the mean torque 0.5 i^2 dL/dtheta, the current band while
+     * chopping, gates outside the window; and the window moved by pi
+     * (generating, negative torque). */
+    {
+        long bad = 0;
+        uint32_t s = 8135;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        static const unsigned sh3[3] = {0, 21845, 43690};
+        for (int k = 0; k < 300000; k++) {
+            mc_srm_t c = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & ((k & 1) ? 0x7fff : 0x3ff)), (int16_t)(PLCG() & 7)};
+            mc_3ph_t i = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+            frac16 th = (frac16)PLCG(), ir = (frac16)PLCG();
+            if (k & 2)
+                i.a = (frac16)(ir + (PLCG() & 0x7ff) - 1024), i.b = (frac16)(ir + (PLCG() & 0x7ff) - 1024),
+                i.c = (frac16)(ir + (PLCG() & 0x7ff) - 1024);
+            int old = c.g, g = 0;
+            int16_t r = mc_srm(&c, &i, th, ir);
+            const frac16 ik[3] = {i.a, i.b, i.c};
+            for (int p = 0; p < 3; p++) {
+                unsigned d = ((unsigned)(uint16_t)th - sh3[p] - (uint16_t)c.on) & 0xffff;
+                unsigned w = ((unsigned)(uint16_t)c.off - (uint16_t)c.on) & 0xffff;
+                int on = (old >> p) & 1;
+                on = d >= w ? 0 : ik[p] < ir - c.h ? 1 : ik[p] > ir + c.h ? 0 : on;
+                g |= on << p;
+            }
+            bad += r != g || c.g != g;
+        }
+#undef PLCG
+        double tq[2], imax = 0, imin = 1;
+        long outside = 0, sw = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_srm_t c = {(frac16)(run ? 29491 : -3277), (frac16)(run ? -8192 : 24576), 655, 0};
+            double psi[3] = {0, 0, 0}, cur[3] = {0, 0, 0}, tsum = 0;
+            int prevg = 0;
+            for (int n = 0; n < 16000; n++) {
+                double th = 2 * M_PI * n / 800;
+                mc_3ph_t i = {FRAC16(cur[0]), FRAC16(cur[1]), FRAC16(cur[2])};
+                int16_t thq = (int16_t)(uint16_t)lrint(fmod(th, 2 * M_PI) / M_PI * 32768);
+                int g = mc_srm(&c, &i, thq, 16384);
+                sw += __builtin_popcount((unsigned)(g ^ prevg)), prevg = g;
+                for (int p = 0; p < 3; p++) {
+                    double tk = th - p * 2 * M_PI / 3;
+                    double rel = fmod(fmod(tk, 2 * M_PI) + 2 * M_PI, 2 * M_PI) / M_PI;      /* 0 .. 2 */
+                    double lo = c.on / 32768.0, hi = c.off / 32768.0, rr = fmod(rel - lo + 4, 2), ww = fmod(hi - lo + 4, 2);
+                    int inwin = rr < ww;
+                    if (((g >> p) & 1) && !inwin)
+                        outside++;
+                    if (run == 0 && inwin && rr > 0.25 && n > 800)
+                        imax = fmax(imax, cur[p]), imin = fmin(imin, cur[p]);
+                    tsum += 0.5 * cur[p] * cur[p] * 0.25 * sin(tk);
+                    double v = ((g >> p) & 1) ? 1 : cur[p] > 0 ? -1 : 0;
+                    psi[p] += v * 0.0015;
+                    if (psi[p] < 0)
+                        psi[p] = 0;
+                    double L2 = 0.1 + 0.25 * (1 - cos(tk + 2 * M_PI / 800));
+                    cur[p] = psi[p] / L2;
+                }
+            }
+            tq[run] = tsum / 16000;
+        }
+        printf("%-14s %ld mismatches (300k random); SRM iref 0.5, h 0.02: mean torque %+.4f motoring, %+.4f with the "
+               "window moved by pi; chopping current %.3f .. %.3f, %ld gates outside the window, %.3f gate changes per "
+               "sample\n", "srm", bad, tq[0], tq[1], imin, imax, outside, sw / 32000.0);
+        if (bad || tq[0] < 0.005 || tq[1] > -0.005 || imax > 0.54 || imin < 0.46 || outside)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

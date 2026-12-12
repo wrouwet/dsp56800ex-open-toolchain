@@ -1844,6 +1844,25 @@ int main(void)
     row("dtcv", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t i = 0; i < N; i++) {
+            mc_srm_t cc1 = {rnd(), rnd(), (frac16)(rnd() & ((i & 1) ? 0x7fff : 0x3ff)), (int16_t)(rnd() & 7)}, ca1;
+            mc_3ph_t ip = {rnd(), rnd(), rnd()};
+            frac16 th = rnd(), ir = rnd();
+            if (i & 2)
+                ip.a = (frac16)(ir + (rnd() & 0x7ff) - 1024), ip.b = (frac16)(ir + (rnd() & 0x7ff) - 1024),
+                ip.c = (frac16)(ir + (rnd() & 0x7ff) - 1024);
+            ca1 = cc1;
+            cmp16(mc_srm(&cc1, &ip, th, ir), ASM(mc_srm)(&ca1, &ip, th, ir));
+            cmp16(cc1.g, ca1.g);
+        }
+        mc_srm_t c1 = {-3277, 24576, 655, 1}, c2 = c1;
+        mc_3ph_t ip = {16000, 300, 9000};
+        TIME(sink = mc_srm(&c1, &ip, 5000, 16384), cc);
+        TIME(sink = ASM(mc_srm)(&c2, &ip, 5000, 16384), ca);
+    }
+    row("srm", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {

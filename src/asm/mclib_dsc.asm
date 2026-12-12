@@ -5678,6 +5678,68 @@ dtc_out:
         move.w  X:(R0),Y0
         rts
 
+; int16_t mc_srm_asm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref)
+; mc_srm_t, word offsets: 0 on, 1 off, 2 h, 3 g. Y0 = theta - on, X0 = w;
+; the band is saturated to 16 bits (same decisions); frame X:(SP) the new
+; gates (g is read for the old ones), (SP-1) iref - h, (SP-2) iref + h.
+mc_srm_asm:
+        lsra    R2
+        lsra    R3
+        adda    #4,SP
+        move.w  #0,X:(SP)
+        move.w  X:(R2+2),X0             ; h
+        move.w  Y1,A
+        sub     X0,A
+        move.w  A,X:(SP-1)              ; iref - h, saturated
+        move.w  Y1,A
+        add     X0,A
+        move.w  A,X:(SP-2)              ; iref + h, saturated
+        sub.w   X:(R2),Y0               ; theta - on
+        move.w  X:(R2+1),X0
+        sub.w   X:(R2),X0               ; w
+        move.w  Y0,Y1
+        cmp.w   X0,Y1
+        bcc     srm_n0                 ; d >= w (unsigned)
+        move.w  X:(R3),B
+        cmp.w   X:(SP-1),B
+        blt     srm_y0
+        cmp.w   X:(SP-2),B
+        bgt     srm_n0
+        brclr   #1,X:(R2+3),srm_n0
+srm_y0:
+        bfset   #1,X:(SP)
+srm_n0:
+        move.w  Y0,Y1
+        sub.w   #21845,Y1
+        cmp.w   X0,Y1
+        bcc     srm_n1                 ; d >= w (unsigned)
+        move.w  X:(R3+1),B
+        cmp.w   X:(SP-1),B
+        blt     srm_y1
+        cmp.w   X:(SP-2),B
+        bgt     srm_n1
+        brclr   #2,X:(R2+3),srm_n1
+srm_y1:
+        bfset   #2,X:(SP)
+srm_n1:
+        move.w  Y0,Y1
+        sub.w   #-21846,Y1
+        cmp.w   X0,Y1
+        bcc     srm_n2                 ; d >= w (unsigned)
+        move.w  X:(R3+2),B
+        cmp.w   X:(SP-1),B
+        blt     srm_y2
+        cmp.w   X:(SP-2),B
+        bgt     srm_n2
+        brclr   #4,X:(R2+3),srm_n2
+srm_y2:
+        bfset   #4,X:(SP)
+srm_n2:
+        move.w  X:(SP),Y0
+        move.w  Y0,X:(R2+3)
+        suba    #4,SP
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

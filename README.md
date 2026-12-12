@@ -98,6 +98,7 @@ Built and tested with the open toolchain
 | `mc_fsbb` | four-switch buck-boost duty split: one ratio vo / vin over both legs, buck leg up to dmax with the boost leg at its bootstrap minimum dmin, then boost with the buck leg at dmax; no step at the mode change |
 | `mc_fcbal` | flying capacitor balancing for a 3-level flying capacitor leg: outer and inner duties d +- clamp(kb (vfc - vo / 2) >> sh), sign by the current direction |
 | `mc_dtcv` | direct torque control vector selection: flux (2-level) and torque (3-level) hysteresis, flux sector without atan2, Takahashi switching table, zero vector with one leg change |
+| `mc_srm` | switched reluctance motor commutation and current chopping: per-phase conduction window [on, off) on the electrical angle, hysteresis band around iref inside it |
 | `mc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
 | `mc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
 | `mc_dabeps` | dual active bridge extended phase shift: inner shift on the higher-voltage bridge matched to the voltage ratio, outer shift for the power (both power regions), lower circulating current at voltage mismatch |
@@ -240,6 +241,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | fsbb | 496 | 168 |
 | fcbal | 116 | 84 |
 | dtcv | 240 | 180 |
+| srm | 148 | 105 |
 | ttpfc | 107 | 86 |
 | dab_phase | 384 | 308 |
 | dabeps | 779 | 444 |
@@ -369,6 +371,7 @@ host):
 | fsbb | exact against the definition (300k random inputs); dmax 0.9, dmin 0.05 over vin 0.2 .. 1 and vo 0.02 .. 1: duties within 1.99 vo LSB of the exact split, limits kept, 17 mode changes with steps at most 2.4x the slope 1 / vin; inductor current at M = 1 is 0.56 of one duty on both legs |
 | fcbal | exact against the definition (300k random inputs); cycle-averaged 3-level FC boost, kb 0.5: vfc from 0.2 settles on vo / 2 for both current directions; a 0.5 % outer duty error leaves 0.005 instead of walking the capacitor to the rail |
 | dtcv | exact against the definition (300k random inputs), sector matches the angle (away from the boundaries); PMSM DTC with flux 0.6 and torque +-0.1, bands 0.005: flux rms error 0.0040, torque mean error -0.0024, peak 0.0060 |
+| srm | exact against the definition (300k random inputs); 3-phase SRM model (L 0.1 .. 0.6, hard chopping), iref 0.5, h 0.02: chopping current 0.466 .. 0.527, no gate outside the window, mean torque +0.028 motoring and -0.024 with the window moved by pi |
 | ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
 | dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
 | dabeps | exact against the definition (64 voltage ratios x 21846 powers); power of the returned D1, D2 (closed forms checked against a waveform simulation) within 8.4 LSB of p; m 0.5, p 0.1: rms inductor current 47 % lower than single phase shift (0.0382 vs 0.0727) |

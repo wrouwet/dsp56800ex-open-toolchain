@@ -2178,6 +2178,25 @@ typedef struct {
 frac16 mc_hall(mc_hall_t *h, int16_t code);
 frac16 mc_hall_asm(mc_hall_t *h, int16_t code);
 
+/* Switched reluctance motor commutation and current chopping (Microchip,
+ * Infineon and TI SRM application notes): each phase k of a 3-phase SRM
+ * conducts while its electrical angle theta - k 21845 (120 degrees apart)
+ * lies in the window [on, off) (wrapping), and inside it a hysteresis
+ * band keeps the current at iref (hard chopping):
+ *   d = (uint16)(theta - k 21845 - on),  w = (uint16)(off - on),
+ *   d >= w:              gate k off,
+ *   i_k < iref - h:      on,   i_k > iref + h:  off,   else kept,
+ * returns the gates (bit 0 a, 1 b, 2 c), also kept in g. Angles in Q15
+ * (1.0 = pi; theta 0 = the unaligned position of phase a, rising
+ * inductance from there to 32767). h >= 0. Word offsets: 0 on, 1 off, 2 h,
+ * 3 g. */
+typedef struct {
+    frac16 on, off, h;
+    int16_t g;
+} mc_srm_t;
+int16_t mc_srm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref);
+int16_t mc_srm_asm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref);
+
 /* Sensorless six-step (trapezoidal) BLDC commutation from the back EMF
  * zero crossing (NXP, Microchip and TI BLDC application notes). In step s
  * (0..5) the phase mc_bldc_float[s] (0 a, 1 b, 2 c: a c b a c b) floats;
