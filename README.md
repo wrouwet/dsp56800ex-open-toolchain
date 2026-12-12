@@ -41,6 +41,7 @@ Built and tested with the open toolchain
 | `mc_ramp` | rate limiter with separate up and down steps |
 | `mc_framp` | flex ramp (GFLIB_FlexRamp): reaches each new target in n calls, step computed once per target change, steepest step limited |
 | `mc_scurve` | jerk-limited S-curve ramp (ST MC SDK S-curve profiles): acceleration changes by at most j per call and is limited, braking planned from the closed-form stopping distance so the target is reached without overshoot; a target that cannot be met is passed and approached again |
+| `mc_zvd` | input shaper (ZV / ZVD): the command as impulses half a damped resonance period apart, cancelling residual vibration of a lightly damped load |
 | `mc_refgen` | reference generator (TI DCL REFGEN): static, sine, square, saw, triangle, pulse and three-phase sine, amplitude ramp, offset |
 | `mc_foldback` | foldback: a limit derated linearly above a threshold (temperature, speed, bus voltage), with a floor |
 | `mc_vhz` | V/f profile with low-speed boost and angle integration (induction motor scalar control) |
@@ -183,6 +184,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ramp | 49 | 39 |
 | framp | 659 | 600 |
 | scurve | 674 | 187 |
+| zvd | 180 | 76 |
 | refgen (sine) | 391 | 214 |
 | foldback | 39 | 39 |
 | vhz | 351 | 76 |
@@ -405,6 +407,7 @@ host):
 | jid | exact against the definition (200k random states, phase ends included); simulated drive with load torque, friction and +-4 LSB speed noise: J = 1000, 2000, 4000 estimated within 0.05 % |
 | framp | exact against the definition (300k random inputs and states); a step reached in exactly n = 1000 calls, in 1844 = ceil(d / imax) with the step limited, and n calls after a target change half way. Cycles: target changing on every call, so each call divides (32 bits by 16) |
 | scurve | exact against the definition (300k random consistent states, braking distance from its closed form); a step 0 to 0.9 from rest with nmax 100, j 20000 lands after 1066 calls, the ideal dv / amax + nmax, with no overshoot, every acceleration change within j (the landing within 2 j) and max acceleration nmax j; a target reversed half way settles after 1022 calls and one moved just ahead of the fast state after 209, with the same jerk bound |
+| zvd | exact against the definition (300 x 1000 random); step into a resonance with zeta 0.05: residual vibration 62.4 % unshaped, 0.01 % with ZV or ZVD; with the resonance 20 % off ZV 21.9 %, ZVD 7.0 % |
 | refgen | exact against the definition (300k random, every mode); sine ramping to 0.8 at 40 LSB per call reaches it after 656 calls, frequency and peak (26213 for 26214) as set; three-phase outputs sum to within 8 LSB |
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |

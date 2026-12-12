@@ -4627,6 +4627,56 @@ int main(void)
         if (bad || tq[0] < 0.005 || tq[1] > -0.005 || imax > 0.54 || imin < 0.46 || outside)
             fail = 1;
     }
+    /* zvd: random inputs against the definition (buffer model); then a
+     * step of 0.5 into a resonant load (zeta 0.05, half damped period
+     * d = 50 samples): residual vibration after the move unshaped, ZV,
+     * ZVD, and with the resonance 20 % off. */
+    {
+        long bad = 0;
+        uint32_t s = 9136;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300; r++) {
+            int d = 1 + (PLCG() & ((r & 1) ? 63 : 3));
+            mc_zvd_t c = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (int16_t)d, 0};
+            frac16 buf[128] = {0};
+            static frac16 hist[1200];
+            for (int n = 0; n < 1000; n++) {
+                frac16 x = (frac16)PLCG();
+                hist[n] = x;
+                frac16 y = mc_zvd(&c, buf, x);
+                long x1 = n >= d ? hist[n - d] : 0, x2 = n >= 2 * d ? hist[n - 2 * d] : 0;
+                long long t = 2 * ((long long)c.a0 * x + (long long)c.a1 * x1 + (long long)c.a2 * x2);
+                long e = (long)floor(t / 65536.0);
+                e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+                bad += y != e;
+            }
+        }
+#undef PLCG
+        double z = 0.05, K = exp(-z * M_PI / sqrt(1 - z * z)), res[5];
+        frac16 cz[2][3] = {{FRAC16(1 / (1 + K)), FRAC16(K / (1 + K)), 0},
+                           {FRAC16(1 / ((1 + K) * (1 + K))), FRAC16(2 * K / ((1 + K) * (1 + K))), FRAC16(K * K / ((1 + K) * (1 + K)))}};
+        for (int r = 0; r < 5; r++) {   /* unshaped, ZV, ZVD, ZV 20 % off, ZVD 20 % off */
+            int sh = r == 0 ? -1 : (r - 1) % 2;
+            double wn = M_PI / (50 * sqrt(1 - z * z)) * (r >= 3 ? 1.2 : 1), y = 0, v = 0, rmax = 0;
+            mc_zvd_t c = {sh < 0 ? 32767 : cz[sh][0], sh < 0 ? 0 : cz[sh][1], sh < 0 ? 0 : cz[sh][2], 50, 0};
+            frac16 buf[100] = {0};
+            for (int n = 0; n < 600; n++) {
+                double u = mc_zvd(&c, buf, n >= 10 ? 16384 : 0) / 32768.0;
+                for (int k = 0; k < 20; k++) {
+                    double a = -2 * z * wn * v - wn * wn * (y - u);
+                    v += a / 20, y += v / 20;
+                }
+                if (n >= 120)
+                    rmax = fmax(rmax, fabs(y - u));
+            }
+            res[r] = rmax / 0.5;
+        }
+        printf("%-14s %ld mismatches (300 x 1000 random); resonance zeta 0.05: residual vibration %.1f %% unshaped, ZV "
+               "%.2f %%, ZVD %.2f %%; resonance 20 %% off: ZV %.1f %%, ZVD %.1f %%\n", "zvd", bad, 100 * res[0],
+               100 * res[1], 100 * res[2], 100 * res[3], 100 * res[4]);
+        if (bad || res[1] > 0.02 || res[2] > 0.02 || res[4] > res[3] || res[0] < 0.3)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

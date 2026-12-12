@@ -502,6 +502,24 @@ typedef struct {
 frac16 mc_scurve(mc_scurve_t *c, frac16 target);
 frac16 mc_scurve_asm(mc_scurve_t *c, frac16 target);
 
+/* Input shaper (ZV / ZVD command shaping for servo drives, as in TI's and
+ * ST's servo references and the drive vendors' vibration suppression):
+ * the command is split into impulses half a damped period of the load's
+ * resonance apart, which cancel the residual vibration,
+ *   x1 = x[n - d], x2 = x[n - 2d]       (buf, 2d words, circular),
+ *   y  = sat16(floor((2 a0 x + 2 a1 x1 + 2 a2 x2) / 2^16)),
+ * with K = exp(-zeta pi / sqrt(1 - zeta^2)): ZV a0 = 1 / (1 + K),
+ * a1 = K / (1 + K), a2 = 0; ZVD a0 = 1 / (1 + K)^2, a1 = 2K / (1 + K)^2,
+ * a2 = K^2 / (1 + K)^2 (more robust to frequency error, twice the delay).
+ * d = pi / (wd Ts), 1 .. 16383. The caller clears buf and idx. Word
+ * offsets: 0 a0, 1 a1, 2 a2, 3 d, 4 idx. */
+typedef struct {
+    frac16 a0, a1, a2;
+    int16_t d, idx;
+} mc_zvd_t;
+frac16 mc_zvd(mc_zvd_t *c, frac16 *buf, frac16 x);
+frac16 mc_zvd_asm(mc_zvd_t *c, frac16 *buf, frac16 x);
+
 /* Reference generator (TI DCL's REFGEN): test and commissioning
  * waveforms from a 16-bit phase p (one period per 2^16), with the
  * amplitude ramped toward atgt by arate per call (arate >= 0):

@@ -5740,6 +5740,43 @@ srm_n2:
         suba    #4,SP
         rts
 
+; frac16 mc_zvd_asm(mc_zvd_t *c, frac16 *buf, frac16 x)
+; mc_zvd_t, word offsets: 0 a0, 1 a1, 2 a2, 3 d, 4 idx. B1 = 2d while the
+; indices move, then the coefficients; the 36-bit sum saturates on the
+; final move.
+mc_zvd_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+3),Y1             ; d
+        move.w  Y1,B
+        add     Y1,B                    ; 2d
+        move.w  X:(R2+4),A              ; idx
+        move.w  A1,N
+        move.w  X:(R3+N),X0             ; x2
+        move.w  Y0,X:(R3+N)
+        inc.w   A
+        cmp     B,A
+        blt     zvd_i
+        clr     A
+zvd_i:
+        move.w  A1,X:(R2+4)
+        move.w  N,A
+        add     Y1,A                    ; idx + d
+        cmp     B,A
+        blt     zvd_j
+        sub     B,A
+zvd_j:
+        move.w  A1,N
+        move.w  X:(R3+N),Y1             ; x1
+        move.w  X:(R2),B                ; a0
+        mpy     Y0,B1,A
+        move.w  X:(R2+1),B              ; a1
+        mac     Y1,B1,A
+        move.w  X:(R2+2),B              ; a2
+        mac     X0,B1,A
+        move.w  A,Y0                    ; saturated
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

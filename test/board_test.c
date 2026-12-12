@@ -338,6 +338,25 @@ int main(void)
     row("scurve", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        static frac16 bc[64], ba[64];
+        for (int16_t r = 0; r < 8; r++) {
+            int16_t d = 1 + (rnd() & ((r & 1) ? 31 : 3));
+            mc_zvd_t cc1 = {rnd(), rnd(), rnd(), d, 0}, ca1 = cc1;
+            for (int16_t k = 0; k < 64; k++)
+                bc[k] = ba[k] = 0;
+            for (int16_t n = 0; n < N; n++) {
+                frac16 x = rnd();
+                cmp16(mc_zvd(&cc1, bc, x), ASM(mc_zvd)(&ca1, ba, x));
+            }
+            cmp16(cc1.idx, ca1.idx);
+        }
+        mc_zvd_t c1 = {10000, 15000, 7000, 32, 5}, c2 = c1;
+        TIME(sink = mc_zvd(&c1, bc, 16384), cc);
+        TIME(sink = ASM(mc_zvd)(&c2, ba, 16384), ca);
+    }
+    row("zvd", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_refgen_t gc = {1, 131, 26214, 40, 0, 8192, 0, 0, 0, 0, 0}, ga = gc;
         for (int16_t i = 0; i < N; i++) {
             cmp16(mc_refgen(&gc), ASM(mc_refgen)(&ga));

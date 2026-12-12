@@ -1,5 +1,5 @@
 /* Ramp, flex ramp, S-curve ramp, reference generator, foldback, V/f profile, exponential and plain moving average, inertia
- * identification (see mclib.h). */
+ * identification, input shaper (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_revup(mc_revup_t *r)
@@ -224,4 +224,16 @@ frac16 mc_refgen(mc_refgen_t *g)
     g->y1 = rg_y(g, w);
     g->p = (uint16_t)(p + (uint16_t)g->freq);
     return g->y1;
+}
+
+frac16 mc_zvd(mc_zvd_t *c, frac16 *buf, frac16 x)
+{
+    int16_t n2 = 2 * c->d, i1 = c->idx + c->d;
+    if (i1 >= n2)
+        i1 -= n2;
+    frac16 x2 = buf[c->idx], x1 = buf[i1];
+    buf[c->idx] = x;
+    c->idx = c->idx + 1 >= n2 ? 0 : c->idx + 1;
+    int64_t s = 2 * ((int64_t)mc_mul(c->a0, x) + mc_mul(c->a1, x1) + mc_mul(c->a2, x2)) >> 16;
+    return (frac16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
 }
