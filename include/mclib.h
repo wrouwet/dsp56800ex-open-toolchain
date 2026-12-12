@@ -2063,6 +2063,35 @@ typedef struct {
 int16_t mc_lvrt(mc_lvrt_t *c, frac16 u, mc_dq_t *i);
 int16_t mc_lvrt_asm(mc_lvrt_t *c, frac16 u, mc_dq_t *i);
 
+/* Current ripple counting for brushed DC motors (sensorless position of
+ * window-lift and seat drives; Infineon, NXP and ST application notes):
+ * every commutation leaves a ripple in the current, and the pulses are
+ * counted with a plausibility window on the last period:
+ *   m = m + ((i 2^16 - m) >> sh)  (DC level),  x = sat16(i - (m >> 16)),
+ *   since = min(since + 1, 32767),
+ *   st 0 and x > h: st = 1, a pulse if since >= tmin and since >= tlast >> 2
+ *       (tlast = since > tmax ? 0 : since, since = 0, nseq = 0);
+ *   st 1 and x < -h: st = 0;
+ *   no pulse, tlast > 0, nseq < nmax and since > tlast + (tlast >> 1): a
+ *       missed pulse (since -= tlast, nseq += 1, nins = min(nins + 1,
+ *       32767));
+ *   each pulse: pos += dir (16 bits, wraps).  Returns pos.
+ * The blanking at a quarter of the last period lets the count recover
+ * from a lock on every other pulse (the next true pulse comes at half of
+ * tlast); a gap longer than tmax (start-up, standstill) leaves the period
+ * unknown, and at most nmax pulses are inserted per gap. dir is +1 / -1
+ * from the drive direction. sh 0..15, h >= 0, 0 <= nmax. Word offsets:
+ * 0 m (long), 2 sh, 3 h, 4 tmin, 5 tmax, 6 nmax, 7 st, 8 since, 9 tlast,
+ * 10 nseq, 11 pos, 12 nins. */
+typedef struct {
+    frac32 m;
+    int16_t sh;
+    frac16 h;
+    int16_t tmin, tmax, nmax, st, since, tlast, nseq, pos, nins;
+} mc_ripcnt_t;
+int16_t mc_ripcnt(mc_ripcnt_t *c, frac16 i, int16_t dir);
+int16_t mc_ripcnt_asm(mc_ripcnt_t *c, frac16 i, int16_t dir);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

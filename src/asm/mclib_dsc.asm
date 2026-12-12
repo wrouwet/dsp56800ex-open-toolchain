@@ -6934,6 +6934,96 @@ lv_lim:
         move.w  Y0,X:(R1)
         rts
 
+; int16_t mc_ripcnt_asm(mc_ripcnt_t *c, frac16 i, int16_t dir)
+; mc_ripcnt_t, word offsets: 0 m (long), 2 sh, 3 h, 4 tmin, 5 tmax,
+; 6 nmax, 7 st, 8 since, 9 tlast, 10 nseq, 11 pos, 12 nins. The DC filter
+; difference runs in 36 bits; since > 1.5 tlast compares against the
+; exact half in A0.
+mc_ripcnt_asm:
+        lsra    R2
+        move.w  Y0,A
+        move.l  X:(R2),B                ; m
+        sub     B,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,X0                   ; m >> 16
+        move.w  Y0,B
+        sub     X0,B
+        move.w  B,X0                    ; x, saturated
+        move.w  X:(R2+8),Y0             ; since
+        cmp.w   #32767,Y0
+        beq     rp_s
+        inc.w   Y0
+rp_s:
+        move.w  X:(R2+3),B              ; h
+        move.w  X:(R2+7),A              ; st
+        tst     A
+        bne     rp_hi
+        cmp.w   X0,B
+        bge     rp_miss                 ; x <= h
+        move.w  #1,X:(R2+7)
+        move.w  X:(R2+4),B              ; tmin
+        cmp.w   Y0,B
+        bgt     rp_miss
+        move.w  X:(R2+9),A              ; tlast
+        asr     A
+        asr     A
+        move.w  A1,B                    ; tlast >> 2
+        cmp.w   Y0,B
+        bgt     rp_miss
+        move.w  X:(R2+5),B              ; tmax
+        cmp.w   Y0,B
+        blt     rp_unk                  ; since > tmax
+        move.w  Y0,X:(R2+9)             ; tlast = since
+        bra     rp_p
+rp_unk:
+        move.w  #0,X:(R2+9)
+rp_p:
+        clr.w   Y0
+        move.w  #0,X:(R2+10)            ; nseq
+        bra     rp_step
+rp_hi:
+        neg     B                       ; -h
+        cmp.w   X0,B
+        ble     rp_miss                 ; x >= -h
+        move.w  #0,X:(R2+7)
+rp_miss:
+        move.w  X:(R2+9),A              ; tlast
+        tst     A
+        ble     rp_done
+        move.w  X:(R2+10),X0            ; nseq
+        move.w  X:(R2+6),B              ; nmax
+        cmp.w   X0,B
+        ble     rp_done
+        tfr     A,B
+        asr     A
+        add     B,A                     ; 1.5 tlast
+        move.w  Y0,B
+        cmp     A,B
+        ble     rp_done
+        move.w  X:(R2+9),A
+        move.w  Y0,B
+        sub     A,B
+        move.w  B1,Y0                   ; since -= tlast
+        inc.w   X0
+        move.w  X0,X:(R2+10)
+        move.w  X:(R2+12),X0            ; nins
+        cmp.w   #32767,X0
+        beq     rp_step
+        inc.w   X0
+        move.w  X0,X:(R2+12)
+rp_step:
+        move.w  X:(R2+11),A
+        add     Y1,A
+        move.w  A1,X:(R2+11)            ; pos += dir, wraps
+rp_done:
+        move.w  Y0,X:(R2+8)
+        move.w  X:(R2+11),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

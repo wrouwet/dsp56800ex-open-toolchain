@@ -5854,6 +5854,79 @@ int main(void)
             dd2 != 0 || fabs(qs + 0.1) > 0.0002 || nf != 2500 || ramp < 1100 || ramp > 1300)
             fail = 1;
     }
+    /* ripcnt: random inputs against the definition; then a brushed DC
+     * motor at 20 kHz: DC current with a start-up inrush (0.8 -> 0.3,
+     * 30 ms) and a load step, commutation ripple 0.03 with +-0.006
+     * noise, pulse rate ramping 0 -> 400 Hz, a 300 Hz plateau, down to 0,
+     * then the same in reverse (dir -1); three windows where the ripple
+     * drops to 15 % for two pulses. sh 5, h 0.01, tmin 20, tmax 2000
+     * (10 Hz), nmax 2. The count must end within one pulse of the true
+     * one each way. The hysteresis has to clear the noise: h 0.006
+     * (2 h = the noise peak to peak) counts 4 % too many, sh 7 loses
+     * pulses after the load step (the sweep that chose these is in the
+     * commit message). */
+    {
+        long bad = 0;
+        uint32_t s = 6363;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_ripcnt_t c = {(frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()), (int16_t)(PLCG() & 15), (frac16)(PLCG() & 0xfff),
+                             (int16_t)(PLCG() & 63), (int16_t)(PLCG() & 511), (int16_t)(PLCG() & 3), (int16_t)(PLCG() & 1),
+                             (int16_t)(PLCG() & 255), (int16_t)(PLCG() & 255), (int16_t)(PLCG() & 3), (int16_t)PLCG(),
+                             (int16_t)(PLCG() & 7)};
+            if ((r & 7) == 3)
+                c.since = 32766, c.nins = 32767, c.tmax = 32767;
+            if ((r & 7) == 5)
+                c.tlast = (int16_t)PLCG();
+            for (int n = 0; n < 100; n++) {
+                frac16 i = (frac16)((r & 2) ? PLCG() : (c.m >> 16) + ((n & 7) < 4 ? 300 : -300) + (PLCG() & 255) - 128);
+                int16_t dir = (int16_t)((r & 4) ? PLCG() : 1);
+                double m = c.m + floor(((double)i * 65536 - c.m) / ldexp(1, c.sh));
+                double x = fmin(32767, fmax(-32768, i - floor(m / 65536)));
+                int since = c.since < 32767 ? c.since + 1 : 32767, st = c.st, tl = c.tlast, ns = c.nseq, ni = c.nins, step = 0;
+                if (!st) {
+                    if (x > c.h) {
+                        st = 1;
+                        if (since >= c.tmin && since >= floor(tl / 4.0))
+                            tl = since > c.tmax ? 0 : since, since = 0, ns = 0, step = 1;
+                    }
+                } else if (x < -c.h)
+                    st = 0;
+                if (!step && tl > 0 && ns < c.nmax && since > tl + floor(tl / 2.0))
+                    since -= tl, ns++, ni = ni < 32767 ? ni + 1 : 32767, step = 1;
+                int pos = (int16_t)(uint16_t)(c.pos + (step ? dir : 0));
+                int y = mc_ripcnt(&c, i, dir);
+                bad += y != pos || c.pos != pos || c.m != m || c.st != st || c.since != since || c.tlast != tl || c.nseq != ns ||
+                       c.nins != ni;
+            }
+        }
+        mc_ripcnt_t c = {FRAC32(0.3), 5, FRAC16(0.01), 20, 2000, 2, 0, 32767, 0, 0, 0, 0};
+        double ph = 0, err[2] = {0, 0}, maxerr = 0;
+        int cnt[2] = {0, 0};
+        for (int run = 0; run < 2; run++) {
+            int dir = run ? -1 : 1, p0 = c.pos;
+            ph = 0;
+            for (int n = 0; n < 60000; n++) {
+                double t = n / 20000.0, f = t < 0.5 ? 800 * t : t < 1.5 ? 400 - 100 * fmin(1, (t - 0.5) * 10) : fmax(0, 300 - 300 * (t - 1.5) / 1.2);
+                ph += f / 20000;
+                double a = 0.03, idc = 0.3 + 0.5 * exp(-t / 0.03) + (t > 1 && t < 1.2 ? 0.1 : 0);
+                if ((ph > 50.3 && ph < 52.3) || (ph > 300.6 && ph < 302.4) || (ph > 600.2 && ph < 602.2))
+                    a *= 0.15;
+                double i = idc + a * cos(2 * M_PI * ph) + 0.006 * (PLCG() / 32768.0 - 1);
+                int16_t pos = mc_ripcnt(&c, FRAC16(i), (int16_t)dir);
+                double e = (pos - p0) * dir - ph;
+                if (t > 0.05 && fabs(e) > maxerr)
+                    maxerr = fabs(e);
+            }
+            cnt[run] = (c.pos - p0) * dir;
+            err[run] = cnt[run] - ph;
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); brushed DC motor, %.1f pulses each way: counted %d forward, %d reverse "
+               "(%d inserted), worst running error %.2f pulses\n", "ripcnt", bad, ph, cnt[0], cnt[1], c.nins, maxerr);
+        if (bad || fabs(err[0]) > 1.01 || fabs(err[1]) > 1.01 || maxerr > 1.6)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -2,7 +2,7 @@
  * stator resistance estimate, catch spin, stall detection, initial position
  * detection, load torque observer, open-phase detection, inductance,
  * resistance, flux and dead-time voltage identification, DC-link capacitor
- * monitor (see mclib.h). */
+ * monitor, brushed DC ripple counting (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 sat16(int32_t v)
@@ -394,4 +394,35 @@ frac16 mc_dtid(mc_dtid_t *m, frac16 i)
         }
     }
     return vo;
+}
+
+int16_t mc_ripcnt(mc_ripcnt_t *c, frac16 i, int16_t dir)
+{
+    int64_t d = ((int64_t)i << 16) - c->m;      /* 33 bits */
+    c->m = (frac32)(c->m + (d >> c->sh));
+    int32_t x = (int32_t)i - (c->m >> 16);
+    x = x > 32767 ? 32767 : x < -32768 ? -32768 : x;
+    int16_t since = c->since < 32767 ? c->since + 1 : 32767, step = 0;
+    if (!c->st) {
+        if (x > c->h) {
+            c->st = 1;
+            if (since >= c->tmin && since >= c->tlast >> 2) {
+                c->tlast = since > c->tmax ? 0 : since;
+                since = 0;
+                c->nseq = 0;
+                step = 1;
+            }
+        }
+    } else if (x < -c->h)
+        c->st = 0;
+    if (!step && c->tlast > 0 && c->nseq < c->nmax && since > (int32_t)c->tlast + (c->tlast >> 1)) {
+        since -= c->tlast;                      /* a missed pulse */
+        c->nseq++;
+        c->nins = c->nins < 32767 ? c->nins + 1 : 32767;
+        step = 1;
+    }
+    if (step)
+        c->pos = (int16_t)(uint16_t)((uint16_t)c->pos + (uint16_t)dir);
+    c->since = since;
+    return c->pos;
 }

@@ -2592,6 +2592,36 @@ int main(void)
     row("lvrt", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_ripcnt_t rc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15), (frac16)(rnd() & 0xfff),
+                              (int16_t)(rnd() & 63), (int16_t)(rnd() & 511), (int16_t)(rnd() & 3), (int16_t)(rnd() & 1),
+                              (int16_t)(rnd() & 255), (int16_t)(rnd() & 255), (int16_t)(rnd() & 3), rnd(), (int16_t)(rnd() & 7)},
+                        ra;
+            if ((r & 7) == 3)
+                rc.since = 32766, rc.nins = 32767, rc.tmax = 32767;
+            if ((r & 7) == 5)
+                rc.tlast = rnd();
+            ra = rc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 i = (r & 2) ? rnd() : (frac16)((rc.m >> 16) + ((n & 7) < 4 ? 300 : -300) + (rnd() & 255) - 128);
+                int16_t dir = (r & 4) ? rnd() : 1;
+                cmp16(mc_ripcnt(&rc, i, dir), ASM(mc_ripcnt)(&ra, i, dir));
+                cmp16((frac16)(rc.m >> 16), (frac16)(ra.m >> 16));
+                cmp16((frac16)rc.m, (frac16)ra.m);
+                cmp16(rc.st, ra.st);
+                cmp16(rc.since, ra.since);
+                cmp16(rc.tlast, ra.tlast);
+                cmp16(rc.nseq, ra.nseq);
+                cmp16(rc.nins, ra.nins);
+            }
+        }
+        mc_ripcnt_t r1 = {9830L << 16, 5, 328, 20, 2000, 2, 0, 30, 60, 0, 0, 0}, r2 = r1;
+        TIME(sink = mc_ripcnt(&r1, 10500, 1), cc);
+        TIME(sink = ASM(mc_ripcnt)(&r2, 10500, 1), ca);
+    }
+    row("ripcnt", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
