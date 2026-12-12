@@ -133,6 +133,7 @@ Built and tested with the open toolchain
 | `mc_qi_ce`, `mc_qi` | Qi wireless power transmitter control (WPC power transfer PID): each control error packet sets the coil current target ia (1 + ce / 128); per iteration PID with integral and output limits moves the operating point (frequency, duty or rail voltage) by sv PID, clamped |
 | `mc_leddim` | hybrid LED dimming: analog current at the top, PWM at a fixed current below it (less colour shift), analog again under the minimum pulse; optional b^2 perceptual curve; returns the current reference and the duty |
 | `mc_brown` | AC input brown-in / brown-out with hysteresis on the half-cycle peak (nh half cycles), zero crossings with a noise band, dropout flag after tdrop samples below vlow (ride on hold-up), line lost after tmax samples without a crossing |
+| `mc_sync` | synchronizing check (ANSI 25) and phase matching before an inverter or genset closes onto a live grid: frequency trim from the phase difference (clamped), close permit after the voltage, frequency and phase differences stay in their windows for n samples |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -295,6 +296,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | qi | 603 | 94 |
 | leddim | 424 | 90 |
 | brown | 168 | 116 |
+| sync | 212 | 105 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -426,6 +428,7 @@ host):
 | qi | exact against the definition (300k random, ce and iterations); closed loop with a resonant coil current vs frequency, ce every 20 iterations: within 2 % of the target after 11 packets from the highest frequency, load step 1.0 -> 0.7 recovered in 1 packet, last 20 packets within 0.31 % (ce resolution 1/128) |
 | leddim | exact against the definition (300k random); b^2 sweep over all codes (bt 0.3, dmin 0.02): light iref duty within 0.11 % of the command above 0.001, monotonic, largest step 0.00006, dimmest light 0.00003 against 0.02 for PWM alone at full current |
 | brown | exact against the definition (300k random); 50 Hz line at 20 kHz, +-0.01 noise: brown-in 15 ms after the peak reaches von, a sag to 0.5 ridden, brown-out 20 ms into a 0.4 sag, a 10 ms dropout flagged after 1.6 ms and ridden, line lost 30 ms into an outage, no false dropout flags; 58 zero crossings counted against 1154 without the noise band |
+| sync | exact against the definition (300k random); 10 kHz phase matching from 170 degrees with the trim limited to 0.5 Hz and +-2 LSB noise: close permit after 1.24 s, never with the true differences outside the windows, phase error 0.28 degrees at 4 s |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

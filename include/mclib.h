@@ -1895,6 +1895,28 @@ typedef struct {
 int16_t mc_brown(mc_brown_t *c, frac16 v);
 int16_t mc_brown_asm(mc_brown_t *c, frac16 v);
 
+/* Synchronizing check and phase matching before an inverter or a genset
+ * closes onto a live grid (sync-check relay, ANSI 25; the grid
+ * reconnection of grid-forming inverters). m holds the two PLL outputs,
+ * 0 ug, 1 fg, 2 thg (grid), 3 ui, 4 fi, 5 thi (own side), angles with
+ * 65536 = 2 pi:
+ *   eth  = thg - thi (wrapping),
+ *   trim = clamp(floor(kth eth / 2^15), +-fmax)   (add to the own
+ *          frequency command so the phase closes),
+ *   in   = sat16(|ug - ui|) <= dv, sat16(|fg - fi|) <= df,
+ *          sat16(|eth|) <= dth,
+ *   cnt  = in ? min(cnt + 1, 32767) : 0,  return cnt >= n (close permit).
+ * Word offsets: 0 dv, 1 df, 2 dth, 3 n, 4 kth, 5 fmax, 6 cnt, 7 trim. */
+typedef struct {
+    frac16 dv, df, dth;
+    int16_t n;
+    frac16 kth, fmax;
+    int16_t cnt;
+    frac16 trim;
+} mc_sync_t;
+int16_t mc_sync(mc_sync_t *c, const frac16 *m);
+int16_t mc_sync_asm(mc_sync_t *c, const frac16 *m);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

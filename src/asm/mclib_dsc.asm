@@ -6372,6 +6372,63 @@ br_ret:
 br_out:
         rts
 
+; int16_t mc_sync_asm(mc_sync_t *c, const frac16 *m)
+; mc_sync_t, word offsets: 0 dv, 1 df, 2 dth, 3 n, 4 kth, 5 fmax, 6 cnt,
+; 7 trim; m: 0 ug, 1 fg, 2 thg, 3 ui, 4 fi, 5 thi. The differences and
+; their magnitudes run in 36 bits and saturate once on the move.
+mc_sync_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R3+2),Y0             ; thg
+        move.w  X:(R3+5),X0             ; thi
+        sub     X0,Y0                   ; eth, wraps
+        move.w  X:(R2+4),X0             ; kth
+        mpy     X0,Y0,A
+        move.w  X:(R2+5),B              ; fmax
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,X0
+        move.w  X0,X:(R2+7)             ; trim
+        clr.w   Y1                      ; in = 0
+        move.w  Y0,A
+        abs     A
+        move.w  A,Y0                    ; |eth|, saturated
+        move.w  X:(R2+2),X0             ; dth
+        cmp.w   X0,Y0
+        bgt     sy_cnt
+        move.w  X:(R3),A                ; ug
+        move.w  X:(R3+3),X0             ; ui
+        sub     X0,A
+        abs     A
+        move.w  A,Y0
+        move.w  X:(R2),X0               ; dv
+        cmp.w   X0,Y0
+        bgt     sy_cnt
+        move.w  X:(R3+1),A              ; fg
+        move.w  X:(R3+4),X0             ; fi
+        sub     X0,A
+        abs     A
+        move.w  A,Y0
+        move.w  X:(R2+1),X0             ; df
+        cmp.w   X0,Y0
+        bgt     sy_cnt
+        move.w  X:(R2+6),Y1             ; cnt
+        cmp.w   #32767,Y1
+        beq     sy_cnt
+        inc.w   Y1
+sy_cnt:
+        move.w  Y1,X:(R2+6)             ; cnt
+        clr.w   Y0
+        move.w  X:(R2+3),X0             ; n
+        cmp.w   X0,Y1
+        blt     sy_out
+        move.w  #1,Y0
+sy_out:
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

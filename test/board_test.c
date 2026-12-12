@@ -2386,6 +2386,31 @@ int main(void)
     row("brown", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < N; r++) {
+            mc_sync_t sc = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 7), rnd(),
+                            (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15), 0},
+                      sa;
+            frac16 m[6];
+            for (int16_t k = 0; k < 6; k++)
+                m[k] = rnd();
+            if (r & 1)
+                for (int16_t k = 0; k < 3; k++)
+                    m[k + 3] = (frac16)(m[k] + (rnd() >> 6) - 512), sc.dv |= 0x400, sc.df |= 0x400, sc.dth |= 0x400;
+            if ((r & 15) == 3)
+                sc.cnt = 32767;
+            sa = sc;
+            cmp16(mc_sync(&sc, m), ASM(mc_sync)(&sa, m));
+            cmp16(sc.cnt, sa.cnt);
+            cmp16(sc.trim, sa.trim);
+        }
+        mc_sync_t s1 = {1638, 33, 1820, 1000, 590, 164, 10, 0}, s2 = s1;
+        static frac16 sm[6] = {29491, 16384, 1200, 29400, 16390, 1000};
+        TIME(sink = mc_sync(&s1, sm), cc);
+        TIME(sink = ASM(mc_sync)(&s2, sm), ca);
+    }
+    row("sync", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

@@ -5300,6 +5300,70 @@ int main(void)
             tdrop1 < 0 || tdrop1 > 0.003 || tlost < 0 || tlost > 0.05 || falsedrop)
             fail = 1;
     }
+    /* sync: random inputs against the definition; then phase matching at
+     * 10 kHz, frequencies per unit of 100 Hz: grid 50 Hz, the inverter
+     * starts 170 degrees behind at 50 Hz plus the trim, its voltage 0.12
+     * below the grid's 0.9 and closing with a 0.3 s time constant, +-2 LSB noise on all
+     * measurements. dv 0.05, df 0.1 Hz, dth 10 degrees, n 1000 (100 ms),
+     * kth 0.018, fmax 0.5 Hz. Permit must only come with the true values
+     * inside the windows. */
+    {
+        long bad = 0;
+        uint32_t s = 17320;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            mc_sync_t c = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 7),
+                           (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15), 0};
+            frac16 m[6];
+            for (int k = 0; k < 6; k++)
+                m[k] = (frac16)PLCG();
+            if (r & 1)
+                for (int k = 0; k < 3; k++)
+                    m[k + 3] = (frac16)(m[k] + (PLCG() >> 6) - 512), c.dv |= 0x400, c.df |= 0x400, c.dth |= 0x400;
+            if ((r & 15) == 3)
+                c.cnt = 32767;
+            frac16 eth = (frac16)(m[2] - m[5]);
+            double tr = fmin(c.fmax, fmax(-c.fmax, floor(c.kth * (double)eth / 32768)));
+            int in = fmin(32767, fabs((double)m[0] - m[3])) <= c.dv && fmin(32767, fabs((double)m[1] - m[4])) <= c.df &&
+                     fmin(32767, fabs((double)eth)) <= c.dth;
+            int cnt = in ? (c.cnt < 32767 ? c.cnt + 1 : 32767) : 0;
+            int16_t y = mc_sync(&c, m);
+            bad += y != (cnt >= c.n) || c.cnt != cnt || c.trim != tr;
+        }
+#undef PLCG
+        mc_sync_t c = {FRAC16(0.05), 33, 1820, 1000, 590, 164, 0, 0};
+        double thg = 0, thi = -170.0 / 180 * M_PI, ui = 0.78, tp = -1, eend = 0;
+        int wrong = 0;
+        uint32_t ns = 5;
+        for (int k = 0; k < 40000; k++) {
+            double fi = 50 + c.trim / 32768.0 * 100;
+            frac16 m[6];
+            int nz[6];
+            for (int j = 0; j < 6; j++)
+                ns = ns * 1103515245u + 12345u, nz[j] = (int)(ns >> 16) % 5 - 2;
+            m[0] = (frac16)(FRAC16(0.9) + nz[0]);
+            m[1] = (frac16)(16384 + nz[1]);
+            m[2] = (frac16)((int32_t)lround(thg / M_PI * 32768) + nz[2]);
+            m[3] = (frac16)(FRAC16(ui) + nz[3]);
+            m[4] = (frac16)(lround(fi / 100 * 32768) + nz[4]);
+            m[5] = (frac16)((int32_t)lround(thi / M_PI * 32768) + nz[5]);
+            double eth = remainder(thg - thi, 2 * M_PI);
+            int p = mc_sync(&c, m);
+            if (p && tp < 0)
+                tp = k / 10000.0;
+            if (p && (fabs(eth) > 10.5 / 180 * M_PI || fabs(fi - 50) > 0.11 || fabs(0.9 - ui) > 0.051))
+                wrong++;
+            if (k == 39999)
+                eend = fabs(eth) * 180 / M_PI;
+            thg = remainder(thg + 2 * M_PI * 50 / 10000, 2 * M_PI);
+            thi = remainder(thi + 2 * M_PI * (50 + c.trim / 32768.0 * 100) / 10000, 2 * M_PI);
+            ui += (0.9 - ui) / 3000;
+        }
+        printf("%-14s %ld mismatches (300k random); phase matching from 170 degrees, trim <= 0.5 Hz: close permit after "
+               "%.2f s, %d permits outside the windows, phase error %.2f degrees at 4 s\n", "sync", bad, tp, wrong, eend);
+        if (bad || wrong || tp < 0 || tp > 3 || eend > 1)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
