@@ -5829,6 +5829,49 @@ us_cur:
         suba    #4,SP
         rts
 
+; int16_t mc_clllc_asm(mc_clllc_t *c, frac16 u, frac16 dir)
+; mc_clllc_t, word offsets: 0 .. 4 forward (pmin, kf, ups, kps, psmax),
+; 5 .. 9 reverse, 10 per, 11 ps, 12 act. R0 points at the set in use.
+mc_clllc_asm:
+        lsra    R2
+        tfra    R2,R0
+        clr.w   X0
+        tst.w   Y1
+        bge     cl_fwd
+        adda    #5,R0
+        move.w  #1,X0
+cl_fwd:
+        move.w  X0,X:(R2+12)            ; act
+        move.w  Y0,A                    ; u
+        move.w  X:(R0+2),B              ; ups
+        sub     B,A                     ; e
+        blt     cl_ps
+        move.w  A,X0                    ; sat16(e)
+        move.w  X:(R0+1),Y1             ; kf
+        mpy     X0,Y1,B
+        move.w  B1,B                    ; floor, low word cleared
+        move.w  X:(R0),A                ; pmin
+        add     B,A
+        move.w  A,Y0                    ; per, saturated
+        clr.w   X0                      ; ps
+        bra     cl_out
+cl_ps:
+        neg     A
+        move.w  A,X0                    ; sat16(-e)
+        move.w  X:(R0+3),Y1             ; kps
+        mpy     X0,Y1,B
+        move.w  B1,X0
+        move.w  X:(R0+4),Y1             ; psmax
+        cmp.w   Y1,X0
+        ble     cl_p1
+        move.w  Y1,X0
+cl_p1:
+        move.w  X:(R0),Y0               ; per = pmin
+cl_out:
+        move.w  Y0,X:(R2+10)
+        move.w  X0,X:(R2+11)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

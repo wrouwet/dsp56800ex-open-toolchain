@@ -2,6 +2,7 @@
  * random and edge-case inputs; prints the worst error in LSB (Q15) and
  * fails if a function exceeds its bound. Build: make host-test */
 #define _DEFAULT_SOURCE
+#include <complex.h>
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -4724,6 +4725,72 @@ int main(void)
                "magnitude %.4f .. %.4f, back at pos %u after 64 + 64, hold current after 100 idle calls %s\n", "ustep",
                bad, aerr, mmin, mmax, back, hold ? "ok" : "WRONG");
         if (bad || aerr > 0.05 || mmin < 0.999 || mmax > 1.0002 || back != 0 || !hold)
+            fail = 1;
+    }
+    /* clllc: random inputs against the definition; then a CLLLC tank
+     * (first harmonic: Lr 1, Cr 1, Lm 5, secondary Lr2 0.8, Cr2 1.25,
+     * resonance at per 1000 ticks) under an integrating voltage loop, both
+     * directions (the reverse sees the tank from the other side), period
+     * 500 .. 1100 (above the gain peak), loads Q 0.2 .. 0.8 and targets
+     * 0.9 .. 1.0, and light load (Q 0.02) with target 0.5 that frequency
+     * alone cannot reach (gain 0.87 at 2 fr). */
+    {
+        long bad = 0;
+        uint32_t s = 11138;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_clllc_t c;
+            for (int j = 0; j < 2; j++)
+                c.d[j] = (mc_clllc_dir_t){(int16_t)PLCG(), (int16_t)PLCG(), (frac16)PLCG(), (int16_t)PLCG(), (int16_t)PLCG()};
+            frac16 u = (frac16)PLCG(), dir = (frac16)PLCG();
+            int16_t r = mc_clllc(&c, u, dir);
+            const mc_clllc_dir_t *p = &c.d[dir < 0];
+            long e = (long)u - p->ups, per, ps;
+            if (e >= 0) {
+                long ee = e > 32767 ? 32767 : e;
+                per = p->pmin + (long)floor((double)ee * p->kf / 32768);
+                per = per > 32767 ? 32767 : per < -32768 ? -32768 : per;
+                ps = 0;
+            } else {
+                long ee = -e > 32767 ? 32767 : -e;
+                ps = (long)floor((double)ee * p->kps / 32768);
+                ps = ps > p->psmax ? p->psmax : ps;
+                per = p->pmin;
+            }
+            bad += r != per || c.per != per || c.ps != ps || c.act != (dir < 0);
+        }
+#undef PLCG
+        mc_clllc_t c = {{{500, 600, 3277, 300, 240}, {500, 600, 3277, 300, 240}}, 0, 0, 0};
+        double worst = 0;
+        int cases = 0, psused = 0, pslight = 1;
+        const double qs[4] = {0.2, 0.5, 0.8, 0.02}, vt[4] = {0.9, 0.95, 1.0, 0.5};
+        for (int dir = 0; dir < 2; dir++)
+            for (int qi = 0; qi < 4; qi++)
+                for (int vi = 0; vi < 4; vi++) {
+                    if ((qi == 3) != (vi == 3))
+                        continue;
+                    double Lr = dir ? 0.8 : 1, Cr = dir ? 1.25 : 1, Lr2 = dir ? 1 : 0.8, Cr2 = dir ? 1 : 1.25, Lm = 5;
+                    double Rac = 1 / qs[qi], u = 0, vo = 0, vsum = 0;
+                    for (int n = 0; n < 4000; n++) {
+                        frac16 uq = (frac16)lrint(fmax(fmin(u, 32767), -32768));
+                        int per = mc_clllc(&c, uq, (frac16)(dir ? -1 : 1));
+                        double w = 1000.0 / per;
+                        double complex z2 = I * w * Lr2 + 1 / (I * w * Cr2) + Rac, zm = I * w * Lm;
+                        double complex zp = zm * z2 / (zm + z2), zin = I * w * Lr + 1 / (I * w * Cr) + zp;
+                        vo = cabs(zp / zin * Rac / z2) * cos(M_PI * c.ps / per);
+                        u += 3000 * (vt[vi] - vo);
+                        if (n >= 3000)
+                            vsum += vo;
+                    }
+                    worst = fmax(worst, fabs(vsum / 1000 - vt[vi])), cases++;
+                    psused += c.ps > 0;
+                    if (qi == 3)
+                        pslight &= c.ps > 0;
+                }
+        printf("%-14s %ld mismatches (300k random); CLLLC tank, both directions, %d operating points: mean output within "
+               "%.4f of the target (1-tick dither around it), phase shift in use at %d (all light-load points: %s)\n", "clllc", bad, cases, worst,
+               psused, pslight ? "yes" : "NO");
+        if (bad || worst > 0.002 || !pslight)
             fail = 1;
     }
     /* ilbal: random inputs against the definition in double; then four

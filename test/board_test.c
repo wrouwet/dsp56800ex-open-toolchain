@@ -1842,6 +1842,24 @@ int main(void)
     b0 = bad;
     {
         for (int16_t i = 0; i < N; i++) {
+            mc_clllc_t cc1, ca1;
+            for (int16_t j = 0; j < 2; j++)
+                cc1.d[j].pmin = rnd(), cc1.d[j].kf = rnd(), cc1.d[j].ups = rnd(), cc1.d[j].kps = rnd(), cc1.d[j].psmax = rnd();
+            cc1.per = cc1.ps = cc1.act = 0;
+            ca1 = cc1;
+            frac16 u = rnd(), dir = rnd();
+            cmp16(mc_clllc(&cc1, u, dir), ASM(mc_clllc)(&ca1, u, dir));
+            cmp16(cc1.ps, ca1.ps);
+            cmp16(cc1.act, ca1.act);
+        }
+        mc_clllc_t c1 = {{{500, 1000, 3277, 300, 240}, {500, 1000, 3277, 300, 240}}, 0, 0, 0}, c2 = c1;
+        TIME(sink = mc_clllc(&c1, 1000, -1), cc);
+        TIME(sink = ASM(mc_clllc)(&c2, 1000, -1), ca);
+    }
+    row("clllc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++) {
             mc_dtcv_t cc1 = {(frac16)(rnd() & ((i & 1) ? 0x7fff : 0x3ff)), (frac16)(rnd() & ((i & 2) ? 0x7fff : 0x3ff)),
                              (int16_t)(rnd() & 1), (int16_t)((rnd() & 0x7fff) % 3 - 1), (int16_t)(rnd() & 7), 0}, ca1;
             mc_2ph_t p = {rnd(), rnd()};

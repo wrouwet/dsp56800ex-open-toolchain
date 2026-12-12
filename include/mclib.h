@@ -1527,6 +1527,32 @@ typedef struct {
 frac16 mc_fcbal(mc_fcbal_t *c, frac16 d, frac16 vfc, frac16 vo);
 frac16 mc_fcbal_asm(mc_fcbal_t *c, frac16 d, frac16 vfc, frac16 vo);
 
+/* Bidirectional CLLLC resonant converter, hybrid PFM and phase shift
+ * control (TI TIDM-02002 CLLLC, Infineon / ST bidirectional OBC
+ * references): at light load frequency alone cannot lower the gain below
+ * about Lm / (Lm + Lr), so under ups the period stays at pmin and the
+ * active bridge's legs are phase shifted (fundamental cos(pi ps / per)).
+ * Each power direction has its own set (dir >= 0 forward: primary bridge
+ * active, the secondary rectifies; dir < 0 the other way):
+ *   p   = d[dir < 0],  act = dir < 0,  e = u - p.ups (32 bits),
+ *   e >= 0:  per = sat16(pmin + floor(sat16(e) kf / 2^15)),  ps = 0,
+ *   e < 0:   per = pmin,  ps = min(floor(sat16(-e) kps / 2^15), psmax),
+ * returns per (timer ticks). u is the voltage controller's gain request;
+ * the gain rises with u through the whole range (phase shift to 0, then
+ * the frequency down from 1 / pmin). Word offsets: forward 0 pmin, 1 kf,
+ * 2 ups, 3 kps, 4 psmax, reverse 5 .. 9, 10 per, 11 ps, 12 act. */
+typedef struct {
+    int16_t pmin, kf;
+    frac16 ups;
+    int16_t kps, psmax;
+} mc_clllc_dir_t;
+typedef struct {
+    mc_clllc_dir_t d[2];
+    int16_t per, ps, act;
+} mc_clllc_t;
+int16_t mc_clllc(mc_clllc_t *c, frac16 u, frac16 dir);
+int16_t mc_clllc_asm(mc_clllc_t *c, frac16 u, frac16 dir);
+
 /* Totem-pole bridgeless PFC leg logic (TI TIDM-1007 / Infineon / ST):
  * polarity of vac with a dead band around the zero crossing and hysteresis,
  *   pol 0 -> +1 when vac > vth, -> -1 when vac < -vth

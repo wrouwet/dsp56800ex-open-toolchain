@@ -98,6 +98,7 @@ Built and tested with the open toolchain
 | `mc_crm` | critical / triangular conduction mode boost PFC timing: off-time ton vin / (vo - vin) plus the ZVS reverse-current time, period clamped to the frequency limits |
 | `mc_fsbb` | four-switch buck-boost duty split: one ratio vo / vin over both legs, buck leg up to dmax with the boost leg at its bootstrap minimum dmin, then boost with the buck leg at dmax; no step at the mode change |
 | `mc_fcbal` | flying capacitor balancing for a 3-level flying capacitor leg: outer and inner duties d +- clamp(kb (vfc - vo / 2) >> sh), sign by the current direction |
+| `mc_clllc` | bidirectional CLLLC resonant converter, hybrid PFM / phase shift: period from the gain request above ups, phase shift between the active bridge legs below it (light load), a parameter set per power direction |
 | `mc_dtcv` | direct torque control vector selection: flux (2-level) and torque (3-level) hysteresis, flux sector without atan2, Takahashi switching table, zero vector with one leg change |
 | `mc_srm` | switched reluctance motor commutation and current chopping: per-phase conduction window [on, off) on the electrical angle, hysteresis band around iref inside it |
 | `mc_ustep` | stepper microstepping: microstep counter to electrical angle (2^msh per full step), sine / cosine coil currents, standstill current reduction after nidle calls |
@@ -243,6 +244,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | crm | 476 | 87 |
 | fsbb | 496 | 168 |
 | fcbal | 116 | 84 |
+| clllc | 83 | 70 |
 | dtcv | 240 | 180 |
 | srm | 148 | 105 |
 | ustep | 383 | 312 |
@@ -374,6 +376,7 @@ host):
 | crm | exact against the definition (300k random inputs); CrM boost PFC, vin 0.7 abs(sin), vo 0.8, ton 2000 ticks: power factor 1.0000, period 2001 .. 16000 ticks (held at tmax near the line peak) |
 | fsbb | exact against the definition (300k random inputs); dmax 0.9, dmin 0.05 over vin 0.2 .. 1 and vo 0.02 .. 1: duties within 1.99 vo LSB of the exact split, limits kept, 17 mode changes with steps at most 2.4x the slope 1 / vin; inductor current at M = 1 is 0.56 of one duty on both legs |
 | fcbal | exact against the definition (300k random inputs); cycle-averaged 3-level FC boost, kb 0.5: vfc from 0.2 settles on vo / 2 for both current directions; a 0.5 % outer duty error leaves 0.005 instead of walking the capacitor to the rail |
+| clllc | exact against the definition (300k random inputs); CLLLC tank (first harmonic) under an integrating voltage loop, both directions, 20 operating points (Q 0.2 .. 0.8, light load Q 0.02 with target 0.5): mean output on the target, phase shift taking over at every light-load point (frequency alone stops at gain 0.87) |
 | dtcv | exact against the definition (300k random inputs), sector matches the angle (away from the boundaries); PMSM DTC with flux 0.6 and torque +-0.1, bands 0.005: flux rms error 0.0040, torque mean error -0.0024, peak 0.0060 |
 | srm | exact against the definition (300k random inputs); 3-phase SRM model (L 0.1 .. 0.6, hard chopping), iref 0.5, h 0.02: chopping current 0.466 .. 0.527, no gate outside the window, mean torque +0.028 motoring and -0.024 with the window moved by pi |
 | ustep | exact against the definition (300 x 1000 random step sequences); 16 microsteps: current vector within 0.004 deg electrical of the command, magnitude 0.9999 .. 1.0001, back at the start after 64 + 64 steps, hold current after nidle idle calls |
