@@ -2540,6 +2540,36 @@ int main(void)
     row("hiccup", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 lo = rnd(), hi = rnd();
+            if (lo > hi) {
+                frac16 t = lo;
+                lo = hi, hi = t;
+            }
+            mc_lshare_t lc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), rnd(), (frac16)(rnd() & 0x3ff), lo, hi,
+                              (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 7), (int16_t)(rnd() & 7), (int16_t)(rnd() & 1)},
+                        la;
+            if (r & 1)
+                lc.ef &= 0x7ff;
+            if ((r & 7) == 5)
+                lc.cnt = 32766;
+            la = lc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 io = rnd(), ib = (r & 2) ? rnd() : (frac16)(io + (rnd() >> 4) - 2048);
+                cmp16(mc_lshare(&lc, io, ib), ASM(mc_lshare)(&la, io, ib));
+                cmp16((frac16)(lc.t >> 16), (frac16)(la.t >> 16));
+                cmp16((frac16)lc.t, (frac16)la.t);
+                cmp16(lc.cnt, la.cnt);
+                cmp16(lc.fault, la.fault);
+            }
+        }
+        mc_lshare_t l1 = {0, 30, 98, 0, 655, 3277, 1000, 0, 0}, l2 = l1;
+        TIME(sink = mc_lshare(&l1, 9000, 9900), cc);
+        TIME(sink = ASM(mc_lshare)(&l2, 9000, 9900), ca);
+    }
+    row("lshare", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

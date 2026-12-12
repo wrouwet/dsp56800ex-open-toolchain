@@ -1,7 +1,7 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
  * detection, residual current monitoring, insulation resistance, hiccup
- * protection (see mclib.h). */
+ * protection, load sharing (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -310,4 +310,22 @@ frac16 mc_hiccup(mc_hiccup_t *c, frac16 i, frac16 vref)
     int32_t r = (int32_t)c->ref + c->step;
     c->ref = (frac16)(r > vref ? vref : r);
     return c->ref;
+}
+
+frac16 mc_lshare(mc_lshare_t *c, frac16 iown, frac16 ibus)
+{
+    int32_t e = (int32_t)ibus - iown;
+    e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+    int32_t a = e < 0 ? -e : e;
+    a = a > 32767 ? 32767 : a;
+    c->cnt = a > c->ef ? (c->cnt < 32767 ? c->cnt + 1 : 32767) : 0;
+    if (c->cnt >= c->nf)
+        c->fault = 1;
+    if (a <= c->db)
+        e = 0;
+    int64_t t = (int64_t)c->t + 2 * (int64_t)c->ki * e, hi = (int64_t)c->tmax << 16, lo = (int64_t)c->tmin << 16;
+    t = t > hi ? hi : t;
+    t = t < lo ? lo : t;
+    c->t = (frac32)t;
+    return (frac16)(c->t >> 16);
 }

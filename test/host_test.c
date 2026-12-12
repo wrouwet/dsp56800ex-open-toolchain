@@ -5713,6 +5713,82 @@ int main(void)
             on / nshort > 0.05)
             fail = 1;
     }
+    /* lshare: random inputs against the definition; then three modules
+     * at 10 kHz, vref 0.8 + 0.004 / 0 / -0.004, output resistance 0.02,
+     * load 0.9: imbalance (max - min) / mean without sharing, with
+     * max-share (diode-OR bus, tmin 0) and average share (tmin -tmax);
+     * ki 30, db 0.003, tmax 0.02, fault after 1000 samples over 0.1.
+     * Then module 2 fails open (no current) on the max-share bus. */
+    {
+        long bad = 0;
+        uint32_t s = 33166;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = (int16_t)PLCG(), hi = (int16_t)PLCG();
+            if (lo > hi) {
+                int t = lo;
+                lo = hi, hi = t;
+            }
+            mc_lshare_t c = {(frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()), (frac16)PLCG(), (frac16)(PLCG() & 0x3ff),
+                             (frac16)lo, (frac16)hi, (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 7), (int16_t)(PLCG() & 7),
+                             (int16_t)(PLCG() & 1)};
+            if (r & 1)
+                c.ef &= 0x7ff;
+            if ((r & 7) == 5)
+                c.cnt = 32766;
+            for (int n = 0; n < 100; n++) {
+                frac16 io = (frac16)PLCG(), ib = (r & 2) ? (frac16)PLCG() : (frac16)(io + (PLCG() >> 4) - 2048);
+                double e = fmin(32767, fmax(-32768, (double)ib - io)), a = fmin(32767, fabs(e));
+                int cnt = a > c.ef ? (c.cnt < 32767 ? c.cnt + 1 : 32767) : 0, f = c.fault | (cnt >= c.nf);
+                if (a <= c.db)
+                    e = 0;
+                double t = fmax(c.tmin * 65536.0, fmin(c.tmax * 65536.0, (double)c.t + 2.0 * c.ki * e));
+                frac16 y = mc_lshare(&c, io, ib);
+                bad += y != floor(t / 65536) || c.t != t || c.cnt != cnt || c.fault != f;
+            }
+        }
+#undef PLCG
+        double imb[3], tr[3];
+        int flt[3] = {0, 0, 0};
+        double ifail[3];
+        for (int mode = 0; mode < 4; mode++) {
+            mc_lshare_t c[3];
+            for (int k = 0; k < 3; k++) {
+                mc_lshare_t c0 = {0, 30, FRAC16(0.003), mode == 2 ? FRAC16(-0.02) : 0, FRAC16(0.02), FRAC16(0.1), 1000, 0, 0};
+                c[k] = c0;
+            }
+            double vr[3] = {0.804, 0.8, 0.796}, i[3] = {0.3, 0.3, 0.3}, trim[3] = {0, 0, 0};
+            for (int n = 0; n < 20000; n++) {
+                double v[3], g = 0, sv = 0;
+                for (int k = 0; k < 3; k++)
+                    v[k] = vr[k] + trim[k], sv += v[k] / 0.02, g += 1 / 0.02;
+                int dead = mode == 3 && n >= 10000;
+                if (dead)
+                    sv -= v[2] / 0.02, g -= 1 / 0.02;
+                double vl = (sv - 0.9) / g;
+                for (int k = 0; k < 3; k++)
+                    i[k] = dead && k == 2 ? 0 : (v[k] - vl) / 0.02;
+                if (mode == 0)
+                    continue;
+                double bus = mode == 2 ? (i[0] + i[1] + i[2]) / 3 : fmax(i[0], fmax(i[1], i[2]));
+                for (int k = 0; k < 3; k++)
+                    trim[k] = mc_lshare(&c[k], FRAC16(i[k]), FRAC16(bus)) / 32768.0;
+            }
+            if (mode < 3) {
+                double mx = fmax(i[0], fmax(i[1], i[2])), mn = fmin(i[0], fmin(i[1], i[2]));
+                imb[mode] = (mx - mn) / 0.3;
+                tr[mode] = fmax(fabs(trim[0]), fmax(fabs(trim[1]), fabs(trim[2])));
+            } else
+                for (int k = 0; k < 3; k++)
+                    flt[k] = c[k].fault, ifail[k] = i[k];
+        }
+        printf("%-14s %ld mismatches (300k random); 3 modules, +-0.5 %% vref mismatch: imbalance %.1f %% unshared, %.2f %% "
+               "max-share (trim %.4f), %.2f %% average share (trim %.4f); module 2 fails open: fault flags %d %d %d, others "
+               "carry %.3f + %.3f\n", "lshare", bad, 100 * imb[0], 100 * imb[1], tr[1], 100 * imb[2], tr[2], flt[0], flt[1],
+               flt[2], ifail[0], ifail[1]);
+        if (bad || imb[0] < 1 || imb[1] > 0.06 || imb[2] > 0.06 || flt[0] || flt[1] || !flt[2] || fabs(ifail[0] + ifail[1] - 0.9) > 0.001)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

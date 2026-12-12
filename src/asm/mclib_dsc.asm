@@ -6781,6 +6781,54 @@ hc_zero:
         clr.w   Y0
         rts
 
+; frac16 mc_lshare_asm(mc_lshare_t *c, frac16 iown, frac16 ibus)
+; mc_lshare_t, word offsets: 0 t (long), 2 ki, 3 db, 4 tmin, 5 tmax,
+; 6 ef, 7 nf, 8 cnt, 9 fault. The clamp runs on the 36-bit sum, tmax
+; first and then tmin.
+mc_lshare_asm:
+        lsra    R2
+        move.w  Y1,A
+        sub     Y0,A
+        move.w  A,Y0                    ; e, saturated
+        move.w  Y0,A
+        abs     A
+        move.w  A,X0                    ; |e|, saturated
+        move.w  X:(R2+8),Y1             ; cnt
+        move.w  X:(R2+6),B              ; ef
+        cmp.w   X0,B
+        bge     ls_cz
+        cmp.w   #32767,Y1
+        beq     ls_cs
+        inc.w   Y1
+        bra     ls_cs
+ls_cz:
+        clr.w   Y1
+ls_cs:
+        move.w  Y1,X:(R2+8)
+        move.w  X:(R2+7),B              ; nf
+        cmp.w   Y1,B
+        bgt     ls_db
+        move.w  #1,Y1
+        move.w  Y1,X:(R2+9)             ; fault
+ls_db:
+        move.w  X:(R2+3),B              ; db
+        cmp.w   X0,B
+        blt     ls_int
+        clr.w   Y0
+ls_int:
+        move.l  X:(R2),A                ; t
+        move.w  X:(R2+2),X0             ; ki
+        mac     X0,Y0,A
+        move.w  X:(R2+5),B              ; tmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+4),B              ; tmin
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

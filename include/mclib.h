@@ -2017,6 +2017,27 @@ typedef struct {
 frac16 mc_hiccup(mc_hiccup_t *c, frac16 i, frac16 vref);
 frac16 mc_hiccup_asm(mc_hiccup_t *c, frac16 i, frac16 vref);
 
+/* Load sharing between parallel power modules over a share bus (the
+ * UCC39002 max-share scheme and average-share buses of TI's and
+ * Infineon's parallel PSU designs). Each module drives its own current
+ * onto the bus (diode-OR: the bus carries the largest; resistors: the
+ * average) and trims its voltage reference with the returned value:
+ *   e = sat16(ibus - iown),  a = sat16(|e|),
+ *   cnt = a > ef ? min(cnt + 1, 32767) : 0;  cnt >= nf: fault = 1
+ *       (latched: the module cannot follow the bus),
+ *   a <= db: e = 0  (deadband),
+ *   t = clamp(t + 2 ki e, tmin 2^16, tmax 2^16)  (32 bits),  return t >> 16.
+ * tmin 0 for max-share (slaves only trim up), -tmax for average share.
+ * Word offsets: 0 t (long), 2 ki, 3 db, 4 tmin, 5 tmax, 6 ef, 7 nf,
+ * 8 cnt, 9 fault. */
+typedef struct {
+    frac32 t;
+    frac16 ki, db, tmin, tmax, ef;
+    int16_t nf, cnt, fault;
+} mc_lshare_t;
+frac16 mc_lshare(mc_lshare_t *c, frac16 iown, frac16 ibus);
+frac16 mc_lshare_asm(mc_lshare_t *c, frac16 iown, frac16 ibus);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current
