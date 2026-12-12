@@ -144,6 +144,7 @@ Built and tested with the open toolchain
 | `mc_ripcnt` | brushed DC motor current ripple counting (window lift, seat drives): DC level removed by a first-order filter, hysteresis crossings, blanking at a quarter of the last period, up to nmax missed pulses inserted per gap, period forgotten after a gap over tmax |
 | `mc_apf` | shunt active power filter current reference by the p-q theory (Akagi): p and q of the load, mean p by a first-order filter, compensating current for the oscillating p, all of q and the DC-link demand, divided by \|v\|^2 with the DIV iteration |
 | `mc_triac` | triac / SCR phase-angle control (universal motors, soft starters, dimmers): zero crossing with hysteresis, half period measured, firing delay (1 - c) thalf, soft start of c one step per half cycle, gate pulse suppressed when it would reach the next crossing |
+| `mc_cellbal` | passive cell balancing for a series stack (up to 16 cells): cells above the lowest by thon (thoff while bleeding), none when the lowest is under vlow, up to nmax at once, largest first, never two adjacent |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -317,6 +318,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | ripcnt | 276 | 100 |
 | apf | 1635 | 296 |
 | triac | 443 | 109 |
+| cellbal | 2404 | 1556 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -459,6 +461,7 @@ host):
 | ripcnt | exact against the definition (300k random); brushed DC motor at 20 kHz, ripple 0.03 with +-0.006 noise, inrush, load step, 0 -> 400 Hz -> 0 and back in reverse, three two-pulse ripple dropouts: 586 counted for 585 pulses each way, worst running error 1.35 pulses (sh 5, h 0.01, nmax 2; h 0.006 counts noise, sh 7 loses pulses after the load step) |
 | apf | exact against the definition (300k random); balanced 50 Hz grid, load 0.3 at 30 degrees lag plus 5th and 7th harmonics: grid current THD 30.7 % -> 0.37 %, displacement 30.0 -> 0.01 degrees, amplitude 0.2598 = p / \|v\|; pdc 0.02 adds 0.0400 |
 | triac | exact against the definition (300k random); 50 Hz at 10 kHz with +-0.02 noise: 200 crossings in 200 half cycles, thalf 99..101, soft start to 0.8 in 41 half cycles, gate at tfire; resistive load at c 0.3 fires 71.7 samples after the zero, power 0.134 of full against 0.133 from the firing angle; no gate at c 0 |
+| cellbal | exact against the definition (300k random); 12 cells at rest with a 10 % SOC spread, thon 10 mV, thoff 3 mV, nmax 4: balanced after 675 calls to a 10.1 mV spread, at most 4 cells at once, never two adjacent; a cell under vlow stops all bleeding (cycles: 12 cells, 4 picked) |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

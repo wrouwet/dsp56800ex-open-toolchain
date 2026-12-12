@@ -6080,6 +6080,87 @@ int main(void)
         if (bad || zc != 200 || thmin < 99 || thmax > 101 || ramp != 41 || !edgeok || gate0 || off < 71.5 || off > 73.5 || fabs(frac - fexp) > 0.005)
             fail = 1;
     }
+    /* cellbal: random inputs against the definition; then a 12-cell
+     * pack at rest, v = (3.0 + 1.2 soc) / 5, SOCs spread over 10 %,
+     * bleeding 0.02 % SOC per call, thon 10 mV, thoff 3 mV, nmax 4:
+     * the spread must fall below thon + one bleed step, never two
+     * adjacent cells or more than nmax at once; with the lowest cell
+     * under vlow nothing bleeds. */
+    {
+        long bad = 0;
+        uint32_t s = 7696;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_cellbal_t c = {(frac16)(PLCG() & 0x3ff), (frac16)(PLCG() & 0x1ff), (frac16)PLCG(), (int16_t)(PLCG() % 16 + 1),
+                              (int16_t)(PLCG() % 10 - 1), (uint16_t)PLCG(), 0, 0};
+            if (r & 1)
+                c.vlow = (frac16)(PLCG() & 0x0fff);
+            if ((r & 7) == 3)
+                c.thon = (frac16)PLCG(), c.thoff = (frac16)PLCG();
+            for (int n = 0; n < 100; n++) {
+                frac16 v[16];
+                int base = PLCG() & 0x3fff;
+                for (int k = 0; k < 16; k++)
+                    v[k] = (frac16)((r & 2) ? PLCG() : base + (PLCG() & 0x7ff));
+                int vmin = v[0];
+                for (int k = 1; k < c.n; k++)
+                    vmin = v[k] < vmin ? v[k] : vmin;
+                int want[16], m = 0, ns = 0;
+                for (int k = 0; k < c.n; k++)
+                    want[k] = vmin >= c.vlow && v[k] - vmin > ((c.mask >> k & 1) ? c.thoff : c.thon);
+                for (;;) {
+                    int b = -1;
+                    for (int k = 0; k < c.n; k++)
+                        if (want[k] && (b < 0 || v[k] > v[b]))
+                            b = k;
+                    if (b < 0 || ns >= c.nmax)
+                        break;
+                    m |= 1 << b, ns++;
+                    for (int k = b - 1; k <= b + 1; k++)
+                        if (k >= 0 && k < 16)
+                            want[k] = 0;
+                }
+                uint16_t y = mc_cellbal(&c, v);
+                bad += y != m || c.mask != m || c.nsel != ns || c.vmin != vmin;
+            }
+        }
+#undef PLCG
+        mc_cellbal_t c = {FRAC16(0.002), FRAC16(0.0006), FRAC16(3.2 / 5), 12, 4, 0, 0, 0};
+        double soc[12];
+        uint32_t q = 99;
+        for (int k = 0; k < 12; k++)
+            q = q * 1103515245u + 12345u, soc[k] = 0.5 + 0.1 * (q >> 16) / 65536.0;
+        int calls = -1, maxsel = 0, adj = 0, low = 0;
+        double spread = 0;
+        for (int n = 0; n < 2000; n++) {
+            frac16 v[12];
+            for (int k = 0; k < 12; k++)
+                v[k] = FRAC16((3.0 + 1.2 * soc[k]) / 5);
+            uint16_t m = mc_cellbal(&c, v);
+            maxsel = c.nsel > maxsel ? c.nsel : maxsel;
+            adj |= (m & (m << 1)) != 0;
+            for (int k = 0; k < 12; k++)
+                if (m >> k & 1)
+                    soc[k] -= 0.0002;
+            double mx = 0, mn = 1;
+            for (int k = 0; k < 12; k++)
+                mx = fmax(mx, soc[k]), mn = fmin(mn, soc[k]);
+            spread = (mx - mn) * 1.2;           /* volts */
+            if (calls < 0 && !m)
+                calls = n;
+        }
+        frac16 vl[12];
+        for (int k = 0; k < 12; k++)
+            vl[k] = FRAC16(3.5 / 5);
+        vl[5] = FRAC16(3.1 / 5);
+        vl[2] = FRAC16(3.6 / 5);
+        low = mc_cellbal(&c, vl);
+        printf("%-14s %ld mismatches (300k random); 12 cells, 10 %% SOC spread: balanced after %d calls, spread %.1f mV, at most %d "
+               "cells at once, adjacent pair %s; a cell under vlow: mask %d\n", "cellbal", bad, calls, 1000 * spread, maxsel,
+               adj ? "SEEN" : "never", low);
+        if (bad || calls < 0 || spread > 0.010 + 0.0002 * 1.2 + 0.0002 || maxsel > 4 || adj || low)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

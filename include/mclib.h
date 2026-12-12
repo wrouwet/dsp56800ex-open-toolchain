@@ -2142,6 +2142,29 @@ typedef struct {
 int16_t mc_triac(mc_triac_t *t, frac16 v);
 int16_t mc_triac_asm(mc_triac_t *t, frac16 v);
 
+/* Passive cell balancing for a series battery stack (bleed resistors of
+ * TI's BQ769x0 / BQ76952 and NXP's MC33771 battery management
+ * references). v holds n cells (1..16):
+ *   vmin = min v[k];  vmin < vlow: no cell is wanted (don't drain a low
+ *       pack);
+ *   cell k is wanted if v[k] - vmin > (mask bit k ? thoff : thon)
+ *       (hysteresis on the previous mask: thoff < thon);
+ *   mask = 0, nsel = 0; while cells are wanted and nsel < nmax: the
+ *       wanted cell with the largest v[k] - vmin (lowest k on ties) gets
+ *       its bit, it and its neighbours are no longer wanted (the AFEs
+ *       can't bleed two adjacent cells), nsel += 1.
+ * Returns mask (bit k: bleed cell k); vmin and nsel are outputs. Word
+ * offsets: 0 thon, 1 thoff, 2 vlow, 3 n, 4 nmax, 5 mask, 6 nsel, 7 vmin. */
+typedef struct {
+    frac16 thon, thoff, vlow;
+    int16_t n, nmax;
+    uint16_t mask;
+    int16_t nsel;
+    frac16 vmin;
+} mc_cellbal_t;
+uint16_t mc_cellbal(mc_cellbal_t *c, const frac16 *v);
+uint16_t mc_cellbal_asm(mc_cellbal_t *c, const frac16 *v);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

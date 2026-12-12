@@ -2679,6 +2679,32 @@ int main(void)
     row("triac", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_cellbal_t bc = {(frac16)(rnd() & 0x3ff), (frac16)(rnd() & 0x1ff), rnd(), (int16_t)((uint16_t)rnd() % 16 + 1),
+                               (int16_t)((uint16_t)rnd() % 10 - 1), (uint16_t)rnd(), 0, 0},
+                         ba;
+            if (r & 1)
+                bc.vlow = (frac16)(rnd() & 0x0fff);
+            if ((r & 7) == 3)
+                bc.thon = rnd(), bc.thoff = rnd();
+            ba = bc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v[16], base = (frac16)(rnd() & 0x3fff);
+                for (int16_t k = 0; k < 16; k++)
+                    v[k] = (r & 2) ? rnd() : (frac16)(base + (rnd() & 0x7ff));
+                cmp16((frac16)mc_cellbal(&bc, v), (frac16)ASM(mc_cellbal)(&ba, v));
+                cmp16(bc.nsel, ba.nsel);
+                cmp16(bc.vmin, ba.vmin);
+            }
+        }
+        static const frac16 vb[12] = {22500, 22610, 22480, 22700, 22520, 22650, 22490, 22800, 22505, 22600, 22470, 22550};
+        mc_cellbal_t b1 = {66, 20, 20971, 12, 4, 0, 0, 0}, b2 = b1;
+        TIME((b1.mask = 0, sink = (frac16)mc_cellbal(&b1, vb)), cc);
+        TIME((b2.mask = 0, sink = (frac16)ASM(mc_cellbal)(&b2, vb)), ca);
+    }
+    row("cellbal", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

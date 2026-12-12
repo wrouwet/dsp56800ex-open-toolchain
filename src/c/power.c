@@ -2,7 +2,7 @@
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
  * detection, residual current monitoring, insulation resistance, hiccup
  * protection, load sharing, low-voltage ride-through, active power filter
- * reference (see mclib.h). */
+ * reference, cell balancing (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -391,4 +391,33 @@ void mc_apf(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic)
     c->d = apf_hi(2 * (va * va + vb * vb));
     ic->alpha = apf_div(va * pc + vb * qc, c->d);
     ic->beta = apf_div(vb * pc - va * qc, c->d);
+}
+
+uint16_t mc_cellbal(mc_cellbal_t *c, const frac16 *v)
+{
+    frac16 vmin = v[0];
+    for (int16_t k = 1; k < c->n; k++)
+        vmin = v[k] < vmin ? v[k] : vmin;
+    c->vmin = vmin;
+    uint16_t want = 0, bit = 1;
+    if (vmin >= c->vlow)
+        for (int16_t k = 0; k < c->n; k++, bit <<= 1)
+            if ((int32_t)v[k] - vmin > (c->mask & bit ? c->thoff : c->thon))
+                want |= bit;
+    c->mask = 0;
+    c->nsel = 0;
+    while (want && c->nsel < c->nmax) {
+        int32_t bd = -32768;
+        uint16_t bb = 0;
+        bit = 1;
+        for (int16_t k = 0; k < c->n; k++, bit <<= 1)
+            if ((want & bit) && (int32_t)v[k] - vmin > bd) {
+                bd = (int32_t)v[k] - vmin;
+                bb = bit;
+            }
+        c->mask |= bb;
+        want &= (uint16_t)~(bb | (uint16_t)(bb << 1) | bb >> 1);
+        c->nsel++;
+    }
+    return c->mask;
 }

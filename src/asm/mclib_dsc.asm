@@ -7187,6 +7187,100 @@ tr_out:
         move.w  Y0,X:(R2+9)
         rts
 
+; uint16_t mc_cellbal_asm(mc_cellbal_t *c, const frac16 *v)
+; mc_cellbal_t, word offsets: 0 thon, 1 thoff, 2 vlow, 3 n, 4 nmax,
+; 5 mask, 6 nsel, 7 vmin. R0 walks the cells up to R1 = v + n, Y0 is the
+; cell's bit, Y1 the wanted cells; the search keeps the best difference
+; in B and its bit in N.
+mc_cellbal_asm:
+        lsra    R2
+        lsra    R3
+        moveu.w X:(R2+3),N              ; n
+        tfra    R3,R1
+        adda    N,R1                    ; end
+        tfra    R3,R0
+        move.w  X:(R0)+,A               ; vmin
+cb_min:
+        cmpa    R0,R1
+        beq     cb_m
+        move.w  X:(R0)+,B
+        cmp     B,A
+        tgt     B,A
+        bra     cb_min
+cb_m:
+        move.w  A1,X0
+        move.w  X0,X:(R2+7)             ; vmin
+        clr.w   Y1                      ; wanted
+        move.w  X:(R2+2),B              ; vlow
+        cmp     B,A
+        blt     cb_pick
+        move.w  #1,Y0
+        tfra    R3,R0
+cb_w:
+        move.w  X:(R0)+,A
+        sub     X0,A                    ; v[k] - vmin
+        move.w  X:(R2+5),B
+        and.w   Y0,B                    ; bleeding now?
+        beq     cb_on
+        move.w  X:(R2+1),B              ; thoff
+        bra     cb_t
+cb_on:
+        move.w  X:(R2),B                ; thon
+cb_t:
+        cmp     B,A
+        ble     cb_wn
+        or.w    Y0,Y1
+cb_wn:
+        lsl.w   Y0
+        cmpa    R0,R1
+        bne     cb_w
+cb_pick:
+        move.w  #0,X:(R2+5)
+        move.w  #0,X:(R2+6)
+cb_sel:
+        tst.w   Y1
+        beq     cb_done
+        move.w  X:(R2+6),A              ; nsel
+        move.w  X:(R2+4),B              ; nmax
+        cmp     B,A
+        bge     cb_done
+        move.w  #$8000,B                ; best difference
+        move.w  #1,Y0
+        tfra    R3,R0
+cb_s:
+        move.w  Y1,A
+        and.w   Y0,A
+        beq     cb_sn
+        move.w  X:(R0),A
+        sub     X0,A
+        cmp     B,A
+        ble     cb_sn
+        tfr     A,B
+        moveu.w Y0,N                    ; best bit
+cb_sn:
+        adda    #1,R0
+        lsl.w   Y0
+        cmpa    R0,R1
+        bne     cb_s
+        move.w  N,Y0
+        move.w  X:(R2+5),B
+        or.w    Y0,B
+        move.w  B1,X:(R2+5)             ; mask |= best
+        move.w  Y0,A
+        lsl.w   Y0
+        or.w    Y0,A
+        move.w  N,Y0
+        lsr.w   Y0
+        or.w    Y0,A                    ; best and its neighbours
+        move.w  A1,Y0
+        not.w   Y0
+        and.w   Y0,Y1
+        inc.w   X:(R2+6)
+        bra     cb_sel
+cb_done:
+        move.w  X:(R2+5),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
