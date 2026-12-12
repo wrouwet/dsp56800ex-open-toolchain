@@ -135,6 +135,7 @@ Built and tested with the open toolchain
 | `mc_brown` | AC input brown-in / brown-out with hysteresis on the half-cycle peak (nh half cycles), zero crossings with a noise band, dropout flag after tdrop samples below vlow (ride on hold-up), line lost after tmax samples without a crossing |
 | `mc_sync` | synchronizing check (ANSI 25) and phase matching before an inverter or genset closes onto a live grid: frequency trim from the phase difference (clamped), close permit after the voltage, frequency and phase differences stay in their windows for n samples |
 | `mc_posctl` | servo position loop: 32-bit wrapping position error with a latched following-error fault, scaled and saturated to 16 bits with a deadband, P gain with a shift plus the trajectory speed feedforward, clamped speed reference |
+| `mc_hrduty` | high-resolution duty by sigma-delta error feedback (first or second order): the compare count carries the fraction of per duty to the next periods, clamped, for PWM timers without HRPWM or few counts per period |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -299,6 +300,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | brown | 168 | 116 |
 | sync | 212 | 105 |
 | posctl | 876 | 132 |
+| hrduty | 89 | 74 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -432,6 +434,7 @@ host):
 | brown | exact against the definition (300k random); 50 Hz line at 20 kHz, +-0.01 noise: brown-in 15 ms after the peak reaches von, a sag to 0.5 ridden, brown-out 20 ms into a 0.4 sag, a 10 ms dropout flagged after 1.6 ms and ridden, line lost 30 ms into an outage, no false dropout flags; 58 zero crossings counted against 1154 without the noise band |
 | sync | exact against the definition (300k random); 10 kHz phase matching from 170 degrees with the trim limited to 0.5 Hz and +-2 LSB noise: close permit after 1.24 s, never with the true differences outside the windows, phase error 0.28 degrees at 4 s |
 | posctl | exact against the definition (300k random); 3 rev trapezoid move with a 5 ms speed loop, Kv 30 /s: following error 0.032 rev with the speed feedforward against 0.64 without, final error 11 counts (deadband 16); blocked shaft: following-error fault after 20.1 ms (0.1 rev at 5 rev/s) with the output at 0 |
+| hrduty | exact against the definition (300k random); 100 counts per period, 500 random duties through a second-order output filter (fs / 50): average error 0.50 counts with plain rounding, 0.0006 first order, < 0.0001 second order; filtered ripple 0.049 (first) and 0.031 (second order) counts |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

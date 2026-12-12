@@ -2434,6 +2434,34 @@ int main(void)
     row("posctl", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            int16_t lo = rnd(), hi = rnd();
+            if ((r & 3) != 3) {
+                if (lo > hi) {
+                    int16_t t = lo;
+                    lo = hi, hi = t;
+                }
+                if (r & 1)
+                    lo = 0, hi = 32767;
+            }
+            mc_hrduty_t hc = {(int16_t)(rnd() & 0x7fff), lo, hi, (int16_t)(r & 4), rnd(), rnd()}, ha;
+            if (r & 8)
+                hc.e1 &= 0x7fff, hc.e2 &= 0x7fff, hc.per &= 0x3ff;
+            ha = hc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 d = rnd();
+                cmp16(mc_hrduty(&hc, d), ASM(mc_hrduty)(&ha, d));
+                cmp16(hc.e1, ha.e1);
+                cmp16(hc.e2, ha.e2);
+            }
+        }
+        mc_hrduty_t h1 = {100, 0, 100, 1, 1234, 20000}, h2 = h1;
+        TIME(sink = mc_hrduty(&h1, 12345), cc);
+        TIME(sink = ASM(mc_hrduty)(&h2, 12345), ca);
+    }
+    row("hrduty", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

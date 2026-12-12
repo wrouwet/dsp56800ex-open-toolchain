@@ -5442,6 +5442,67 @@ int main(void)
         if (bad || fe[1] > fe[0] / 4 || fin[1] > 40 || fin[0] > 40 || tf < 0.019 || tf > 0.022 || !fz)
             fail = 1;
     }
+    /* hrduty: random inputs against the definition; then 100 counts per
+     * period (1 % steps): 500 random duties, each run 3000 periods
+     * through a second-order output filter (two poles at fs / 50); the
+     * filtered average over the last 1000 periods against per duty, and
+     * the filtered ripple, for plain rounding, first and second order. */
+    {
+        long bad = 0;
+        uint32_t s = 26457;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = (int16_t)PLCG(), hi = (int16_t)PLCG();
+            if ((r & 3) != 3) {
+                if (lo > hi) {
+                    int t = lo;
+                    lo = hi, hi = t;
+                }
+                if (r & 1)
+                    lo = 0, hi = 32767;
+            }
+            mc_hrduty_t c = {(int16_t)(PLCG() & 0x7fff), (int16_t)lo, (int16_t)hi, (int16_t)(r & 4), (int16_t)PLCG(),
+                             (int16_t)PLCG()};
+            if (r & 8)
+                c.e1 &= 0x7fff, c.e2 &= 0x7fff, c.per &= 0x3ff;
+            for (int n = 0; n < 100; n++) {
+                frac16 d = (frac16)PLCG();
+                double dd = d < 0 ? 0 : d, y = c.per * dd + c.e1 + (c.ord ? (double)c.e1 - c.e2 : 0), q = floor(y / 32768), ret;
+                int e1, e2;
+                if (q > c.cmax || q < c.cmin)
+                    ret = q > c.cmax ? c.cmax : c.cmin, e1 = e2 = 0;
+                else
+                    ret = q, e2 = c.e1, e1 = (int)(y - 32768 * q);
+                int16_t o = mc_hrduty(&c, d);
+                bad += o != ret || c.e1 != e1 || c.e2 != e2;
+            }
+        }
+#undef PLCG
+        double eavg[3] = {0, 0, 0}, rip[3] = {0, 0, 0};
+        uint32_t ds = 11;
+        for (int k = 0; k < 500; k++) {
+            ds = ds * 1103515245u + 12345u;
+            frac16 d = (frac16)(1000 + (ds >> 16) % 30000);
+            for (int m = 0; m < 3; m++) {
+                mc_hrduty_t c = {100, 0, 100, m == 2, 0, 0};
+                double f1 = 0, f2 = 0, sum = 0, mn = 1e9, mx = -1e9, a = 2 * M_PI / 50;
+                for (int n = 0; n < 3000; n++) {
+                    int cnt = m == 0 ? (int)lround(100 * d / 32768.0) : mc_hrduty(&c, d);
+                    f1 += a * (cnt - f1);
+                    f2 += a * (f1 - f2);
+                    if (n >= 2000)
+                        sum += f2, mn = fmin(mn, f2), mx = fmax(mx, f2);
+                }
+                eavg[m] = fmax(eavg[m], fabs(sum / 1000 - 100 * d / 32768.0));
+                rip[m] = fmax(rip[m], mx - mn);
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); 100 counts per period, filtered: average error %.4f / %.4f / %.4f counts "
+               "(rounding / 1st / 2nd order), ripple %.4f / %.4f / %.4f counts\n", "hrduty", bad, eavg[0], eavg[1], eavg[2],
+               rip[0], rip[1], rip[2]);
+        if (bad || eavg[1] > 0.02 || eavg[2] > 0.02 || eavg[0] < 0.4)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

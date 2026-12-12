@@ -6500,6 +6500,48 @@ pc_zero:
         clr.w   Y0
         rts
 
+; int16_t mc_hrduty_asm(mc_hrduty_t *c, frac16 duty)
+; mc_hrduty_t, word offsets: 0 per, 1 cmin, 2 cmax, 3 ord, 4 e1, 5 e2.
+; The accumulator holds 2 y: the products with X0 = 1 add 2 e1 and
+; -2 e2, A1 is n and A0 >> 1 the new fraction.
+mc_hrduty_asm:
+        lsra    R2
+        tst.w   Y0
+        bge     hr_pos
+        clr.w   Y0
+hr_pos:
+        move.w  X:(R2),X0               ; per
+        mpy     X0,Y0,A                 ; 2 per duty
+        move.w  X:(R2+4),Y1             ; e1
+        move.w  #1,X0
+        mac     X0,Y1,A
+        move.w  X:(R2+3),Y0             ; ord
+        tst.w   Y0
+        beq     hr_q
+        mac     X0,Y1,A
+        move.w  X:(R2+5),Y0             ; e2
+        mac     -X0,Y0,A
+hr_q:
+        move.w  X:(R2+2),B              ; cmax
+        move.w  #$ffff,B0
+        cmp     B,A
+        bgt     hr_clamp                ; n > cmax
+        move.w  X:(R2+1),B              ; cmin
+        cmp     B,A
+        blt     hr_clamp                ; n < cmin
+        move.w  Y1,X:(R2+5)             ; e2 = e1
+        move.w  A0,X0
+        lsr.w   X0
+        move.w  X0,X:(R2+4)             ; e1
+        move.w  A1,Y0
+        rts
+hr_clamp:
+        move.w  B1,Y0                   ; cmax or cmin
+        clr.w   X0
+        move.w  X0,X:(R2+4)
+        move.w  X0,X:(R2+5)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

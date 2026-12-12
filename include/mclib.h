@@ -1940,6 +1940,22 @@ typedef struct {
 frac16 mc_posctl(mc_posctl_t *c, const frac32 *p, frac16 vff);
 frac16 mc_posctl_asm(mc_posctl_t *c, const frac32 *p, frac16 vff);
 
+/* High-resolution duty by sigma-delta error feedback (digital power on
+ * PWM timers without HRPWM, or a few counts per period at MHz switching:
+ * the dithering of TI's and Microchip's digital power notes). Returns
+ * the compare count for duty (Q15, < 0 reads as 0) of a period per:
+ *   y = per duty + e1 (+ e1 - e2 when ord: second-order shaping),
+ *   n = y >> 15;  n > cmax or n < cmin: clamp, e1 = e2 = 0,
+ *   else e2 = e1, e1 = y & 0x7fff;  return n.
+ * The fraction rides on the next periods, so the average count is
+ * per duty and its error is pushed above the output filter.
+ * Word offsets: 0 per, 1 cmin, 2 cmax, 3 ord, 4 e1, 5 e2. */
+typedef struct {
+    int16_t per, cmin, cmax, ord, e1, e2;
+} mc_hrduty_t;
+int16_t mc_hrduty(mc_hrduty_t *c, frac16 duty);
+int16_t mc_hrduty_asm(mc_hrduty_t *c, frac16 duty);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current
