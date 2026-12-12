@@ -1799,6 +1799,30 @@ typedef struct {
 int16_t mc_psr(mc_psr_t *c, frac16 v);
 int16_t mc_psr_asm(mc_psr_t *c, frac16 v);
 
+/* PWM speed-command input (fan / ESC / pump controllers): the high time
+ * hi and period per of the command signal from an input capture, both in
+ * timer counts (0 .. 32767; per 0 when no edge came this call), give a
+ * speed command:
+ *   per outside [pmin, pmax] or hi < 0:  miss = min(miss + 1, nmiss);
+ *       miss >= nmiss: on = 0, return sloss (signal lost: e.g. full speed
+ *       as the 4-wire fan spec asks); else keep the last duty d,
+ *   else  miss = 0,  d = hi >= per ? 32767 : (hi << 15) / per,
+ *   on = d >= (on ? doff : don)   (start / stop hysteresis, 0 <= doff <= don),
+ *   on: return sat16(smin + ((k sat16(d - doff)) << sh >> 15)),  else 0.
+ * sh is 0 .. 3: the slope k 2^sh maps doff .. 1 onto smin .. smax.
+ * Word offsets: 0 pmin, 1 pmax, 2 don, 3 doff, 4 smin, 5 k, 6 sh,
+ * 7 nmiss, 8 sloss, 9 miss, 10 on, 11 d. */
+typedef struct {
+    int16_t pmin, pmax;
+    frac16 don, doff, smin, k;
+    int16_t sh, nmiss;
+    frac16 sloss;
+    int16_t miss, on;
+    frac16 d;
+} mc_pwmin_t;
+frac16 mc_pwmin(mc_pwmin_t *c, int16_t hi, int16_t per);
+frac16 mc_pwmin_asm(mc_pwmin_t *c, int16_t hi, int16_t per);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

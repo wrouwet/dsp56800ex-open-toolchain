@@ -2280,6 +2280,33 @@ int main(void)
     row("psr", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            int16_t pmin = (int16_t)(rnd() & 0x3fff), don = (int16_t)(rnd() & 0x7fff), doff = (int16_t)(don - (rnd() & 0xfff));
+            if (doff < 0)
+                doff = 0;
+            mc_pwmin_t pc = {pmin, (int16_t)(pmin + (rnd() & 0x3fff)), don, doff, rnd(), (frac16)(rnd() & 0x7fff),
+                             (int16_t)(r & 3), (int16_t)(rnd() & 7), rnd(), 0, (int16_t)(rnd() & 1), (frac16)(rnd() & 0x7fff)},
+                       pa;
+            pc.miss = (int16_t)(rnd() & 7) > pc.nmiss ? pc.nmiss : (int16_t)(rnd() & 7);
+            pa = pc;
+            for (int16_t n = 0; n < 32; n++) {
+                int16_t per = (r & 1) ? rnd() : (int16_t)(pc.pmin + (int16_t)((uint16_t)rnd() % (uint16_t)(pc.pmax - pc.pmin + 3)) - 1);
+                int16_t hi = (n & 7) == 3 ? (int16_t)(per + (rnd() & 3) - 1) : (r & 2) ? rnd() : (int16_t)(((int32_t)(per > 0 ? per : 1) * (uint16_t)rnd()) >> 16);
+                if ((r & 15) == 7 && (n & 3) == 0)
+                    per = 0;
+                cmp16(mc_pwmin(&pc, hi, per), ASM(mc_pwmin)(&pa, hi, per));
+                cmp16(pc.miss, pa.miss);
+                cmp16(pc.on, pa.on);
+                cmp16(pc.d, pa.d);
+            }
+        }
+        mc_pwmin_t p1 = {1000, 1600, 3932, 2621, 6554, 14247, 1, 3, 32767, 0, 1, 0}, p2 = p1;
+        TIME(sink = mc_pwmin(&p1, 640, 1280), cc);
+        TIME(sink = ASM(mc_pwmin)(&p2, 640, 1280), ca);
+    }
+    row("pwmin", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

@@ -5017,6 +5017,81 @@ int main(void)
         if (bad || miss || ek > 0.012 || ek > emid / 4)
             fail = 1;
     }
+    /* pwmin: random inputs against the definition in double; then a
+     * fan command at 25 kHz captured with a 32 MHz timer (per 1280): duty
+     * swept 0 .. 1 .. 0 with +-1 count capture jitter, every 50th capture
+     * lost and a 20-capture dropout in the middle: start at don 0.12,
+     * stop at doff 0.08, speed 0.2 .. 1 over doff .. 1, sloss 1. */
+    {
+        long bad = 0;
+        uint32_t s = 27183;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int pmin = PLCG() & 0x3fff, don = PLCG() & 0x7fff, doff = don - (PLCG() & 0xfff);
+            if (doff < 0)
+                doff = 0;
+            mc_pwmin_t c = {(int16_t)pmin, (int16_t)(pmin + (PLCG() & 0x3fff)), (frac16)don, (frac16)doff, (frac16)PLCG(),
+                            (frac16)(PLCG() & 0x7fff), (int16_t)(r & 3), (int16_t)(PLCG() & 7), (frac16)PLCG(),
+                            (int16_t)(PLCG() & 7), (int16_t)(PLCG() & 1), (frac16)(PLCG() & 0x7fff)};
+            if (c.miss > c.nmiss)
+                c.miss = c.nmiss;
+            for (int n = 0; n < 100; n++) {
+                int per = (r & 1) ? PLCG() : c.pmin + (PLCG() % (c.pmax - c.pmin + 3)) - 1;
+                int hi = (n & 7) == 3 ? per + (PLCG() & 3) - 1 : (r & 2) ? PLCG() : (int)((per > 0 ? per : 1) * ((PLCG() & 0xffff) / 65536.0));
+                if ((r & 15) == 7 && (n & 3) == 0)
+                    per = 0;
+                int miss = c.miss, on = c.on, d = c.d;
+                double ret;
+                if ((int16_t)per < c.pmin || (int16_t)per > c.pmax || (int16_t)hi < 0) {
+                    miss = miss < c.nmiss ? miss + 1 : miss;
+                    if (miss >= c.nmiss) {
+                        int16_t y = mc_pwmin(&c, (int16_t)hi, (int16_t)per);
+                        bad += y != c.sloss || c.on != 0 || c.miss != miss;
+                        continue;
+                    }
+                } else {
+                    miss = 0;
+                    d = (int16_t)hi >= (int16_t)per ? 32767 : (int)floor((int16_t)hi * 32768.0 / (int16_t)per);
+                }
+                on = d >= (on ? c.doff : c.don);
+                if (on)
+                    ret = fmin(32767, fmax(-32768, c.smin + floor(c.k * fmin(32767, d - c.doff) * (1 << c.sh) / 32768.0)));
+                else
+                    ret = 0;
+                int16_t y = mc_pwmin(&c, (int16_t)hi, (int16_t)per);
+                bad += y != ret || c.on != on || c.miss != miss || c.d != d;
+            }
+        }
+#undef PLCG
+        mc_pwmin_t c = {1000, 1600, FRAC16(0.12), FRAC16(0.08), FRAC16(0.2), FRAC16(0.8 / 0.92 / 2), 1, 3, 32767, 0, 0, 0};
+        double emap = 0, son = -1, soff = -1, sprev = 0;
+        int lostok = 1, n = 0;
+        uint32_t ns = 99;
+        for (int k = 0; k <= 4000; k++, n++) {
+            double dut = k <= 2000 ? k / 2000.0 : (4000 - k) / 2000.0;
+            ns = ns * 1103515245u + 12345u;
+            int per = 1280 + (int)(ns >> 16) % 3 - 1, hi = (int)lround(dut * 1280) + (int)(ns >> 20) % 3 - 1;
+            if (hi < 0)
+                hi = 0;
+            int lost = n % 50 == 49 || (k >= 1000 && k < 1020);
+            frac16 y = mc_pwmin(&c, (int16_t)hi, lost ? 0 : (int16_t)per);
+            double sp = y / 32768.0;
+            if (k >= 1003 && k < 1020)
+                lostok &= y == 32767;
+            else if (!lost && c.on && k > 1025 && k != 1020)
+                emap = fmax(emap, fabs(sp - (0.2 + 0.8 * (c.d / 32768.0 - 0.08) / 0.92)));
+            if (k <= 2000 && son < 0 && sprev == 0 && sp > 0 && k < 1000)
+                son = dut;
+            if (k > 2000 && soff < 0 && sprev > 0 && sp == 0)
+                soff = dut;
+            sprev = sp;
+        }
+        printf("%-14s %ld mismatches (300k random); fan command 25 kHz: starts at duty %.3f, stops at %.3f, speed map "
+               "within %.4f, 20-capture dropout -> sloss after 3 misses: %s\n", "pwmin", bad, son, soff, emap,
+               lostok ? "yes" : "no");
+        if (bad || !lostok || fabs(son - 0.12) > 0.002 || fabs(soff - 0.08) > 0.002 || emap > 0.001)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

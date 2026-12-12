@@ -6068,6 +6068,79 @@ psr_zero:
         clr.w   Y0
         rts
 
+; frac16 mc_pwmin_asm(mc_pwmin_t *c, int16_t hi, int16_t per)
+; mc_pwmin_t, word offsets: 0 pmin, 1 pmax, 2 don, 3 doff, 4 smin, 5 k,
+; 6 sh, 7 nmiss, 8 sloss, 9 miss, 10 on, 11 d.
+mc_pwmin_asm:
+        lsra    R2
+        move.w  X:(R2),X0               ; pmin
+        cmp.w   X0,Y1
+        blt     pwi_bad
+        move.w  X:(R2+1),X0             ; pmax
+        cmp.w   X0,Y1
+        bgt     pwi_bad
+        tst.w   Y0
+        blt     pwi_bad
+        clr.w   X0
+        move.w  X0,X:(R2+9)             ; miss
+        move.w  #32767,X0
+        cmp.w   Y1,Y0
+        bge     pwi_d                   ; hi >= per
+        move.w  Y0,B
+        asr     B                       ; hi << 15
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,X0                   ; q < 2^15
+pwi_d:
+        move.w  X0,X:(R2+11)            ; d
+        bra     pwi_on
+pwi_bad:
+        move.w  X:(R2+9),X0             ; miss
+        move.w  X:(R2+7),Y1             ; nmiss
+        cmp.w   Y1,X0
+        bge     pwi_lost
+        inc.w   X0
+        move.w  X0,X:(R2+9)
+        cmp.w   Y1,X0
+        bge     pwi_lost
+        move.w  X:(R2+11),X0            ; d
+pwi_on:
+        move.w  X:(R2+2),Y0             ; don
+        move.w  X:(R2+3),Y1             ; doff
+        move.w  X:(R2+10),A             ; on
+        tst     A
+        beq     pwi_th
+        move.w  Y1,Y0                   ; threshold
+pwi_th:
+        cmp.w   Y0,X0
+        blt     pwi_off
+        move.w  #1,Y0
+        move.w  Y0,X:(R2+10)            ; on
+        move.w  X0,A
+        sub     Y1,A
+        move.w  A,Y0                    ; d - doff, saturated
+        move.w  X:(R2+5),X0             ; k
+        mpy     X0,Y0,A
+        move.w  X:(R2+6),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  X:(R2+4),B              ; smin
+        add     B,A
+        move.w  A,Y0                    ; saturated
+        rts
+pwi_lost:
+        clr.w   Y0
+        move.w  Y0,X:(R2+10)            ; on
+        move.w  X:(R2+8),Y0             ; sloss
+        rts
+pwi_off:
+        clr.w   Y0
+        move.w  Y0,X:(R2+10)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
