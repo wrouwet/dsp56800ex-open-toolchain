@@ -1,7 +1,8 @@
 /* Three-shunt current reconstruction, current offset calibration,
  * dead-time compensation, three-level neutral-point balancing, minimum
  * pulse elimination, single-shunt sensing, PWM frequency dithering,
- * Vienna rectifier modulation, PWM speed-command input (see mclib.h). */
+ * Vienna rectifier modulation, PWM speed-command input, hybrid LED dimming
+ * (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 neg_sum(frac16 x, frac16 y)
@@ -214,4 +215,33 @@ frac16 mc_pwmin(mc_pwmin_t *c, int16_t hi, int16_t per)
         e = 32767;
     int64_t v = ((int64_t)mc_mul(c->k, (frac16)e) << c->sh >> 15) + c->smin;
     return v > 32767 ? 32767 : v < -32768 ? -32768 : (frac16)v;
+}
+
+static frac16 led_gain(frac16 k, frac16 y, int16_t sh)
+{
+    int64_t v = 2 * (int64_t)k * y;
+    v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    for (int16_t n = 0; n < sh; n++) {
+        v *= 2;
+        v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    }
+    return (frac16)(v >> 16);
+}
+
+frac16 mc_leddim(const mc_leddim_t *c, frac16 b, frac16 *duty)
+{
+    if (b < 0)
+        b = 0;
+    frac16 y = c->g ? (frac16)(((int32_t)b * b) >> 15) : b;
+    if (y >= c->bt) {
+        *duty = 32767;
+        return y;
+    }
+    frac16 d = led_gain(c->kd, y, c->sd);
+    if (d >= c->dmin) {
+        *duty = d;
+        return c->bt;
+    }
+    *duty = c->dmin;
+    return led_gain(c->ki, y, c->si);
 }

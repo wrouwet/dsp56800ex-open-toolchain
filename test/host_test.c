@@ -5161,6 +5161,64 @@ int main(void)
         if (bad || reach < 0 || reach > 15 || recover < 0 || recover > 10 || elast > 0.005)
             fail = 1;
     }
+    /* leddim: random inputs against the definition in double; then a
+     * sweep of b over all 32768 codes with g 1, bt 0.3, dmin 0.02
+     * (kd 2^sd = 3.333, ki 2^si = 50): the light iref duty against y,
+     * monotonicity, the steps at the region edges, and the dimmest light
+     * against PWM alone at full current (dmin). */
+    {
+        long bad = 0;
+        uint32_t s = 16180;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int n = 0; n < 300000; n++) {
+            mc_leddim_t c = {(frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 15), (frac16)PLCG(), (frac16)PLCG(),
+                             (int16_t)(PLCG() & 15), (int16_t)(PLCG() & 1)};
+            if (n & 1)
+                c.bt &= 0x3fff, c.dmin &= 0xfff, c.kd &= 0x7fff, c.ki &= 0x7fff;
+            frac16 b = (frac16)PLCG(), d;
+            double bb = b < 0 ? 0 : b, y = c.g ? floor(bb * bb / 32768) : bb, rd, ri;
+            if (y >= c.bt)
+                rd = 32767, ri = y;
+            else {
+                double v = fmin(2147483647.0, fmax(-2147483648.0, 2.0 * c.kd * y));
+                for (int k = 0; k < c.sd; k++)
+                    v = fmin(2147483647.0, fmax(-2147483648.0, 2 * v));
+                rd = floor(v / 65536), ri = c.bt;
+                if (rd < c.dmin) {
+                    rd = c.dmin;
+                    v = fmin(2147483647.0, fmax(-2147483648.0, 2.0 * c.ki * y));
+                    for (int k = 0; k < c.si; k++)
+                        v = fmin(2147483647.0, fmax(-2147483648.0, 2 * v));
+                    ri = floor(v / 65536);
+                }
+            }
+            frac16 i = mc_leddim(&c, b, &d);
+            bad += i != ri || d != rd;
+        }
+#undef PLCG
+        mc_leddim_t c = {FRAC16(0.3), FRAC16(10.0 / 3 / 4), 2, FRAC16(0.02), FRAC16(50.0 / 64), 6, 1};
+        double erel = 0, eabs = 0, prev = -1, lmin = 1, jump = 0;
+        int mono = 1;
+        for (int b = 0; b < 32768; b++) {
+            frac16 d, i = mc_leddim(&c, (frac16)b, &d);
+            double l = i / 32768.0 * (d / 32768.0), y = floor((double)b * b / 32768) / 32768.0;
+            if (prev >= 0 && l < prev)
+                mono = 0;
+            if (prev >= 0)
+                jump = fmax(jump, l - prev);
+            if (l > 0)
+                lmin = fmin(lmin, l);
+            eabs = fmax(eabs, fabs(l - y));
+            if (y >= 0.001)
+                erel = fmax(erel, fabs(l - y) / y);
+            prev = l;
+        }
+        printf("%-14s %ld mismatches (300k random); b^2 sweep, bt 0.3, dmin 0.02: light within %.4f (%.2f %% above 0.001), "
+               "monotonic %s, largest step %.5f, dimmest light %.6f (PWM alone %.3f)\n", "leddim", bad, eabs, 100 * erel,
+               mono ? "yes" : "no", jump, lmin, 0.02);
+        if (bad || !mono || erel > 0.02 || jump > 0.0003 || lmin > 0.0001)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

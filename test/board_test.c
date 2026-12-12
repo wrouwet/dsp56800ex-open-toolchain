@@ -2341,6 +2341,22 @@ int main(void)
     row("qi", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t n = 0; n < N; n++) {
+            mc_leddim_t lc = {rnd(), rnd(), (int16_t)(rnd() & 15), rnd(), rnd(), (int16_t)(rnd() & 15), (int16_t)(n & 1)};
+            if (n & 2)
+                lc.bt &= 0x3fff, lc.dmin &= 0xfff, lc.kd &= 0x7fff, lc.ki &= 0x7fff;
+            frac16 b = in3[n].a, dc, da;
+            cmp16(mc_leddim(&lc, b, &dc), ASM(mc_leddim)(&lc, b, &da));
+            cmp16(dc, da);
+        }
+        mc_leddim_t l1 = {9830, 27307, 2, 655, 25600, 6, 1};
+        frac16 dd;
+        TIME(sink = mc_leddim(&l1, 3000, &dd), cc);
+        TIME(sink = ASM(mc_leddim)(&l1, 3000, &dd), ca);
+    }
+    row("leddim", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

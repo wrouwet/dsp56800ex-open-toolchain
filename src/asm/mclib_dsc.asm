@@ -6221,6 +6221,62 @@ qi_p:
         move.w  Y0,X:(R2+13)            ; op
         rts
 
+; frac16 mc_leddim_asm(const mc_leddim_t *c, frac16 b, frac16 *duty)
+; mc_leddim_t, word offsets: 0 bt, 1 kd, 2 sd, 3 dmin, 4 ki, 5 si, 6 g.
+mc_leddim_asm:
+        lsra    R2
+        lsra    R3
+        tst.w   Y0
+        bge     ld_pos
+        clr.w   Y0
+ld_pos:
+        move.w  X:(R2+6),X0             ; g
+        tst.w   X0
+        beq     ld_lin
+        mpy     Y0,Y0,A
+        move.w  A1,Y0                   ; b^2
+ld_lin:
+        move.w  X:(R2),X0               ; bt
+        cmp.w   X0,Y0
+        blt     ld_pwm
+        move.w  #32767,X0
+        move.w  X0,X:(R3)
+        rts
+ld_pwm:
+        move.w  X:(R2+1),X0             ; kd
+        mpy     X0,Y0,A
+        move.w  X:(R2+2),Y1             ; sd
+        tst.w   Y1
+        beq     ld_d
+ld_sd:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     ld_sd
+ld_d:
+        move.w  A1,X0                   ; d
+        move.w  X:(R2+3),Y1             ; dmin
+        cmp.w   Y1,X0
+        blt     ld_deep
+        move.w  X0,X:(R3)
+        move.w  X:(R2),Y0               ; bt
+        rts
+ld_deep:
+        move.w  Y1,X:(R3)
+        move.w  X:(R2+4),X0             ; ki
+        mpy     X0,Y0,A
+        move.w  X:(R2+5),Y1             ; si
+        tst.w   Y1
+        beq     ld_i
+ld_si:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     ld_si
+ld_i:
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

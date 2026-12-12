@@ -1850,6 +1850,27 @@ void mc_qi_ce_asm(mc_qi_t *c, int16_t ce, frac16 ia);
 frac16 mc_qi(mc_qi_t *c, frac16 ia);
 frac16 mc_qi_asm(mc_qi_t *c, frac16 ia);
 
+/* Hybrid LED dimming: analog (current) dimming at the top, where the
+ * colour shift is small, PWM at a fixed current bt below it, and analog
+ * again under the minimum pulse dmin. b (< 0 reads as 0) is the
+ * brightness command, made perceptual by g != 0 (y = b^2):
+ *   y = g ? (b b) >> 15 : b,
+ *   y >= bt:  duty = 32767, return y,
+ *   d = sat32(2 kd y) doubled sd times (saturating) >> 16,
+ *   d >= dmin:  duty = d, return bt,
+ *   else  duty = dmin, return sat32(2 ki y) doubled si times >> 16,
+ * the returned value being the current reference. kd 2^sd = 1 / bt and
+ * ki 2^si = 1 / dmin (sd, si 0 .. 15) keep the light iref duty = y.
+ * Word offsets: 0 bt, 1 kd, 2 sd, 3 dmin, 4 ki, 5 si, 6 g. */
+typedef struct {
+    frac16 bt, kd;
+    int16_t sd;
+    frac16 dmin, ki;
+    int16_t si, g;
+} mc_leddim_t;
+frac16 mc_leddim(const mc_leddim_t *c, frac16 b, frac16 *duty);
+frac16 mc_leddim_asm(const mc_leddim_t *c, frac16 b, frac16 *duty);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current
