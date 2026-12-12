@@ -5777,6 +5777,58 @@ zvd_j:
         move.w  A,Y0                    ; saturated
         rts
 
+; frac16 mc_ustep_asm(mc_ustep_t *c, int16_t steps)
+; mc_ustep_t, word offsets: 0 pos, 1 msh, 2 irun, 3 ihold, 4 idle,
+; 5 nidle, 6 ib, 7 i, 8 sin, 9 cos. c (bytes) is kept at X:(SP) across
+; mc_sincos_asm. The step shift keeps the low 16 bits of A1 (wraps).
+mc_ustep_asm:
+        adda    #4,SP
+        move.l  R2,X:(SP)
+        tfra    R2,R0
+        lsra    R0
+        move.w  X:(R0+4),X0             ; idle
+        tst.w   Y0
+        bne     us_mov
+        cmp.w   #32767,X0
+        beq     us_idl
+        inc.w   X0
+        bra     us_idl
+us_mov:
+        clr.w   X0
+        move.w  #14,Y1
+        sub.w   X:(R0+1),Y1             ; 14 - msh
+        move.w  Y0,A
+        rep     Y1
+        asl     A
+        move.w  X:(R0),B                ; pos
+        add     A,B
+        move.w  B1,X:(R0)               ; wraps
+us_idl:
+        move.w  X0,X:(R0+4)
+        move.w  X:(R0+5),Y1             ; nidle
+        move.w  X:(R0+2),A              ; irun
+        cmp.w   Y1,X0
+        blt     us_cur
+        move.w  X:(R0+3),A              ; ihold
+us_cur:
+        move.w  A1,X:(R0+7)             ; i
+        move.w  X:(R0),Y0
+        add.w   #8192,Y0                ; pos + 45 degrees
+        adda    #16,R2,R2               ; &c->sc, bytes
+        jsr     mc_sincos_asm
+        move.l  X:(SP),R2
+        tfra    R2,R0
+        lsra    R0
+        move.w  X:(R0+7),X0             ; i
+        move.w  X:(R0+8),Y0             ; sin
+        mpy     X0,Y0,A
+        move.w  A1,X:(R0+6)             ; ib
+        move.w  X:(R0+9),Y0             ; cos
+        mpy     X0,Y0,A
+        move.w  A1,Y0                   ; ia
+        suba    #4,SP
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

@@ -1,5 +1,5 @@
 /* Hall sensor angle and speed, sensorless BLDC commutation, SRM commutation
- * and current chopping (see mclib.h). */
+ * and current chopping, stepper microstepping (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_hall(mc_hall_t *h, int16_t code)
@@ -119,4 +119,19 @@ int16_t mc_srm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref)
     }
     c->g = g;
     return g;
+}
+
+frac16 mc_ustep(mc_ustep_t *c, int16_t steps)
+{
+    if (steps == 0) {
+        if (c->idle < 32767)
+            c->idle++;
+    } else {
+        c->idle = 0;
+        c->pos = (uint16_t)(c->pos + ((uint32_t)(uint16_t)steps << (14 - c->msh)));
+    }
+    c->i = c->idle >= c->nidle ? c->ihold : c->irun;
+    mc_sincos((frac16)(uint16_t)(c->pos + 8192u), &c->sc);
+    c->ib = (frac16)(mc_mul(c->i, c->sc.sin) >> 15);
+    return (frac16)(mc_mul(c->i, c->sc.cos) >> 15);
 }

@@ -4677,6 +4677,55 @@ int main(void)
         if (bad || res[1] > 0.02 || res[2] > 0.02 || res[4] > res[3] || res[0] < 0.3)
             fail = 1;
     }
+    /* ustep: random step sequences against the definition (mc_sincos as
+     * the reference); then 16 microsteps per full step over one electrical
+     * turn and back: the current vector angle (the rotor's equilibrium in
+     * a hybrid stepper) against the commanded microstep, its magnitude,
+     * position after 64 forward and 64 back, and the hold current after
+     * nidle calls without steps. */
+    {
+        long bad = 0;
+        uint32_t s = 10137;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300; r++) {
+            mc_ustep_t c = {(uint16_t)PLCG(), (int16_t)(PLCG() % 15), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                            (int16_t)(PLCG() & 0x7fff), (int16_t)(PLCG() & 63), 0, 0, {0, 0}};
+            unsigned pos = c.pos;
+            long idle = c.idle;
+            for (int n = 0; n < 1000; n++) {
+                int16_t st = (int16_t)(n & 4 ? PLCG() : (PLCG() & 7) == 0 ? (PLCG() & 3) - 1 : 0);
+                frac16 ia = mc_ustep(&c, st);
+                if (st == 0)
+                    idle += idle < 32767;
+                else
+                    idle = 0, pos = (pos + ((unsigned)(uint16_t)st << (14 - c.msh))) & 0xffff;
+                int i = idle >= c.nidle ? c.ihold : c.irun;
+                mc_sincos_t sc;
+                mc_sincos((frac16)(uint16_t)(pos + 8192), &sc);
+                long ea = (long)floor((double)i * sc.cos / 32768), eb = (long)floor((double)i * sc.sin / 32768);
+                bad += c.pos != pos || c.idle != idle || c.i != i || ia != ea || c.ib != eb;
+            }
+        }
+#undef PLCG
+        mc_ustep_t c = {0, 4, 26214, 13107, 0, 100, 0, 0, {0, 0}};
+        double aerr = 0, mmin = 1, mmax = 0;
+        for (int n = 0; n < 128; n++) {
+            frac16 ia = mc_ustep(&c, n < 64 ? 1 : -1);
+            int k = n < 64 ? n + 1 : 127 - n;
+            double want = fmod(45 + k * 90.0 / 16, 360), got = atan2(c.ib, ia) * 180 / M_PI;
+            double e = fmod(got - want + 540, 360) - 180, m = hypot(ia, c.ib) / 26214;
+            aerr = fmax(aerr, fabs(e)), mmin = fmin(mmin, m), mmax = fmax(mmax, m);
+        }
+        unsigned back = c.pos;
+        for (int n = 0; n < 100; n++)
+            mc_ustep(&c, 0);
+        int hold = c.i == 13107 && c.idle == 100;
+        printf("%-14s %ld mismatches (300 x 1000 random); 16 microsteps: angle within %.3f deg electrical of the command, "
+               "magnitude %.4f .. %.4f, back at pos %u after 64 + 64, hold current after 100 idle calls %s\n", "ustep",
+               bad, aerr, mmin, mmax, back, hold ? "ok" : "WRONG");
+        if (bad || aerr > 0.05 || mmin < 0.999 || mmax > 1.0002 || back != 0 || !hold)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -1882,6 +1882,24 @@ int main(void)
     row("srm", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 8; r++) {
+            mc_ustep_t cc1 = {(uint16_t)rnd(), (int16_t)((rnd() & 0x7fff) % 15), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff),
+                              (int16_t)(rnd() & 0x7fff), (int16_t)(rnd() & 63), 0, 0, {0, 0}}, ca1 = cc1;
+            for (int16_t n = 0; n < N; n++) {
+                int16_t st = (n & 4) ? rnd() : (rnd() & 7) == 0 ? (int16_t)((rnd() & 3) - 1) : 0;
+                cmp16(mc_ustep(&cc1, st), ASM(mc_ustep)(&ca1, st));
+                cmp16(cc1.ib, ca1.ib);
+                cmp16((int16_t)cc1.pos, (int16_t)ca1.pos);
+                cmp16(cc1.idle, ca1.idle);
+            }
+        }
+        mc_ustep_t c1 = {1000, 4, 26214, 13107, 0, 100, 0, 0, {0, 0}}, c2 = c1;
+        TIME(sink = mc_ustep(&c1, 1), cc);
+        TIME(sink = ASM(mc_ustep)(&c2, 1), ca);
+    }
+    row("ustep", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_ttpfc_t tc = {1000, 300, 0, 0}, ta = tc;
         mc_ttpfc_t uc = {32767, 32767, 1, -5}, ua = uc;
         for (int16_t i = 0; i < N * 4; i++) {

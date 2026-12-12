@@ -2215,6 +2215,29 @@ typedef struct {
 int16_t mc_srm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref);
 int16_t mc_srm_asm(mc_srm_t *c, const mc_3ph_t *i, frac16 theta, frac16 iref);
 
+/* Stepper motor microstepping (2-phase bipolar stepper; TI DRV8xxx /
+ * ST L6470 / Trinamic style sine-cosine current tables with standstill
+ * current reduction): steps are microsteps since the last call (from a
+ * step / direction counter), 2^msh per full step (90 electrical degrees),
+ *   steps != 0:  pos += steps 2^(14 - msh) (wraps), idle = 0,
+ *   steps == 0:  idle = min(idle + 1, 32767),
+ *   i  = idle >= nidle ? ihold : irun,
+ *   sin, cos of pos + 8192 (mc_sincos; full steps on the 45-degree
+ *   points, both coils at 0.707 i),
+ *   ia = floor(i cos / 2^15) (returned), ib = floor(i sin / 2^15).
+ * msh 0 .. 14, irun, ihold 0 .. 32767. Word offsets: 0 pos, 1 msh, 2 irun,
+ * 3 ihold, 4 idle, 5 nidle, 6 ib, 7 i, 8 sin, 9 cos (written). */
+typedef struct {
+    uint16_t pos;
+    int16_t msh;
+    frac16 irun, ihold;
+    int16_t idle, nidle;
+    frac16 ib, i;
+    mc_sincos_t sc;
+} mc_ustep_t;
+frac16 mc_ustep(mc_ustep_t *c, int16_t steps);
+frac16 mc_ustep_asm(mc_ustep_t *c, int16_t steps);
+
 /* Sensorless six-step (trapezoidal) BLDC commutation from the back EMF
  * zero crossing (NXP, Microchip and TI BLDC application notes). In step s
  * (0..5) the phase mc_bldc_float[s] (0 a, 1 b, 2 c: a c b a c b) floats;
