@@ -5219,6 +5219,87 @@ int main(void)
         if (bad || !mono || erel > 0.02 || jump > 0.0003 || lmin > 0.0001)
             fail = 1;
     }
+    /* brown: random inputs against the definition; then a 50 Hz line at
+     * 20 kHz with +-0.01 noise: amplitude ramp 0 -> 0.8 over 0.1 s, 0.8,
+     * sag to 0.5 (must ride), sag to 0.4 (brown-out), back to 0.8, a
+     * 10 ms dropout at 0.45 s (dropout flag, must ride), a 100 ms outage
+     * at 0.55 s (line lost). von 0.6, voff 0.45, nh 2, vz 0.02, vlow 0.1,
+     * tdrop 40, tmax 800. Also the zero crossings counted with vz 0. */
+    {
+        long bad = 0;
+        uint32_t s = 14142;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_brown_t c = {(frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 3), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(),
+                            (int16_t)(PLCG() & 63), (int16_t)(PLCG() & 255), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 1),
+                            (int16_t)(PLCG() & 255), (int16_t)(PLCG() & 63), (int16_t)(PLCG() & 1), (int16_t)(PLCG() & 1)};
+            if (r & 1)
+                c.vz &= 0xfff, c.vlow &= 0x1fff, c.cnt = c.low = 0;
+            if ((r & 7) == 5)
+                c.cnt = c.low = 32766;
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)((r & 2) ? PLCG() : (PLCG() >> 4) - 2048);
+                int a = v < 0 ? (v == -32768 ? 32767 : -v) : v, cnt = c.cnt < 32767 ? c.cnt + 1 : 32767;
+                int pk = a > c.pk ? a : c.pk, sg = c.sgn, s2 = v > c.vz ? 1 : v < -c.vz ? 0 : sg, vpk = c.vpk, hc = c.hc, ok = c.ok;
+                if (s2 != sg) {
+                    vpk = pk, pk = 0, cnt = 0;
+                    if (ok ? vpk < c.voff : vpk >= c.von) {
+                        if (++hc >= c.nh)
+                            ok = !ok, hc = 0;
+                    } else
+                        hc = 0;
+                }
+                int low = a < c.vlow ? (c.low < 32767 ? c.low + 1 : 32767) : 0;
+                if (cnt >= c.tmax)
+                    ok = 0, hc = 0;
+                int ret = ok | (low >= c.tdrop) << 1;
+                int16_t y = mc_brown(&c, v);
+                bad += y != ret || c.pk != pk || c.vpk != vpk || c.sgn != s2 || c.cnt != cnt || c.low != low || c.hc != hc ||
+                       c.ok != ok;
+            }
+        }
+#undef PLCG
+        mc_brown_t c = {FRAC16(0.6), FRAC16(0.45), 2, FRAC16(0.02), FRAC16(0.1), 40, 800, 0, 0, 0, 0, 0, 0, 0}, c0 = c;
+        c0.vz = 0;
+        double tin = -1, tout = -1, tin2 = -1, tdrop1 = -1, tlost = -1;
+        int ridesag = 1, ridedrop = 1, nz = 0, nz0 = 0, falsedrop = 0, psg = 0, psg0 = 0;
+        uint32_t ns = 3;
+        for (int k = 0; k < 14000; k++) {
+            double t = k / 20000.0, amp = t < 0.1 ? 8 * t : t < 0.2 ? 0.8 : t < 0.3 ? 0.5 : t < 0.4 ? 0.4 : 0.8;
+            if ((t >= 0.45 && t < 0.46) || (t >= 0.55 && t < 0.65))
+                amp = 0;
+            ns = ns * 1103515245u + 12345u;
+            double v = amp * sin(2 * M_PI * 50 * t) + 0.01 * ((int)(ns >> 16) / 32768.0 - 1);
+            int y = mc_brown(&c, FRAC16(v));
+            mc_brown(&c0, FRAC16(v));
+            nz += c.sgn != psg, nz0 += c0.sgn != psg0;
+            psg = c.sgn, psg0 = c0.sgn;
+            if (tin < 0 && (y & 1))
+                tin = t;
+            if (t >= 0.2 && t < 0.3 && !(y & 1))
+                ridesag = 0;
+            if (t >= 0.3 && t < 0.4 && tout < 0 && !(y & 1))
+                tout = t - 0.3;
+            if (t >= 0.4 && t < 0.45 && tin2 < 0 && (y & 1))
+                tin2 = t - 0.4;
+            if (t >= 0.45 && t < 0.5 && !(y & 1))
+                ridedrop = 0;
+            if (t >= 0.45 && t < 0.46 && tdrop1 < 0 && (y & 2))
+                tdrop1 = t - 0.45;
+            if (((t >= 0.12 && t < 0.3) || (t >= 0.42 && t < 0.45)) && (y & 2))
+                falsedrop++;
+            if (t >= 0.55 && tlost < 0 && !(y & 1))
+                tlost = t - 0.55;
+        }
+        printf("%-14s %ld mismatches (300k random); 50 Hz line: brown-in at %.1f ms (0.6 reached at 75 ms), sag 0.5 ridden "
+               "%s, brown-out %.1f ms into the 0.4 sag, back in %.1f ms, 10 ms dropout flagged after %.2f ms and ridden %s, "
+               "line lost %.1f ms into an outage, %d false dropout flags; zero crossings counted %d (%d with vz 0)\n", "brown",
+               bad, 1000 * tin, ridesag ? "yes" : "no", 1000 * tout, 1000 * tin2, 1000 * tdrop1, ridedrop ? "yes" : "no",
+               1000 * tlost, falsedrop, nz, nz0);
+        if (bad || !ridesag || !ridedrop || tin < 0.075 || tin > 0.1 || tout < 0 || tout > 0.035 || tin2 < 0 || tin2 > 0.035 ||
+            tdrop1 < 0 || tdrop1 > 0.003 || tlost < 0 || tlost > 0.05 || falsedrop)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

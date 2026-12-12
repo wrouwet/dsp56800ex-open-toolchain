@@ -1871,6 +1871,30 @@ typedef struct {
 frac16 mc_leddim(const mc_leddim_t *c, frac16 b, frac16 *duty);
 frac16 mc_leddim_asm(const mc_leddim_t *c, frac16 b, frac16 *duty);
 
+/* AC input brown-in / brown-out and dropout detection (PFC front ends),
+ * per sample v of the line voltage:
+ *   a = sat16(|v|),  cnt = min(cnt + 1, 32767),  pk = max(pk, a),
+ *   polarity s = 1 when v > vz, 0 when v < -vz, else unchanged (sgn),
+ *   s != sgn (zero crossing):  sgn = s, vpk = pk, pk = 0, cnt = 0, and
+ *       the half cycle counts when ok ? vpk < voff : vpk >= von:
+ *       counted: ++hc >= nh: ok = !ok, hc = 0;  else hc = 0,
+ *   low = a < vlow ? min(low + 1, 32767) : 0,
+ *   cnt >= tmax (no crossing: line lost or DC):  ok = 0, hc = 0,
+ *   return ok | (low >= tdrop) << 1   (bit 1: dropout, ride on hold-up).
+ * von > voff gives the brown-in / brown-out hysteresis on the half-cycle
+ * peak. Word offsets: 0 von, 1 voff, 2 nh, 3 vz, 4 vlow, 5 tdrop,
+ * 6 tmax, 7 pk, 8 vpk, 9 sgn, 10 cnt, 11 low, 12 hc, 13 ok. */
+typedef struct {
+    frac16 von, voff;
+    int16_t nh;
+    frac16 vz, vlow;
+    int16_t tdrop, tmax;
+    frac16 pk, vpk;
+    int16_t sgn, cnt, low, hc, ok;
+} mc_brown_t;
+int16_t mc_brown(mc_brown_t *c, frac16 v);
+int16_t mc_brown_asm(mc_brown_t *c, frac16 v);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

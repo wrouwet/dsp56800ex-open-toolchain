@@ -6277,6 +6277,101 @@ ld_i:
         move.w  A1,Y0
         rts
 
+; int16_t mc_brown_asm(mc_brown_t *c, frac16 v)
+; mc_brown_t, word offsets: 0 von, 1 voff, 2 nh, 3 vz, 4 vlow, 5 tdrop,
+; 6 tmax, 7 pk, 8 vpk, 9 sgn, 10 cnt, 11 low, 12 hc, 13 ok.
+mc_brown_asm:
+        lsra    R2
+        move.w  Y0,A
+        abs     A
+        move.w  A,X0                    ; a, saturated
+        move.w  X:(R2+10),Y1            ; cnt
+        cmp.w   #32767,Y1
+        beq     br_cnt
+        inc.w   Y1
+br_cnt:
+        move.w  Y1,X:(R2+10)
+        move.w  X:(R2+7),Y1             ; pk
+        cmp.w   Y1,X0
+        ble     br_pk
+        move.w  X0,X:(R2+7)
+br_pk:
+        move.w  X:(R2+9),B              ; s = sgn
+        move.w  X:(R2+3),Y1             ; vz
+        cmp.w   Y1,Y0
+        ble     br_neg
+        move.w  #1,B
+        bra     br_s
+br_neg:
+        move.w  Y0,A
+        add     Y1,A                    ; v + vz, 36 bits
+        tst     A
+        bge     br_s
+        clr     B
+br_s:
+        move.w  X:(R2+9),Y1
+        cmp.w   Y1,B
+        beq     br_low
+        move.w  B1,Y1
+        move.w  Y1,X:(R2+9)             ; sgn
+        move.w  X:(R2+7),Y1             ; vpk = pk
+        move.w  Y1,X:(R2+8)
+        clr     A
+        move.w  A1,X:(R2+7)             ; pk
+        move.w  A1,X:(R2+10)            ; cnt
+        move.w  X:(R2+13),A             ; ok
+        tst     A
+        beq     br_in
+        move.w  X:(R2+1),B              ; voff
+        cmp.w   Y1,B
+        bgt     br_hit                  ; vpk < voff
+        bra     br_miss
+br_in:
+        move.w  X:(R2),B                ; von
+        cmp.w   Y1,B
+        ble     br_hit                  ; vpk >= von
+br_miss:
+        clr.w   Y1
+        bra     br_hc
+br_hit:
+        move.w  X:(R2+12),Y1
+        inc.w   Y1
+        move.w  X:(R2+2),B              ; nh
+        cmp.w   Y1,B
+        bgt     br_hc
+        bfchg   #1,X:(R2+13)            ; ok = !ok
+        clr.w   Y1
+br_hc:
+        move.w  Y1,X:(R2+12)            ; hc
+br_low:
+        move.w  X:(R2+11),Y1            ; low
+        move.w  X:(R2+4),B              ; vlow
+        cmp.w   X0,B
+        ble     br_lz                   ; a >= vlow
+        cmp.w   #32767,Y1
+        beq     br_ls
+        inc.w   Y1
+        bra     br_ls
+br_lz:
+        clr.w   Y1
+br_ls:
+        move.w  Y1,X:(R2+11)
+        move.w  X:(R2+10),X0            ; cnt
+        move.w  X:(R2+6),B              ; tmax
+        cmp.w   X0,B
+        bgt     br_ret
+        clr.w   X0
+        move.w  X0,X:(R2+13)            ; ok
+        move.w  X0,X:(R2+12)            ; hc
+br_ret:
+        move.w  X:(R2+13),Y0            ; ok
+        move.w  X:(R2+5),B              ; tdrop
+        cmp.w   Y1,B
+        bgt     br_out
+        add.w   #2,Y0
+br_out:
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

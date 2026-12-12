@@ -2357,6 +2357,35 @@ int main(void)
     row("leddim", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_brown_t bc = {rnd(), rnd(), (int16_t)(rnd() & 3), (frac16)(rnd() & 0x7fff), rnd(), (int16_t)(rnd() & 63),
+                             (int16_t)(rnd() & 255), rnd(), rnd(), (int16_t)(rnd() & 1), (int16_t)(rnd() & 255),
+                             (int16_t)(rnd() & 63), (int16_t)(rnd() & 1), (int16_t)(rnd() & 1)},
+                       ba;
+            if (r & 1)
+                bc.vz &= 0xfff, bc.vlow &= 0x1fff, bc.cnt = bc.low = 0;
+            if ((r & 7) == 5)
+                bc.cnt = bc.low = 32766;
+            ba = bc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = (r & 2) ? rnd() : (frac16)((rnd() >> 4) - 2048);
+                cmp16(mc_brown(&bc, v), ASM(mc_brown)(&ba, v));
+                cmp16(bc.pk, ba.pk);
+                cmp16(bc.vpk, ba.vpk);
+                cmp16(bc.sgn, ba.sgn);
+                cmp16(bc.cnt, ba.cnt);
+                cmp16(bc.low, ba.low);
+                cmp16(bc.hc, ba.hc);
+                cmp16(bc.ok, ba.ok);
+            }
+        }
+        mc_brown_t b1 = {19661, 14746, 2, 655, 3277, 40, 800, 20000, 26000, 0, 199, 0, 1, 1}, b2 = b1;
+        TIME(sink = mc_brown(&b1, 900), cc);
+        TIME(sink = ASM(mc_brown)(&b2, 900), ca);
+    }
+    row("brown", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

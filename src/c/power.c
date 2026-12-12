@@ -1,5 +1,6 @@
 /* Power measurement, droop, CC/CV, I^2 t, junction temperature, brake chopper, DC-bus precharge,
- * LCL active damping, state of charge, Qi transmitter control (see mclib.h). */
+ * LCL active damping, state of charge, Qi transmitter control, AC brown-out
+ * detection (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -208,4 +209,36 @@ frac16 mc_qi(mc_qi_t *c, frac16 ia)
     int32_t o = c->op + ((-(int32_t)c->sv * pid) >> 15);
     c->op = (frac16)(o > c->opmax ? c->opmax : o < c->opmin ? c->opmin : o);
     return c->op;
+}
+
+int16_t mc_brown(mc_brown_t *c, frac16 v)
+{
+    frac16 a = v < 0 ? (v == -32768 ? 32767 : (frac16)-v) : v;
+    if (c->cnt < 32767)
+        c->cnt++;
+    if (a > c->pk)
+        c->pk = a;
+    int16_t s = c->sgn;
+    if (v > c->vz)
+        s = 1;
+    else if ((int32_t)v < -(int32_t)c->vz)
+        s = 0;
+    if (s != c->sgn) {
+        c->sgn = s;
+        c->vpk = c->pk;
+        c->pk = 0;
+        c->cnt = 0;
+        if (!(c->ok ? c->vpk < c->voff : c->vpk >= c->von))
+            c->hc = 0;
+        else if (++c->hc >= c->nh) {
+            c->ok = !c->ok;
+            c->hc = 0;
+        }
+    }
+    c->low = a < c->vlow ? (c->low < 32767 ? c->low + 1 : 32767) : 0;
+    if (c->cnt >= c->tmax) {
+        c->ok = 0;
+        c->hc = 0;
+    }
+    return c->ok | (c->low >= c->tdrop) << 1;
 }
