@@ -1917,6 +1917,29 @@ typedef struct {
 int16_t mc_sync(mc_sync_t *c, const frac16 *m);
 int16_t mc_sync_asm(mc_sync_t *c, const frac16 *m);
 
+/* Servo position loop (the position controller of TI's and ST's servo
+ * examples, NXP's position control with trajectory): p[0] the reference
+ * and p[1] the measured position, 32 bits (e.g. 2^16 per revolution,
+ * multi-turn, wrapping), vff the speed feedforward from the trajectory:
+ *   fault set: return 0 (latched until the caller clears it),
+ *   e = p[0] - p[1] (wrapping);  |e| > emax: fault = 1, return 0
+ *       (following error),
+ *   e16 = sat16(e >> esh);  sat16(|e16|) <= db: e16 = 0  (deadband),
+ *   v = sat32(2 kp e16) doubled sh times (saturating),
+ *   return clamp(vff + v >> 16, +-wmax)   (speed reference).
+ * esh 0 .. 16, emax 0 .. 2^31 - 1, wmax >= 0. Word offsets: 0 emax
+ * (long), 2 esh, 3 db, 4 kp, 5 sh, 6 wmax, 7 fault. */
+typedef struct {
+    frac32 emax;
+    int16_t esh;
+    frac16 db, kp;
+    int16_t sh;
+    frac16 wmax;
+    int16_t fault;
+} mc_posctl_t;
+frac16 mc_posctl(mc_posctl_t *c, const frac32 *p, frac16 vff);
+frac16 mc_posctl_asm(mc_posctl_t *c, const frac32 *p, frac16 vff);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

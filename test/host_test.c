@@ -5364,6 +5364,84 @@ int main(void)
         if (bad || wrong || tp < 0 || tp > 3 || eend > 1)
             fail = 1;
     }
+    /* posctl: random inputs against the definition; then a servo at
+     * 10 kHz, position 2^16 per revolution, speed 1.0 = 50 rev/s with a
+     * 5 ms speed loop lag: a 3 revolution trapezoid move (20 rev/s,
+     * 200 rev/s^2), Kv 30 /s (esh 4, kp 19661, sh 3), deadband 1, with
+     * and without the speed feedforward; then the shaft blocked while
+     * the reference moves on: following error fault at emax 0.1 rev. */
+    {
+        long bad = 0;
+        uint32_t s = 22360;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            mc_posctl_t c = {(frac32)((uint32_t)PLCG() << 15 | (uint32_t)PLCG()), (int16_t)(PLCG() % 17), (frac16)PLCG(),
+                             (frac16)PLCG(), (int16_t)(PLCG() & 7), (frac16)(PLCG() & 0x7fff), (int16_t)((r & 63) == 9)};
+            frac32 p[2];
+            p[1] = (frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG());
+            p[0] = (r & 1) ? (frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG())
+                           : (frac32)((uint32_t)p[1] + (uint32_t)((PLCG() << 4) - 0x80000) * ((r & 2) ? 1u : 64u));
+            if (r & 4)
+                c.db &= 0xff;
+            frac16 vff = (frac16)PLCG();
+            int f = c.fault;
+            double ret = 0;
+            if (!f) {
+                int32_t e = (int32_t)((uint32_t)p[0] - (uint32_t)p[1]);
+                if (fabs((double)e) > c.emax)
+                    f = 1;
+                else {
+                    double e16 = fmin(32767, fmax(-32768, floor(e / pow(2, c.esh))));
+                    if (fmin(32767, fabs(e16)) <= c.db)
+                        e16 = 0;
+                    double v = fmin(2147483647.0, fmax(-2147483648.0, 2.0 * c.kp * e16));
+                    for (int k = 0; k < c.sh; k++)
+                        v = fmin(2147483647.0, fmax(-2147483648.0, 2 * v));
+                    ret = fmin(c.wmax, fmax(-c.wmax, vff + floor(v / 65536)));
+                }
+            }
+            frac16 y = mc_posctl(&c, p, vff);
+            bad += y != ret || c.fault != f;
+        }
+#undef PLCG
+        double fe[2], fin[2], tf = -1;
+        int fz = 1;
+        for (int ff = 0; ff < 2; ff++) {
+            mc_posctl_t c = {ff ? 6554 : 0x7fffffff, 4, 1, 19661, 3, 32767, 0};   /* no fault check without ff */
+            double pos = 0, w = 0, emx = 0, ref = 0, v = 0;
+            for (int k = 0; k < 30000; k++) {
+                double t = k / 10000.0;
+                /* trapezoid: 0.1 s accel, 0.05 s cruise, 0.1 s decel = 3 rev */
+                v = t < 0.1 ? 200 * t : t < 0.15 ? 20 : t < 0.25 ? 20 - 200 * (t - 0.15) : 0;
+                frac32 p[2] = {(frac32)lround(ref * 65536), (frac32)lround(pos * 65536)};
+                frac16 wc = mc_posctl(&c, p, ff ? (frac16)lround(v / 50 * 32768) : 0);
+                w += (wc / 32768.0 * 50 - w) / 50;
+                pos += w / 10000;
+                ref += v / 10000;
+                emx = fmax(emx, fabs(ref - pos));
+                if (k >= 30000 - 1)
+                    fin[ff] = fabs(ref - pos) * 65536;
+                if (ff && k == 29999) {
+                    /* block the shaft, move the reference on at 5 rev/s */
+                    for (int j = 1; j < 2000; j++) {
+                        ref += 5.0 / 10000;
+                        frac32 q[2] = {(frac32)lround(ref * 65536), (frac32)lround(pos * 65536)};
+                        frac16 y = mc_posctl(&c, q, 3277);
+                        if (c.fault && tf < 0)
+                            tf = j / 10000.0;
+                        if (c.fault && y)
+                            fz = 0;
+                    }
+                }
+            }
+            fe[ff] = emx;
+        }
+        printf("%-14s %ld mismatches (300k random); 3 rev trapezoid, Kv 30: following error %.4f rev with speed feedforward, "
+               "%.4f without; final error %.0f / %.0f counts (deadband 16); blocked shaft: fault after %.1f ms (0.1 rev at 5 "
+               "rev/s = 20 ms), output 0: %s\n", "posctl", bad, fe[1], fe[0], fin[1], fin[0], 1000 * tf, fz ? "yes" : "no");
+        if (bad || fe[1] > fe[0] / 4 || fin[1] > 40 || fin[0] > 40 || tf < 0.019 || tf > 0.022 || !fz)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

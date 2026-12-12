@@ -6429,6 +6429,77 @@ sy_cnt:
 sy_out:
         rts
 
+; frac16 mc_posctl_asm(mc_posctl_t *c, const frac32 *p, frac16 vff)
+; mc_posctl_t, word offsets: 0 emax (long), 2 esh, 3 db, 4 kp, 5 sh,
+; 6 wmax, 7 fault. The error is formed twice (for |e| against emax, then
+; for the scaling) so both accumulators stay free.
+mc_posctl_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+7),X0             ; fault
+        tst.w   X0
+        bne     pc_zero
+        move.l  X:(R3),A                ; reference
+        move.l  X:(R3+2),B              ; measured
+        sub     B,A
+        sxt.l   A,A                     ; e, wrapped to 32 bits
+        abs     A
+        move.l  X:(R2),B                ; emax
+        cmp     B,A
+        bgt     pc_fault
+        move.l  X:(R3),A
+        move.l  X:(R3+2),B
+        sub     B,A
+        sxt.l   A,A
+        move.w  X:(R2+2),X0             ; esh
+        rep     X0
+        asr     A                       ; e >> esh, an integer in A0
+        clr     B
+        move.w  #32767,B0
+        cmp     B,A
+        tgt     B,A
+        move.w  #-1,B
+        move.w  #$8000,B0               ; -32768
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,Y1                   ; e16
+        move.w  Y1,A
+        abs     A
+        move.w  A,X0                    ; |e16|, saturated
+        move.w  X:(R2+3),B              ; db
+        cmp.w   X0,B
+        blt     pc_kp
+        clr.w   Y1
+pc_kp:
+        move.w  X:(R2+4),X0             ; kp
+        mpy     X0,Y1,A
+        sat     A,A
+        move.w  X:(R2+5),Y1             ; sh
+        tst.w   Y1
+        beq     pc_ff
+pc_shift:
+        asl     A
+        sat     A,A
+        dec.w   Y1
+        bne     pc_shift
+pc_ff:
+        move.w  Y0,B                    ; vff
+        add     B,A
+        move.w  X:(R2+6),B              ; wmax
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        rts
+pc_fault:
+        move.w  #1,X0
+        move.w  X0,X:(R2+7)
+pc_zero:
+        clr.w   Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

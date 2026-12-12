@@ -1,5 +1,5 @@
 /* PI controller, first-order IIR filter, NLPID gain, ADRC, repetitive
- * controller, cogging compensation, mechanical feedforward (see mclib.h). 64-bit sums
+ * controller, cogging compensation, mechanical feedforward, position loop (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -174,4 +174,27 @@ frac16 mc_mff(mc_mff_t *f, frac16 w)
     f->wprev = w;
     int32_t t = (mc_mul(f->kj, dw) >> f->shj) + (mc_mul(f->kb, w) >> 15) + (((int32_t)f->tc * z) >> 15);
     return sat16a(t);
+}
+
+frac16 mc_posctl(mc_posctl_t *c, const frac32 *p, frac16 vff)
+{
+    if (c->fault)
+        return 0;
+    int32_t e = (int32_t)((uint32_t)p[0] - (uint32_t)p[1]);
+    if ((e < 0 ? -(int64_t)e : e) > c->emax) {
+        c->fault = 1;
+        return 0;
+    }
+    int32_t x = e >> c->esh;
+    int32_t e16 = x > 32767 ? 32767 : x < -32768 ? -32768 : x;
+    if ((e16 < 0 ? (e16 == -32768 ? 32767 : -e16) : e16) <= c->db)
+        e16 = 0;
+    int64_t v = 2 * (int64_t)c->kp * e16;
+    v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    for (int16_t k = 0; k < c->sh; k++) {
+        v *= 2;
+        v = v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v;
+    }
+    int32_t w = vff + (int32_t)(v >> 16);
+    return (frac16)(w > c->wmax ? c->wmax : w < -c->wmax ? -c->wmax : w);
 }

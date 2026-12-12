@@ -2411,6 +2411,29 @@ int main(void)
     row("sync", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < N; r++) {
+            mc_posctl_t pc = {(frac32)((uint32_t)(uint16_t)rnd() << 15 | (uint16_t)rnd()), (int16_t)((uint16_t)rnd() % 17), rnd(), rnd(),
+                              (int16_t)(rnd() & 7), (frac16)(rnd() & 0x7fff), (int16_t)((r & 63) == 9)},
+                        pa;
+            static frac32 pp[2];
+            pp[1] = (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd());
+            pp[0] = (r & 1) ? (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd())
+                            : (frac32)((uint32_t)pp[1] + (uint32_t)(((int32_t)(uint16_t)rnd() << 4) - 0x80000) * ((r & 2) ? 1u : 64u));
+            if (r & 4)
+                pc.db &= 0xff;
+            pa = pc;
+            frac16 vff = rnd();
+            cmp16(mc_posctl(&pc, pp, vff), ASM(mc_posctl)(&pa, pp, vff));
+            cmp16(pc.fault, pa.fault);
+        }
+        mc_posctl_t q1 = {6554, 4, 1, 19661, 3, 32767, 0}, q2 = q1;
+        static frac32 qp[2] = {200000, 199000};
+        TIME(sink = mc_posctl(&q1, qp, 3000), cc);
+        TIME(sink = ASM(mc_posctl)(&q2, qp, 3000), ca);
+    }
+    row("posctl", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
