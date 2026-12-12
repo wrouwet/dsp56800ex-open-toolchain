@@ -7123,6 +7123,70 @@ apf_z:
         move.w  B,X:(R1)
         rts
 
+; int16_t mc_triac_asm(mc_triac_t *t, frac16 v)
+; mc_triac_t, word offsets: 0 vh, 1 tg, 2 step, 3 cref, 4 c, 5 sgn,
+; 6 cnt, 7 thalf, 8 tfire, 9 g. The ramp and the gate window compare in
+; 36 bits.
+mc_triac_asm:
+        lsra    R2
+        move.w  X:(R2+6),X0             ; cnt
+        cmp.w   #32767,X0
+        beq     tr_c
+        inc.w   X0
+tr_c:
+        move.w  X:(R2),B                ; vh
+        move.w  X:(R2+5),A              ; sgn
+        tst     A
+        bne     tr_hi
+        cmp.w   Y0,B
+        bge     tr_gate                 ; v <= vh
+        move.w  #1,X:(R2+5)
+        bra     tr_zc
+tr_hi:
+        neg     B                       ; -vh
+        cmp.w   Y0,B
+        ble     tr_gate                 ; v >= -vh
+        move.w  #0,X:(R2+5)
+tr_zc:
+        move.w  X0,X:(R2+7)             ; thalf = cnt
+        move.w  X:(R2+4),Y0             ; c
+        move.w  X:(R2+3),B              ; cref
+        sub     Y0,B                    ; cref - c
+        move.w  X:(R2+2),A              ; step
+        cmp     A,B
+        tgt     A,B
+        neg     A
+        cmp     A,B
+        tlt     A,B
+        add     Y0,B
+        move.w  B,Y0                    ; c, saturated
+        move.w  Y0,X:(R2+4)
+        move.w  X:(R2+7),Y1             ; thalf
+        move.w  #32767,X0
+        mpy     X0,Y1,A
+        mac     -Y0,Y1,A                ; 2 thalf (32767 - c)
+        move.w  A,Y1                    ; saturated
+        move.w  Y1,X:(R2+8)             ; tfire
+        clr.w   X0                      ; cnt = 0
+tr_gate:
+        move.w  X0,X:(R2+6)
+        clr.w   Y0
+        move.w  X:(R2+8),A              ; tfire
+        move.w  X0,B                    ; cnt
+        cmp     A,B
+        blt     tr_out
+        move.w  X:(R2+1),Y1             ; tg
+        add     Y1,A                    ; tfire + tg
+        cmp     A,B
+        bge     tr_out
+        move.w  X:(R2+7),B              ; thalf
+        cmp     A,B
+        ble     tr_out
+        move.w  #1,Y0
+tr_out:
+        move.w  Y0,X:(R2+9)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

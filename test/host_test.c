@@ -6001,6 +6001,85 @@ int main(void)
         if (bad || thd[1] > 0.01 || fabs(ph[1]) > 0.2 || fabs(amp[1] - 0.3 * cos(M_PI / 6)) > 0.002 || fabs(a2 - amp[1] - 0.04) > 0.002)
             fail = 1;
     }
+    /* triac: random inputs against the definition; then 50 Hz at
+     * 10 kHz, v = 0.9 sin + +-0.02 noise, vh 0.05, tg 5, step 655:
+     * soft start to cref 0.8, hold, 0.3, then 0. Checks: one crossing
+     * per half cycle, thalf 100 +-1, the ramp length, the gate edge at
+     * tfire, no gate at c 0, and the power into a resistive load (the
+     * triac conducts from the gate to the next true zero) against
+     * 1 - a / pi + sin(2 a) / (2 pi), a from the measured firing point. */
+    {
+        long bad = 0;
+        uint32_t s = 2727;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_triac_t t = {(frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 63), (int16_t)PLCG(), (frac16)PLCG(), (frac16)PLCG(),
+                            (int16_t)(PLCG() & 3), (int16_t)(PLCG() & 255), (int16_t)PLCG(), (int16_t)PLCG(), 0};
+            if (r & 1)
+                t.vh &= 0x3ff, t.step &= 0x7ff, t.thalf &= 0xff;
+            if ((r & 7) == 3)
+                t.cnt = 32766, t.tg = (int16_t)PLCG();
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)((r & 2) ? PLCG() : (PLCG() & 0x7ff) - 1024);
+                int cnt = t.cnt < 32767 ? t.cnt + 1 : 32767, sg = t.sgn, th = t.thalf, c = t.c, tf = t.tfire;
+                if (sg ? v < -t.vh : v > t.vh) {
+                    sg = !sg, th = cnt, cnt = 0;
+                    double d = fmax(-(double)t.step, fmin((double)t.step, (double)t.cref - c));
+                    c = (int)fmin(32767, fmax(-32768, c + d));
+                    tf = (int)floor(fmin(2147483647.0, fmax(-2147483648.0, 2.0 * th * (32767 - c))) / 65536);
+                }
+                int g = cnt >= tf && cnt < tf + t.tg && th > tf + t.tg;
+                int y = mc_triac(&t, v);
+                bad += y != g || t.g != g || t.sgn != sg || t.cnt != cnt || t.thalf != th || t.c != c || t.tfire != tf;
+            }
+        }
+        mc_triac_t t = {FRAC16(0.05), 5, 655, FRAC16(0.8), 0, 0, 0, 0, 0, 0};
+        int nf = 0, zc = 0, ramp = -1, half = 0, thmin = 1000, thmax = 0, edgeok = 1, gate0 = 0, on = 0, gprev = 0;
+        double e = 0, efull = 0, frac = 0, fexp = 0, off = 0;
+        for (int n = 0; n < 20000; n++) {
+            double ph = 2 * M_PI * 50 * n / 10000, vt = 0.9 * sin(ph);
+            if (n == 8000)
+                t.cref = FRAC16(0.3);
+            if (n == 15000)
+                t.cref = 0;
+            int sg = t.sgn;
+            double vn = vt + 0.02 * (PLCG() / 32768.0 - 1);
+            int g = mc_triac(&t, FRAC16(vn));
+            if (t.sgn != sg) {
+                zc++, half++;
+                if (n > 200)
+                    thmin = t.thalf < thmin ? t.thalf : thmin, thmax = t.thalf > thmax ? t.thalf : thmax;
+                if (ramp < 0 && t.c == t.cref)
+                    ramp = half;
+            }
+            if (g && !gprev && t.cnt != t.tfire)
+                edgeok = 0;
+            if (g && !gprev && n >= 12000 && n < 14000)
+                off += n % 100, nf++;
+            gprev = g;
+            if (n >= 18000 && g)
+                gate0 = 1;
+            /* resistive load: conducts from the gate to the true zero */
+            if (n % 100 == 0)
+                on = 0;
+            if (g)
+                on = 1;
+            if (n >= 12000 && n < 14000)
+                e += on * vt * vt, efull += vt * vt;
+        }
+        /* firing point at c 0.3: tfire 70 after the detected crossing,
+         * which lags the true zero by asin(0.05 / 0.9) (1.8 samples) plus
+         * the sampling; the sum counts the gate sample whole (- 0.5) */
+        off /= nf;
+        double a = M_PI * (off - 0.5) / 100;
+        frac = e / efull, fexp = 1 - a / M_PI + sin(2 * a) / (2 * M_PI);
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); 50 Hz with noise: %d crossings in 200 half cycles, thalf %d..%d, soft start "
+               "to 0.8 in %d half cycles, gate edges at tfire %s, fired %.2f samples after the zero at c 0.3 (tfire 70), power %.3f (expected %.3f), gate at c 0 %s\n", "triac",
+               bad, zc, thmin, thmax, ramp, edgeok ? "ok" : "WRONG", off, frac, fexp, gate0 ? "YES" : "none");
+        if (bad || zc != 200 || thmin < 99 || thmax > 101 || ramp != 41 || !edgeok || gate0 || off < 71.5 || off > 73.5 || fabs(frac - fexp) > 0.005)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

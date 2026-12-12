@@ -2116,6 +2116,32 @@ typedef struct {
 void mc_apf(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic);
 void mc_apf_asm(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic);
 
+/* Phase-angle control of a triac or SCR pair (universal motor speed
+ * control, induction motor soft starters, dimmers; Microchip's and ST's
+ * triac phase control notes). v is the line voltage; one call per sample
+ * returns the gate drive:
+ *   cnt = min(cnt + 1, 32767),
+ *   zero crossing, with hysteresis vh >= 0 (sgn 0: v > vh, sgn 1:
+ *   v < -vh): sgn = !sgn, thalf = cnt, cnt = 0,
+ *       c = sat16(c + clamp(cref - c, -step, step))  (soft start / stop
+ *           of the conduction command, one step per half cycle),
+ *       tfire = sat16(sat32(2 thalf (32767 - c)) >> 16)
+ *           (the delay, (1 - c) of the half period),
+ *   g = cnt >= tfire and cnt < tfire + tg and tfire + tg < thalf
+ *       (a gate pulse of tg samples, none that would run into the next
+ *       zero crossing).  Returns g.
+ * The crossing is seen late by about vh / |dv/dt|; c 32767 fires right
+ * there. Word offsets: 0 vh, 1 tg, 2 step, 3 cref, 4 c, 5 sgn, 6 cnt,
+ * 7 thalf, 8 tfire, 9 g. */
+typedef struct {
+    frac16 vh;
+    int16_t tg, step;
+    frac16 cref, c;
+    int16_t sgn, cnt, thalf, tfire, g;
+} mc_triac_t;
+int16_t mc_triac(mc_triac_t *t, frac16 v);
+int16_t mc_triac_asm(mc_triac_t *t, frac16 v);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

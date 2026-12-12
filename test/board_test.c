@@ -2653,6 +2653,32 @@ int main(void)
     row("apf", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_triac_t tc = {(frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 63), rnd(), rnd(), rnd(), (int16_t)(rnd() & 3),
+                             (int16_t)(rnd() & 255), rnd(), rnd(), 0},
+                       ta;
+            if (r & 1)
+                tc.vh &= 0x3ff, tc.step &= 0x7ff, tc.thalf &= 0xff;
+            if ((r & 7) == 3)
+                tc.cnt = 32766, tc.tg = rnd();
+            ta = tc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = (r & 2) ? rnd() : (frac16)((rnd() & 0x7ff) - 1024);
+                cmp16(mc_triac(&tc, v), ASM(mc_triac)(&ta, v));
+                cmp16(tc.sgn, ta.sgn);
+                cmp16(tc.cnt, ta.cnt);
+                cmp16(tc.thalf, ta.thalf);
+                cmp16(tc.c, ta.c);
+                cmp16(tc.tfire, ta.tfire);
+            }
+        }
+        mc_triac_t t1 = {1638, 5, 655, 26214, 9830, 0, 99, 100, 70, 0}, t2 = t1;
+        TIME((t1.sgn = 0, t1.cnt = 99, sink = mc_triac(&t1, 3000)), cc);
+        TIME((t2.sgn = 0, t2.cnt = 99, sink = ASM(mc_triac)(&t2, 3000)), ca);
+    }
+    row("triac", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
