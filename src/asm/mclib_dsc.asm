@@ -5916,6 +5916,63 @@ mc_abg_asm:
         move.w  A1,Y0                   ; w >> 16
         rts
 
+; frac16 mc_rzpwm_asm(mc_rzpwm_t *c, mc_3ph_t *d)
+; mc_rzpwm_t, word offsets: 0 x, 1 kr, 2 q. The LCG takes the low word of
+; IMPY.L (signed and unsigned agree there).
+mc_rzpwm_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),Y0               ; x
+        move.w  #25173,X0
+        impy.l  Y0,X0,A
+        clr     B
+        move.w  #13849,B0
+        add     B,A
+        move.w  A0,Y0
+        move.w  Y0,X:(R2)               ; x
+        clr     B
+        move.w  Y0,B0
+        asr     B                       ; r = x >> 1 in B0
+        move.w  B0,A
+        move.w  #16384,B
+        sub     B,A
+        move.w  A1,X0                   ; r - 16384
+        move.w  X:(R2+1),Y1             ; kr
+        mpy     X0,Y1,A
+        add     B,A
+        move.w  A1,Y1                   ; q
+        move.w  Y1,X:(R2+2)
+        move.w  X:(R3),A                ; min
+        move.w  X:(R3),B                ; max
+        move.w  X:(R3+1),X0
+        cmp     X0,A
+        tgt     X0,A
+        cmp     X0,B
+        tlt     X0,B
+        move.w  X:(R3+2),X0
+        cmp     X0,A
+        tgt     X0,A
+        cmp     X0,B
+        tlt     X0,B
+        sub     A,B
+        move.w  B1,X0                   ; max - min
+        move.w  #32767,B
+        sub     X0,B
+        move.w  B1,X0                   ; m
+        mpy     X0,Y1,B                 ; q m
+        sub     A,B
+        move.w  B1,Y0                   ; off
+        move.w  X:(R3),A
+        add     Y0,A
+        move.w  A1,X:(R3)
+        move.w  X:(R3+1),A
+        add     Y0,A
+        move.w  A1,X:(R3+1)
+        move.w  X:(R3+2),A
+        add     Y0,A
+        move.w  A1,X:(R3+2)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

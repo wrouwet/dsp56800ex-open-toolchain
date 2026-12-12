@@ -1,6 +1,6 @@
 /* Space-vector modulation: min-max injection, DPWM, sine PWM, three-level
- * NPC, DC-bus current from the duties, DTC vector selection (see
- * mclib.h). */
+ * NPC, DC-bus current from the duties, DTC vector selection, random
+ * zero-vector PWM (see mclib.h). */
 #include "mc_internal.h"
 
 static int32_t sat16(int32_t v)
@@ -154,4 +154,22 @@ int16_t mc_dtcv(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et)
     } else if (c->sv != 0 && c->sv != 7)
         c->sv = (c->sv & 1) ? 0 : 7;
     return (int16_t)mc_dtcv_pat[c->sv];
+}
+
+frac16 mc_rzpwm(mc_rzpwm_t *c, mc_3ph_t *d)
+{
+    c->x = (uint16_t)(25173u * c->x + 13849u);
+    frac16 r = (frac16)(c->x >> 1);
+    c->q = (frac16)(16384 + (mc_mul((frac16)(r - 16384), c->kr) >> 15));
+    frac16 mn = d->a, mx = d->a;
+    if (d->b < mn) mn = d->b;
+    if (d->b > mx) mx = d->b;
+    if (d->c < mn) mn = d->c;
+    if (d->c > mx) mx = d->c;
+    frac16 m = (frac16)(32767 - (mx - mn));
+    frac16 off = (frac16)((mc_mul(c->q, m) >> 15) - mn);
+    d->a += off;
+    d->b += off;
+    d->c += off;
+    return off;
 }

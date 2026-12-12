@@ -4841,6 +4841,63 @@ int main(void)
         if (bad || fabs(lag[1]) > 0.1 * fabs(lag[0]) || fabs(lag[0]) < 0.5)
             fail = 1;
     }
+    /* rzpwm: random inputs against the definition; then mc_svm duties of
+     * a vector of 0.6 turning once per 256 periods, 2048 periods of
+     * centre-aligned PWM (64 steps per period): line-to-line duties kept,
+     * duties in range, and the common-mode voltage lines at fs, 3, 5 and
+     * 7 fs, kr 0 against 32767 (with centre-aligned pulses the fs line
+     * barely moves; the higher ones spread). */
+    {
+        long bad = 0;
+        uint32_t s = 13140;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            mc_rzpwm_t c = {(uint16_t)PLCG(), (frac16)(PLCG() & 0x7fff), 0};
+            mc_3ph_t d = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff)}, d0 = d;
+            unsigned x = (25173u * c.x + 13849u) & 0xffff;
+            frac16 off = mc_rzpwm(&c, &d);
+            int r = (int)(x >> 1);
+            long q = 16384 + (long)floor((double)(r - 16384) * c.kr / 32768);
+            int mn = d0.a < d0.b ? d0.a : d0.b, mx = d0.a > d0.b ? d0.a : d0.b;
+            mn = d0.c < mn ? d0.c : mn, mx = d0.c > mx ? d0.c : mx;
+            long m = 32767 - (mx - mn), eo = (long)floor((double)q * m / 32768) - mn;
+            bad += c.x != x || c.q != q || off != eo || d.a != d0.a + eo || d.b != d0.b + eo || d.c != d0.c + eo;
+        }
+#undef PLCG
+        double amp[2][8];
+        long keep = 0, range = 0;
+        for (int run = 0; run < 2; run++) {
+            mc_rzpwm_t c = {1, (frac16)(run ? 32767 : 0), 0};
+            double re[8] = {0}, im[8] = {0};
+            for (int p = 0; p < 2048; p++) {
+                mc_sincos_t sc;
+                mc_sincos((frac16)(uint16_t)(p * 256), &sc);
+                mc_2ph_t ab = {(frac16)(0.6 * sc.cos), (frac16)(0.6 * sc.sin)};
+                mc_3ph_t d;
+                mc_svm(&ab, &d);
+                mc_3ph_t d0 = d;
+                mc_rzpwm(&c, &d);
+                keep += d.a - d.b != d0.a - d0.b || d.b - d.c != d0.b - d0.c;
+                range += d.a < 0 || d.b < 0 || d.c < 0;
+                for (int j = 0; j < 64; j++) {
+                    double tri = fabs(2.0 * (j + 0.5) / 64 - 1) * 32768;
+                    double v = ((d.a > tri) + (d.b > tri) + (d.c > tri)) / 3.0;
+                    for (int h = 1; h <= 7; h += 2)
+                        re[h] += v * cos(2 * M_PI * h * j / 64), im[h] -= v * sin(2 * M_PI * h * j / 64);
+                }
+            }
+            for (int h = 1; h <= 7; h += 2)
+                amp[run][h] = 2 * hypot(re[h], im[h]) / (2048 * 64);
+        }
+        double db[8];
+        for (int h = 1; h <= 7; h += 2)
+            db[h] = 20 * log10(amp[1][h] / amp[0][h]);
+        printf("%-14s %ld mismatches (300k random); SVPWM 0.6: line-to-line duties changed %ld times, out of range %ld; "
+               "common-mode lines random vs centred: fs %.4f -> %.4f (%.1f dB), 3 fs %.1f dB, 5 fs %.1f dB, 7 fs %.1f "
+               "dB\n", "rzpwm", bad, keep, range, amp[0][1], amp[1][1], db[1], db[3], db[5], db[7]);
+        if (bad || keep || range || db[3] > -6 || db[5] > -6 || db[7] > -6)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

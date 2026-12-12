@@ -1902,6 +1902,24 @@ int main(void)
     b0 = bad;
     {
         for (int16_t i = 0; i < N; i++) {
+            mc_rzpwm_t cc1 = {(uint16_t)rnd(), (frac16)(rnd() & 0x7fff), 0}, ca1 = cc1;
+            mc_3ph_t dc = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff)}, da = dc;
+            cmp16(mc_rzpwm(&cc1, &dc), ASM(mc_rzpwm)(&ca1, &da));
+            cmp16(dc.a, da.a);
+            cmp16(dc.b, da.b);
+            cmp16(dc.c, da.c);
+            cmp16((int16_t)cc1.x, (int16_t)ca1.x);
+            cmp16(cc1.q, ca1.q);
+        }
+        mc_rzpwm_t c1 = {1, 32767, 0}, c2 = c1;
+        mc_3ph_t d1 = {20000, 12000, 15000}, d2 = d1;
+        TIME(sink = mc_rzpwm(&c1, &d1), cc);
+        TIME(sink = ASM(mc_rzpwm)(&c2, &d2), ca);
+    }
+    row("rzpwm", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t i = 0; i < N; i++) {
             mc_srm_t cc1 = {rnd(), rnd(), (frac16)(rnd() & ((i & 1) ? 0x7fff : 0x3ff)), (int16_t)(rnd() & 7)}, ca1;
             mc_3ph_t ip = {rnd(), rnd(), rnd()};
             frac16 th = rnd(), ir = rnd();

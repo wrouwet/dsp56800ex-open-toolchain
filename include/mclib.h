@@ -189,6 +189,26 @@ typedef struct {
 int16_t mc_dtcv(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et);
 int16_t mc_dtcv_asm(mc_dtcv_t *c, const mc_2ph_t *psi, frac16 ef, frac16 et);
 
+/* Random zero-vector PWM (random zero-vector distribution, RZVD; random
+ * PWM in the Infineon / TI / ST drive notes for acoustic noise and EMI):
+ * the common offset of the three duties is drawn at random each period,
+ * which leaves the line-to-line volt-seconds alone but spreads the
+ * common-mode voltage harmonics at 3, 5, 7 fs (with centre-aligned PWM
+ * the line at fs itself barely changes). kr sets how much
+ * (0: zero vectors split evenly as in centred SVPWM, 32767: anywhere):
+ *   x   = (uint16)(25173 x + 13849),  r = x >> 1,
+ *   q   = 16384 + floor((r - 16384) kr / 2^15),
+ *   m   = 32767 - (max d - min d)                 (zero-vector time),
+ *   off = floor(q m / 2^15) - min d,   d += off   (all three phases),
+ * returns off. Duties 0 .. 32767 (mc_svm and friends). Word offsets:
+ * 0 x (seed), 1 kr, 2 q. */
+typedef struct {
+    uint16_t x;
+    frac16 kr, q;
+} mc_rzpwm_t;
+frac16 mc_rzpwm(mc_rzpwm_t *c, mc_3ph_t *d);
+frac16 mc_rzpwm_asm(mc_rzpwm_t *c, mc_3ph_t *d);
+
 /* ---- three-shunt current reconstruction (ST MC SDK, NXP 3-shunt) ---- */
 /* The phase with the highest duty has the shortest low-side on-time, so
  * its shunt sample is the least reliable: rebuild it from the other two
