@@ -5872,6 +5872,50 @@ cl_out:
         move.w  X0,X:(R2+11)
         rts
 
+; frac16 mc_abg_asm(mc_abg_t *f, frac16 m)
+; mc_abg_t, word offsets: 0 th, 2 w, 4 a (long), 6 ka, 7 kb, 8 kg, 9 sb,
+; 10 sg. The 32-bit states wrap: sums in the 36-bit accumulator, stored
+; with move.l A10 (the 2 k e products fit 32 bits, so ASRR.L shifts
+; them). X0 = e.
+mc_abg_asm:
+        lsra    R2
+        move.l  X:(R2+4),B              ; a
+        asr     B
+        move.l  X:(R2+2),A              ; w
+        add     A,B                     ; w + a / 2
+        move.l  X:(R2),A                ; th
+        add     B,A
+        move.l  A10,X:(R2)              ; th predicted
+        move.w  A1,X0
+        move.w  Y0,B
+        sub     X0,B
+        move.w  B1,X0                   ; e, wrapped
+        move.l  X:(R2+4),B              ; a
+        move.l  X:(R2+2),A              ; w
+        add     B,A
+        move.l  A10,X:(R2+2)            ; w predicted
+        move.w  X:(R2+6),Y1             ; ka
+        mpy     X0,Y1,B
+        move.l  X:(R2),A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  X:(R2+8),Y1             ; kg
+        mpy     X0,Y1,B
+        move.w  X:(R2+10),Y0            ; sg
+        asrr.l  Y0,B
+        move.l  X:(R2+4),A
+        add     B,A
+        move.l  A10,X:(R2+4)
+        move.w  X:(R2+7),Y1             ; kb
+        mpy     X0,Y1,B
+        move.w  X:(R2+9),Y0             ; sb
+        asrr.l  Y0,B
+        move.l  X:(R2+2),A
+        add     B,A
+        move.l  A10,X:(R2+2)
+        move.w  A1,Y0                   ; w >> 16
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

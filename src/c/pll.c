@@ -1,7 +1,7 @@
 /* Grid PLL, DSOGI sequence calculation, SOGI-FLL, zero-crossing frequency meter, grid
  * protection, slip-mode frequency shift, virtual synchronous generator,
- * angle tracking observer, sin/cos signal calibration and the grid-code
- * response curve (see mclib.h). */
+ * angle tracking observer, sin/cos signal calibration, the grid-code
+ * response curve and the alpha-beta-gamma tracking filter (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_spll3(mc_spll3_t *s, frac16 alpha, frac16 beta)
@@ -224,4 +224,17 @@ frac16 mc_gcurve(mc_gcurve_t *g, frac16 x)
     }
     g->acc += (frac32)((((int64_t)q << 16) - g->acc) >> g->sh);
     return (frac16)(g->acc >> 16);
+}
+
+frac16 mc_abg(mc_abg_t *f, frac16 m)
+{
+    uint32_t th = (uint32_t)f->th + (uint32_t)f->w + (uint32_t)(f->a >> 1);
+    uint32_t w = (uint32_t)f->w + (uint32_t)f->a;
+    int16_t e = (int16_t)(uint16_t)((uint16_t)m - (uint16_t)(th >> 16));
+    th += (uint32_t)(2 * ((int32_t)f->ka * e));
+    f->a = (frac32)((uint32_t)f->a + (uint32_t)((2 * ((int32_t)f->kg * e)) >> f->sg));
+    w += (uint32_t)((2 * ((int32_t)f->kb * e)) >> f->sb);
+    f->th = (frac32)th;
+    f->w = (frac32)w;
+    return (frac16)(f->w >> 16);
 }

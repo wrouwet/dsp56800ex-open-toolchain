@@ -4793,6 +4793,54 @@ int main(void)
         if (bad || worst > 0.002 || !pslight)
             fail = 1;
     }
+    /* abg: random inputs against the definition; then an encoder (4096
+     * counts per turn, angle quantized to 16 LSB) on a shaft accelerating
+     * at 2e-6 turns per sample^2 through 400 turns: speed error after
+     * settling with gamma (alpha 0.2, beta 0.02, gamma 0.00049) and
+     * without (alpha-beta, lag under acceleration). */
+    {
+        long bad = 0;
+        uint32_t s = 12139;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300; r++) {
+            mc_abg_t f = {(frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()), (frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()),
+                          (frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()), (frac16)(PLCG() & 0x7fff),
+                          (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15), (int16_t)(PLCG() & 15)};
+            uint32_t th = (uint32_t)f.th, w = (uint32_t)f.w, a = (uint32_t)f.a;
+            for (int n = 0; n < 1000; n++) {
+                frac16 m = (frac16)PLCG();
+                frac16 y = mc_abg(&f, m);
+                th += w + (uint32_t)((int32_t)a >> 1), w += a;
+                long e = (int16_t)(uint16_t)(m - (th >> 16));
+                th += (uint32_t)(2LL * f.ka * e);
+                a += (uint32_t)(long long)floor(2.0 * f.kg * e / (1 << f.sg));
+                w += (uint32_t)(long long)floor(2.0 * f.kb * e / (1 << f.sb));
+                bad += (uint32_t)f.th != th || (uint32_t)f.w != w || (uint32_t)f.a != a || y != (int16_t)(w >> 16);
+            }
+        }
+#undef PLCG
+        double rms[2], lag[2];
+        for (int g = 0; g < 2; g++) {
+            mc_abg_t f = {0, 0, 0, 6554, 655, g ? 16384 : 0, 0, 10};
+            double e2 = 0, esum = 0;
+            int cnt = 0;
+            for (int n = 0; n < 20000; n++) {
+                double turns = 1e-6 * n * (double)n, wt = 2e-6 * n * 65536;   /* Q15 angle units per sample */
+                long cnts = (long)floor(turns * 4096);
+                frac16 m = (frac16)(uint16_t)((cnts & 4095) * 16);
+                mc_abg(&f, m);
+                double west = f.w / 65536.0, err = west - wt;
+                if (n >= 5000)
+                    e2 += err * err, esum += err, cnt++;
+            }
+            rms[g] = sqrt(e2 / cnt), lag[g] = esum / cnt;
+        }
+        printf("%-14s %ld mismatches (300 x 1000 random); 4096-count encoder, constant acceleration: speed error mean "
+               "%+.3f LSB rms %.3f LSB with gamma, mean %+.3f LSB rms %.3f LSB alpha-beta only\n", "abg", bad, lag[1],
+               rms[1], lag[0], rms[0]);
+        if (bad || fabs(lag[1]) > 0.1 * fabs(lag[0]) || fabs(lag[0]) < 0.5)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

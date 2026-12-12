@@ -138,6 +138,7 @@ Built and tested with the open toolchain
 | `mc_prechg` | DC-bus precharge: relay closes once the bus is above a level and has stopped rising, closing delay, fault on timeout, recharge after a sag |
 | `mc_jid` | inertia identification: alternating torque steps, least-squares speed slopes per phase, J from the slope difference (load and friction cancel) |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
+| `mc_abg` | alpha-beta-gamma tracking filter for an encoder angle: position, speed and acceleration (32-bit states), no speed lag at constant acceleration |
 | `mc_sccal` | sin/cos encoder and resolver signal self-calibration: peak envelopes give offsets and amplitudes, angle from the corrected pair (atan2, cross-scaled, no division) |
 | `mc_notch` | notch-filter coefficients for `mc_df22` |
 | `mc_anf` | adaptive notch filter (servo resonance suppression, frequency tracking; Nehorai constrained-pole form): a = -2 cos w0 adapted by a gradient step on the notch output |
@@ -269,6 +270,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | dsogi | 1104 | 153 |
 | fll | 1308 | 349 |
 | ato | 835 | 406 |
+| abg | 108 | 79 |
 | sccal | 1410 | 781 |
 | hall (between edges) | 90 | 78 |
 | enc | 79 | 77 |
@@ -418,6 +420,7 @@ host):
 | foldback | 0 mismatches against the definition for every x (4 slopes, including the full-range ones); a 32767 to 0 derating over 20000 .. 26000 gives 6 at 25999, 0 at 26000 |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
+| abg | exact against the definition (300 x 1000 random); 4096-count encoder at constant acceleration: speed error mean -0.000 LSB, rms 0.168 LSB (alpha-beta without gamma: mean -1.246 LSB lag) |
 | sccal | exact against the definition (300k random inputs and states); encoder with offsets 0.05 and -0.08, amplitudes 0.7 and 0.55, +-50 LSB noise: angle error 15.9 degrees with plain atan2, 0.30 degrees calibrated after two revolutions |
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | anf | exact against the definition (300k random inputs and states); tone 0.5 at 0.05 cycles per sample with +-0.03 noise, rho 0.95, mu 2000, from a = 0: a within 0.087 % of -2 cos w0 after 20000 samples, within 0.003 % 4000 samples after a step to 0.08, tone left in the output 0.07 % |

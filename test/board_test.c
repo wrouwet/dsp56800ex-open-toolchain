@@ -1107,6 +1107,26 @@ int main(void)
     row("ato", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 8; r++) {
+            mc_abg_t fc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                           (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff),
+                           (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15), (int16_t)(rnd() & 15)}, fa = fc;
+            for (int16_t n = 0; n < N; n++) {
+                frac16 m = rnd();
+                cmp16(mc_abg(&fc, m), ASM(mc_abg)(&fa, m));
+                cmp16((frac16)(fc.th >> 16), (frac16)(fa.th >> 16));
+                cmp16((frac16)fc.th, (frac16)fa.th);
+                cmp16((frac16)(fc.a >> 16), (frac16)(fa.a >> 16));
+                cmp16((frac16)fc.a, (frac16)fa.a);
+            }
+        }
+        mc_abg_t f1 = {0, 0, 0, 6554, 655, 16384, 0, 10}, f2 = f1;
+        TIME(sink = mc_abg(&f1, 1234), cc);
+        TIME(sink = ASM(mc_abg)(&f2, 1234), ca);
+    }
+    row("abg", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_sccal_t ec = {2000, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ea = ec;
         for (int16_t i = 0; i < N; i++) {
             frac16 sn = in2[i].alpha, cs = in2[i].beta;

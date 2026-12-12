@@ -2174,6 +2174,28 @@ typedef struct {
 frac16 mc_ato(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
 frac16 mc_ato_asm(mc_ato_t *o, frac16 sin_m, frac16 cos_m);
 
+/* Alpha-beta-gamma tracking filter for an encoder angle (steady-state
+ * Kalman filter with constant-acceleration model; TI and Microchip
+ * position/speed estimators): position, speed and acceleration with no
+ * lag at constant acceleration (mc_ato, a PI tracking loop, lags under
+ * acceleration). th in Q31 angle (1.0 = pi, wraps), w and a per sample in
+ * the same units; all 32-bit sums wrap:
+ *   th += w + (a >> 1),  w += a                        (prediction),
+ *   e   = (int16)(m - (th >> 16))                      (wrapped),
+ *   th += 2 ka e,  a += (2 kg e) >> sg,  w += (2 kb e) >> sb,
+ * returns w >> 16 (speed, Q15 angle per sample). Gains alpha = ka / 2^15,
+ * beta = kb / 2^(15 + sb), gamma = kg / 2^(15 + sg); stable for alpha in
+ * (0, 2), beta < 4 - 2 alpha, gamma < 4 alpha beta / (2 - alpha).
+ * ka, kb, kg 0 .. 32767, sb, sg 0 .. 15. Word offsets: 0 th, 2 w, 4 a
+ * (long), 6 ka, 7 kb, 8 kg, 9 sb, 10 sg. */
+typedef struct {
+    frac32 th, w, a;
+    frac16 ka, kb, kg;
+    int16_t sb, sg;
+} mc_abg_t;
+frac16 mc_abg(mc_abg_t *f, frac16 m);
+frac16 mc_abg_asm(mc_abg_t *f, frac16 m);
+
 /* Sin/cos encoder and resolver signal calibration (offset and amplitude
  * self-calibration as in TI's position-manager sin/cos interface and
  * Infineon's resolver software): envelopes track each channel's peaks,
