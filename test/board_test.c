@@ -1446,6 +1446,27 @@ int main(void)
     row("rse", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 8; r++) {
+            mc_capmon_t mc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                              rnd(), rnd(), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15)}, ma = mc;
+            for (int16_t n = 0; n < N; n++) {
+                frac16 v = rnd(), ic = rnd();
+                if (n & 1)
+                    v = (frac16)(mc.vp + (rnd() & 0xff) - 128);
+                cmp16(mc_capmon(&mc, v, ic), ASM(mc_capmon)(&ma, v, ic));
+                cmp16((frac16)(mc.a >> 16), (frac16)(ma.a >> 16));
+                cmp16((frac16)mc.a, (frac16)ma.a);
+                cmp16((frac16)(mc.b >> 16), (frac16)(ma.b >> 16));
+                cmp16((frac16)mc.b, (frac16)ma.b);
+            }
+        }
+        mc_capmon_t m1 = {2000000, 50000000, 19000, 300, 8192, 4}, m2 = m1;
+        TIME(sink = mc_capmon(&m1, 19010, 2000), cc);
+        TIME(sink = ASM(mc_capmon)(&m2, 19010, 2000), ca);
+    }
+    row("capmon", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_lid_t lc = {8192, 3, 2, 2, 1638, 0, 0, 0, 0, 0, 0, 0, 0}, la = lc;
         int16_t runs = 0;
         for (int16_t i = 0; i < N; i++) {

@@ -5973,6 +5973,69 @@ mc_rzpwm_asm:
         move.w  A1,X:(R3+2)
         rts
 
+; frac16 mc_capmon_asm(mc_capmon_t *c, frac16 v, frac16 ic)
+; mc_capmon_t, word offsets: 0 a, 2 b (long), 4 vp, 5 ip, 6 mu, 7 sh.
+; Frame: X:(SP) e, (SP-1) d, (SP-2) s2, (SP-3) s1. d is shifted as an
+; integer in A (|x| 2^sh < 2^31) and clamped.
+mc_capmon_asm:
+        lsra    R2
+        adda    #4,SP
+        move.w  X:(R2+4),X0             ; vp
+        move.w  Y0,X:(R2+4)
+        move.w  Y0,A
+        sub     X0,A
+        move.w  A,X0                    ; sat16(v - vp)
+        move.w  X0,A
+        asr16   A,A                     ; as an integer
+        move.w  X:(R2+7),X0             ; sh
+        rep     X0
+        asl     A
+        clr     B
+        move.w  #32767,B0
+        cmp     B,A
+        tgt     B,A
+        move.w  #-1,B
+        move.w  #$8000,B0
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,X:(SP-1)             ; d
+        move.w  X:(R2+5),X0             ; ip
+        move.w  Y1,X:(R2+5)
+        move.w  Y1,A
+        sub     X0,A
+        move.w  A,X:(SP-2)              ; s2, saturating
+        move.w  Y1,B
+        add     X0,B
+        asr     B
+        move.w  B1,X:(SP-3)             ; s1
+        move.l  X:(R2),B                ; a, ah in B1
+        move.w  X:(SP-3),Y0             ; s1
+        mpy     Y0,B1,A
+        move.l  X:(R2+2),B              ; b, bh in B1
+        move.w  X:(SP-2),Y1             ; s2
+        mac     Y1,B1,A
+        move.w  A,X0                    ; p, saturated
+        move.w  X:(SP-1),A              ; d
+        sub     X0,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X0,X:(SP)
+        clr     A
+        move.w  #$8000,A0
+        move.w  X:(R2+6),B              ; mu
+        mac     X0,B1,A                 ; 2 mu e + 2^15
+        move.w  A1,X0                   ; g
+        move.l  X:(R2),A
+        mac     X0,Y0,A                 ; a + 2 g s1
+        sat     A,A
+        move.l  A10,X:(R2)
+        move.l  X:(R2+2),A
+        mac     X0,Y1,A                 ; b + 2 g s2
+        sat     A,A
+        move.l  A10,X:(R2+2)
+        move.w  X:(SP),Y0
+        suba    #4,SP
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

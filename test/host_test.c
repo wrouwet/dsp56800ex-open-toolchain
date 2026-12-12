@@ -4898,6 +4898,64 @@ int main(void)
         if (bad || keep || range || db[3] > -6 || db[5] > -6 || db[7] > -6)
             fail = 1;
     }
+    /* capmon: random inputs against the definition; then a DC link with
+     * Ts / C = 0.002 and ESR 0.05 (trapezoidal charge), capacitor current
+     * 0.3 sin(2 pi n / 20) + 0.2 random, +-2 LSB noise on v, bus at 0.6,
+     * sh 3 (ESR 2^sh must stay below 1), mu 0.25: Ts / C and ESR after 20000 samples, then ESR doubles
+     * (aging) and is tracked again. */
+    {
+        long bad = 0;
+        uint32_t s = 14141;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300; r++) {
+            mc_capmon_t c = {(frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()), (frac32)((uint32_t)PLCG() << 16 | (uint32_t)PLCG()),
+                             (frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15)};
+            for (int n = 0; n < 1000; n++) {
+                frac16 v = (frac16)PLCG(), ic = (frac16)PLCG();
+                if (n & 1)
+                    v = (frac16)(c.vp + (PLCG() & 0xff) - 128);
+                long long a = c.a, b = c.b;
+                long dd = (long)v - c.vp;
+                dd = dd > 32767 ? 32767 : dd < -32768 ? -32768 : dd;
+                long long d = (long long)dd << c.sh;
+                d = d > 32767 ? 32767 : d < -32768 ? -32768 : d;
+                long s1 = (long)floor(((double)ic + c.ip) / 2), s2 = (long)ic - c.ip;
+                s2 = s2 > 32767 ? 32767 : s2 < -32768 ? -32768 : s2;
+                long long ps = 2 * (long long)(int16_t)(a >> 16) * s1 + 2 * (long long)(int16_t)(b >> 16) * s2;
+                ps = ps > INT32_MAX ? INT32_MAX : ps < INT32_MIN ? INT32_MIN : ps;
+                long p = (long)floor(ps / 65536.0), e = (long)d - p;
+                e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+                long g = (long)floor((2.0 * c.mu * e + 32768) / 65536);
+                a += 2LL * g * s1, b += 2LL * g * s2;
+                a = a > INT32_MAX ? INT32_MAX : a < INT32_MIN ? INT32_MIN : a;
+                b = b > INT32_MAX ? INT32_MAX : b < INT32_MIN ? INT32_MIN : b;
+                frac16 y = mc_capmon(&c, v, ic);
+                bad += y != e || c.a != a || c.b != b;
+            }
+        }
+#undef PLCG
+        mc_capmon_t c = {0, 0, 0, 0, 8192, 3};
+        double vc = 0.6, ip = 0, est[4];
+        uint32_t ns = 99;
+        for (int n = 0; n < 40000; n++) {
+            double esr = n < 20000 ? 0.05 : 0.1;
+            ns = ns * 1103515245u + 12345u;
+            double ic = 0.3 * sin(2 * M_PI * n / 20) + 0.2 * ((int)(ns >> 16 & 0xffff) / 32768.0 - 1);
+            vc += 0.002 * (ic + ip) / 2, ip = ic;
+            ns = ns * 1103515245u + 12345u;
+            double v = vc + esr * ic + (((int)(ns >> 16) % 5) - 2) / 32768.0;
+            mc_capmon(&c, FRAC16(v), FRAC16(ic));
+            if (n == 19999 || n == 39999) {
+                int k = n == 19999 ? 0 : 2;
+                est[k] = (c.a >> 16) / 32768.0 / 8, est[k + 1] = (c.b >> 16) / 32768.0 / 8;
+            }
+        }
+        printf("%-14s %ld mismatches (300 x 1000 random); DC link Ts/C 0.002, ESR 0.05: estimated %.5f and %.4f; ESR "
+               "doubled: %.5f and %.4f\n", "capmon", bad, est[0], est[1], est[2], est[3]);
+        if (bad || fabs(est[0] / 0.002 - 1) > 0.05 || fabs(est[1] / 0.05 - 1) > 0.05 || fabs(est[2] / 0.002 - 1) > 0.05 ||
+            fabs(est[3] / 0.1 - 1) > 0.05)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

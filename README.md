@@ -79,6 +79,7 @@ Built and tested with the open toolchain
 | `mc_mras` | MRAS speed estimator for induction motors: current model turning at the estimated speed, PI on the flux cross product against a voltage-model flux |
 | `mc_ltob` | load torque observer: Luenberger speed and disturbance observer of the mechanical model, filtered speed and load torque for feedforward |
 | `mc_rse` | online stator resistance estimate for a PMSM: LMS fit of the steady-state d-axis voltage equation vd = rs id - w lq iq (needs a small d current) |
+| `mc_capmon` | DC-link capacitor health monitor: LMS fit of Ts / C and ESR from the bus voltage step and the capacitor current (trapezoidal charge plus ESR drop) |
 | `mc_lid` | inductance identification (NXP motor parameter identification, ST motor profiler, TI InstaSPIN Ls ID): square-wave voltage injection, current ripple averaged over 2^sh half periods after a settling time, L = cl / ripple |
 | `mc_rid` | stator resistance identification (NXP motor parameter identification, TI InstaSPIN Rs ID): integral current control at two DC levels, voltage and current averaged in each, R from the differences so the inverter voltage drop cancels |
 | `mc_keid` | flux / back-EMF constant identification (NXP motor parameter identification Ke, TI InstaSPIN flux ID): back-EMF vector from the dq voltage equations averaged at steady speed, psi = \|e\| / w, independent of a constant angle error |
@@ -228,6 +229,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | mras | 1171 | 114 |
 | ltob | 543 | 78 |
 | rse | 443 | 73 |
+| capmon | 707 | 115 |
 | lid | 144 | 96 |
 | rid | 388 | 99 |
 | keid | 644 | 148 |
@@ -321,6 +323,7 @@ host):
 | mras | exact against the definition (100k random inputs and states); simulated current-fed induction motor (Ts / Tr = 1/500), rotor speed steps 0.3 -> 0.6 -> -0.4: the estimate is within 0.1 % after 503 and 701 samples (2838 from standstill with no flux) and then within 14.8 LSB |
 | ltob | exact against the definition (300k random inputs and states); drive at 10 kHz with a P speed loop and +-64 LSB speed noise, poles 0.98: load steps of iq 0.3 and -0.2 estimated within 5 % after 231 and 274 samples, then within 1.9 %; speed noise 37.2 -> 5.6 LSB rms |
 | rse | exact against the definition (200k random inputs and states); PMSM in steady state with w and iq wandering, a +-0.15 id square wave and 20 LSB of vd noise: within 1 % of rs after 1751 samples from 0, then a 30 % rise followed within 1.1 % (rounding g instead of a floor removed a 1 % low bias) |
+| capmon | exact against the definition (300 x 1000 random); DC link Ts / C 0.002, ESR 0.05, +-2 LSB noise: estimates 0.00200 and 0.0500 after 20000 samples, ESR doubled: 0.00199 and 0.1000 |
 | lid | exact against the definition (300k random states); RL load (Ts / L 0.1, R Ts / L 0.002, u 0.25, 4 samples per half period, 8 skipped, 64 averaged) read through a Q15 ADC: L within 0.09 % (16369 for 16384), within 0.15 % with +-20 LSB noise; square wave exact until done after 288 calls, 0 after. Cycles: 2^14 half periods of one call, so each call ends one |
 | rid | exact against the definition (300k random states); RL load (R 0.5, Ts / L 0.05) behind a 0.02 inverter drop, currents 0.2 and 0.4 through a Q15 ADC with +-20 LSB noise: R within 0.03 % (16389 for 16384), where one point reads 0.599 (20 % high); done after 2 (300 + 256) calls |
 | keid | exact against the definition (300k random inputs and states); PMSM at w 0.6, psi 0.5, R 0.1, L 0.2 seen 20 degrees off the dq frame with +-20 LSB noise: psi within 0.03 % (16379 for 16384), where the q-axis EMF alone reads 0.470 (6 % low). Cycles: 2^14 averaged calls, so mostly the accumulating path |

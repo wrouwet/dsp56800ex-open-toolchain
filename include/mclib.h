@@ -1147,6 +1147,30 @@ typedef struct {
 frac16 mc_rse(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
 frac16 mc_rse_asm(mc_rse_t *e, frac16 vd, frac16 id, frac16 iq);
 
+/* DC-link capacitor health monitor (capacitance and ESR by LMS, as in the
+ * condition monitoring notes of Infineon, TI and Microchip drives and
+ * PFC stages): with the capacitor current ic (input minus load current,
+ * e.g. PFC output current minus mc_idc), the bus voltage per sample obeys
+ * dv = (Ts / C) (ic + ip) / 2 + ESR (ic - ip). Per sample:
+ *   d   = clamp(sat16(v - vp) 2^sh, -32768, 32767)     (amplified dv),
+ *   s1  = (ic + ip) >> 1,  s2 = sat16(ic - ip),
+ *   p   = sat16(floor((2 ah s1 + 2 bh s2) / 2^16))    (ah, bh: a, b >> 16),
+ *   e   = sat16(d - p),
+ *   g   = floor((2 mu e + 2^15) / 2^16)               (rounded),
+ *   a   = sat32(a + 2 g s1),  b = sat32(b + 2 g s2),
+ * returns e. Then Ts / C = ah 2^-(15 + sh) and ESR = bh 2^-(15 + sh) in the
+ * units of v / ic (choose sh so ESR 2^sh stays below 1); a falling C or
+ * a rising ESR flags an aging capacitor.
+ * mu 0 .. 32767, sh 0 .. 15. Word offsets: 0 a, 2 b (long), 4 vp, 5 ip,
+ * 6 mu, 7 sh. */
+typedef struct {
+    frac32 a, b;
+    frac16 vp, ip, mu;
+    int16_t sh;
+} mc_capmon_t;
+frac16 mc_capmon(mc_capmon_t *c, frac16 v, frac16 ic);
+frac16 mc_capmon_asm(mc_capmon_t *c, frac16 v, frac16 ic);
+
 /* Inductance identification (NXP motor parameter identification, ST
  * motor profiler, TI InstaSPIN Ls ID): returns a square-wave voltage +-u
  * (u 0..32767, +u first) of nh calls per half period (nh >= 1), and at
