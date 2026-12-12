@@ -4956,6 +4956,67 @@ int main(void)
             fabs(est[3] / 0.1 - 1) > 0.05)
             fail = 1;
     }
+    /* psr: random inputs against the definition; then 400 flyback cycles
+     * of an auxiliary winding (n 1): leakage ringing for 3 samples, plateau
+     * vo + vf0 + 0.05 i + 0.1 i with the secondary current falling
+     * linearly to 0 over 20 .. 60 samples (random phase), then a resonant
+     * collapse with a period of 10 samples; vo 0.5, vf0 0.02, +-2 LSB
+     * noise, blank 4, dth 0.01: the knee value against vo + vf0, and a
+     * fixed sample at half the demagnetization time for comparison. */
+    {
+        long bad = 0;
+        uint32_t s = 15142;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_psr_t c = {(frac16)PLCG(), (int16_t)(PLCG() & 15), (int16_t)((r & 7) == 3 ? 32765 : 0), (frac16)PLCG(), 0,
+                          (int16_t)((r & 15) == 5)};
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)((r & 1) ? PLCG() : c.vp - (PLCG() & 0x3ff));
+                int k = c.k < 32767 ? c.k + 1 : 32767, done = c.done, ret = 0;
+                frac16 vp = c.vp, vk = c.vknee;
+                if (!done) {
+                    if (k > c.blank && (long)vp - v > c.dth)
+                        vk = vp, done = 1, ret = 1;
+                    else
+                        vp = v;
+                }
+                int16_t y = mc_psr(&c, v);
+                bad += y != ret || c.k != k || c.done != done || c.vp != vp || c.vknee != vk;
+            }
+        }
+#undef PLCG
+        double ek = 0, emid = 0;
+        int miss = 0;
+        uint32_t ns = 7;
+        for (int cyc = 0; cyc < 400; cyc++) {
+            ns = ns * 1103515245u + 12345u;
+            double tdem = 20 + 40 * (ns >> 16 & 0xffff) / 65536.0, ph = (ns & 0xffff) / 65536.0, ipk = 0.2 + 0.8 * tdem / 60;
+            mc_psr_t c = {328, 4, 0, 0, 0, 0};
+            double vmid = 0;
+            for (int n = 0; n < 100; n++) {
+                double t = n + ph, v;
+                if (t < tdem) {
+                    double i = ipk * (1 - t / tdem);
+                    v = 0.5 + 0.02 + 0.05 * i + 0.1 * i + (t < 3 ? 0.3 * exp(-t) * cos(2 * M_PI * t / 1.5) : 0);
+                } else
+                    v = 0.52 * cos(2 * M_PI * (t - tdem) / 10);
+                ns = ns * 1103515245u + 12345u;
+                v += (((int)(ns >> 16) % 5) - 2) / 32768.0;
+                mc_psr(&c, FRAC16(v));
+                if (n == (int)(tdem / 2))
+                    vmid = v;
+            }
+            if (!c.done)
+                miss++;
+            else
+                ek = fmax(ek, fabs(c.vknee / 32768.0 - 0.52));
+            emid = fmax(emid, fabs(vmid - 0.52));
+        }
+        printf("%-14s %ld mismatches (300k random); flyback aux winding, 400 cycles: knee within %.4f of vo + vf0 (%d "
+               "missed), mid-demagnetization sample off by up to %.4f\n", "psr", bad, ek, miss, emid);
+        if (bad || miss || ek > 0.012 || ek > emid / 4)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

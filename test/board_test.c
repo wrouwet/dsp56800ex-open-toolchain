@@ -2262,6 +2262,24 @@ int main(void)
     row("qrv", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_psr_t pc = {rnd(), (int16_t)(rnd() & 15), (int16_t)((r & 7) == 3 ? 32765 : 0), rnd(), 0, (int16_t)((r & 15) == 5)}, pa = pc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = (r & 1) ? rnd() : (frac16)(pc.vp - (rnd() & 0x3ff));
+                cmp16(mc_psr(&pc, v), ASM(mc_psr)(&pa, v));
+                cmp16(pc.k, pa.k);
+                cmp16(pc.vp, pa.vp);
+                cmp16(pc.vknee, pa.vknee);
+                cmp16(pc.done, pa.done);
+            }
+        }
+        mc_psr_t p1 = {328, 4, 10, 17000, 0, 0}, p2 = p1;
+        TIME(sink = mc_psr(&p1, 16990), cc);
+        TIME(sink = ASM(mc_psr)(&p2, 16990), ca);
+    }
+    row("psr", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

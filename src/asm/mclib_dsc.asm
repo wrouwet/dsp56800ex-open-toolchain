@@ -6036,6 +6036,38 @@ mc_capmon_asm:
         suba    #4,SP
         rts
 
+; int16_t mc_psr_asm(mc_psr_t *c, frac16 v)
+; mc_psr_t, word offsets: 0 dth, 1 blank, 2 k, 3 vp, 4 vknee, 5 done.
+mc_psr_asm:
+        lsra    R2
+        move.w  X:(R2+2),X0             ; k
+        cmp.w   #32767,X0
+        beq     psr_k
+        inc.w   X0
+psr_k:
+        move.w  X0,X:(R2+2)
+        move.w  X:(R2+5),Y1             ; done
+        tst.w   Y1
+        bne     psr_zero
+        move.w  X:(R2+1),Y1             ; blank
+        cmp.w   Y1,X0
+        ble     psr_store
+        move.w  X:(R2+3),A              ; vp
+        sub     Y0,A                    ; vp - v, 36 bits
+        move.w  X:(R2),X0               ; dth
+        cmp     X0,A
+        ble     psr_store
+        move.w  X:(R2+3),X0
+        move.w  X0,X:(R2+4)             ; vknee
+        move.w  #1,Y0
+        move.w  Y0,X:(R2+5)             ; done
+        rts
+psr_store:
+        move.w  Y0,X:(R2+3)             ; vp
+psr_zero:
+        clr.w   Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

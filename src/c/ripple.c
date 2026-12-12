@@ -4,8 +4,8 @@
  * duty, burst mode, QR valley switching, phase shedding, LLC synchronous
  * rectifier timing, PFC duty feedforward (CCM and mixed conduction mode),
  * PFC input capacitor current compensation, CrM PFC timing, four-switch
- * buck-boost duties, flying capacitor balancing, CLLLC PFM / phase shift
- * (see mclib.h). */
+ * buck-boost duties, flying capacitor balancing, CLLLC PFM / phase shift,
+ * flyback PSR knee sampling (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 scale(frac16 x, frac16 mod, frac16 udc)
@@ -338,4 +338,19 @@ int16_t mc_clllc(mc_clllc_t *c, frac16 u, frac16 dir)
         c->per = p->pmin;
     }
     return c->per;
+}
+
+int16_t mc_psr(mc_psr_t *c, frac16 v)
+{
+    if (c->k < 32767)
+        c->k++;
+    if (c->done)
+        return 0;
+    if (c->k > c->blank && (int32_t)c->vp - v > c->dth) {
+        c->vknee = c->vp;
+        c->done = 1;
+        return 1;
+    }
+    c->vp = v;
+    return 0;
 }

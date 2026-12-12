@@ -1778,6 +1778,27 @@ typedef struct {
 int16_t mc_qrv(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring);
 int16_t mc_qrv_asm(mc_qrv_t *q, int16_t treq, int16_t tdem, int16_t tring);
 
+/* Primary-side regulation knee sampling for a flyback (TI UCC287xx /
+ * Infineon / ON digital PSR): after turn-off the auxiliary winding shows
+ * n (vo + vf + isec R), falling as the secondary current decays; when the
+ * current reaches zero (the knee) the winding rings down. The sample just
+ * before that collapse is the best primary-side measure of vo. Called per
+ * ADC sample from turn-off (the caller clears k and done each cycle):
+ *   k = min(k + 1, 32767);  done: return 0,
+ *   k > blank and vp - v > dth (32 bits):  vknee = vp, done = 1, return 1,
+ *   else vp = v, return 0.
+ * blank skips the leakage ringing; dth is a drop per sample larger than
+ * the plateau slope and the noise. Word offsets: 0 dth, 1 blank, 2 k,
+ * 3 vp, 4 vknee, 5 done. */
+typedef struct {
+    frac16 dth;
+    int16_t blank, k;
+    frac16 vp, vknee;
+    int16_t done;
+} mc_psr_t;
+int16_t mc_psr(mc_psr_t *c, frac16 v);
+int16_t mc_psr_asm(mc_psr_t *c, frac16 v);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

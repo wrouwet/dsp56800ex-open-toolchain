@@ -128,6 +128,7 @@ Built and tested with the open toolchain
 | `mc_pcmc` | digital peak current mode: duty predicted from the current sampled at the start of the period, with slope compensation (a fraction of the falling slope); predicted peak and next valley |
 | `mc_burst` | light-load burst mode: PWM gated with hysteresis on the voltage-loop output, minimum on and off times, floor duty during bursts, burst counter |
 | `mc_qrv` | quasi-resonant flyback valley switching: valley times from demagnetization time and ringing period, valley lock with hysteresis against valley hopping |
+| `mc_psr` | flyback primary-side regulation knee sampling: after blanking the leakage ringing, latch the auxiliary winding sample just before it collapses (secondary current at zero) |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -285,6 +286,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pcmc | 663 | 128 |
 | burst | 61 | 67 |
 | qrv | 439 | 211 |
+| psr | 80 | 66 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -411,6 +413,7 @@ host):
 | pcmc | exact against the definition (200k random inputs); buck at d = 0.7 with ka = 0.5: a valley error of 2000 LSB dies out (0.1 LSB left), the peak sits within 0.8 LSB of iref - ma d, the next valley is predicted within 0.7 LSB; with ka = 0 the duty ends in a period-2 oscillation (26697 LSB swing) |
 | burst | exact against the definition (300k random inputs and states, counter at 32767); buck-like stage under a PI loop: at 3 % load 1247 bursts, output within 0.9 % of the reference, minimum on and off times never violated; at 50 % load no burst |
 | qrv | exact against the definition (300k random inputs and states); off time ramped 200 -> 1500 -> 200 ticks with +-25 ticks of noise: always on a valley at or after the request, 18 valley changes with h 60 (the 18 crossings) against 4696 with h 0 |
+| psr | exact against the definition (300k random); 400 synthetic aux-winding cycles (demagnetization 20 .. 60 samples, +-2 LSB noise): knee within 0.0079 of vo + vf0, none missed; a fixed mid-demagnetization sample is off by up to 0.077 |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |
