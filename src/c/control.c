@@ -1,5 +1,6 @@
 /* PI controller, first-order IIR filter, NLPID gain, ADRC, repetitive
- * controller, cogging compensation, mechanical feedforward, position loop (see mclib.h). 64-bit sums
+ * controller, cogging compensation, mechanical feedforward, position loop,
+ * electronic gearing (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -197,4 +198,23 @@ frac16 mc_posctl(mc_posctl_t *c, const frac32 *p, frac16 vff)
     }
     int32_t w = vff + (int32_t)(v >> 16);
     return (frac16)(w > c->wmax ? c->wmax : w < -c->wmax ? -c->wmax : w);
+}
+
+int16_t mc_egear(mc_egear_t *c, uint16_t m)
+{
+    int16_t dm = (int16_t)(uint16_t)(m - c->last);
+    c->last = m;
+    int32_t t = (int32_t)dm * c->num + c->rem;
+    uint32_t a = t < 0 ? 0UL - (uint32_t)t : (uint32_t)t;
+    uint32_t q = a / (uint16_t)c->den, r = a % (uint16_t)c->den;
+    if (t < 0) {
+        if (r) {                                /* floor below a negative t */
+            q++;
+            r = (uint16_t)c->den - r;
+        }
+        q = 0UL - q;
+    }
+    c->rem = (int16_t)r;
+    c->pos = (int32_t)((uint32_t)c->pos + q);
+    return (int16_t)c->pos;
 }

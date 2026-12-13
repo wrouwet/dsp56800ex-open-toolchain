@@ -2235,6 +2235,26 @@ typedef struct {
 int16_t mc_vshift(mc_vshift_t *c, int16_t p);
 int16_t mc_vshift_asm(mc_vshift_t *c, int16_t p);
 
+/* Electronic gearing (servo drives following a pulse train or a master
+ * encoder: the num / den gear ratio of TI's, ST's and Infineon's position
+ * controllers), exact over any distance: the division remainder is
+ * carried, so the slave position never drifts. m is the master's 16-bit
+ * counter (wraps):
+ *   dm = (int16)(m - last),  last = m,
+ *   t = dm num + rem,  q = floor(t / den),  rem = t - q den  (0..den-1),
+ *   pos += q  (32 bits, wraps).  Returns the low word of pos.
+ * den 1..32767; start with rem 0. |t| < 2^31, so the 56800EX divides it
+ * in two 15-bit DIV stages. Word offsets: 0 num, 1 den, 2 last, 3 rem,
+ * 4 pos (long). */
+typedef struct {
+    int16_t num, den;
+    uint16_t last;
+    int16_t rem;
+    int32_t pos;
+} mc_egear_t;
+int16_t mc_egear(mc_egear_t *c, uint16_t m);
+int16_t mc_egear_asm(mc_egear_t *c, uint16_t m);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

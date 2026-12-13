@@ -7561,6 +7561,89 @@ mc_vsd6_inv_asm:
         move.w  A,X:(R3+5)
         rts
 
+; int16_t mc_egear_asm(mc_egear_t *c, uint16_t m)
+; mc_egear_t, word offsets: 0 num, 1 den, 2 last, 3 rem, 4 pos (long).
+; |t| = H 2^15 + L: q1 = H / den, then (|t| - q1 den 2^15) / den = q2,
+; both quotients below 2^15 as the DIV iteration needs (den >= 2).
+mc_egear_asm:
+        lsra    R2
+        move.w  X:(R2+2),Y1             ; last
+        move.w  Y0,X:(R2+2)
+        move.w  Y0,A
+        sub     Y1,A
+        move.w  A1,Y0                   ; dm, wrapped
+        move.w  X:(R2),Y1               ; num
+        mpy     Y0,Y1,A
+        asr     A                       ; dm num
+        clr     B
+        move.w  X:(R2+3),B0             ; rem
+        add     B,A                     ; t
+        clr.w   X0
+        tst     A
+        bge     eg_pos
+        neg     A
+        move.w  #1,X0
+eg_pos:
+        moveu.w X0,N                    ; sign of t
+        move.w  X:(R2+1),Y1             ; den
+        cmp.w   #1,Y1
+        bgt     eg_div
+        tfr     A,B                     ; den 1: q = |t|, r = 0
+        clr     A
+        bra     eg_q
+eg_div:
+        tfr     A,B
+        asl     B
+        asr16   B,B                     ; H = |t| >> 15
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,X0                   ; q1
+        mpy     X0,Y1,B
+        rep     #14
+        asl     B                       ; q1 den 2^15
+        sub     B,A                     ; r1 2^15 + L < den 2^15
+        tfr     A,B
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     Y1,B
+        move.w  B0,Y0                   ; q2
+        mpy     Y0,Y1,B
+        asr     B
+        sub     B,A                     ; r = |t| mod den
+        move.w  A0,X:(R2+3)
+        move.w  X0,B
+        asr     B                       ; q1 2^15
+        clr     A
+        move.w  Y0,A0
+        add     A,B                     ; q
+        clr     A
+        move.w  X:(R2+3),A0             ; r
+eg_q:
+        move.w  N,X0
+        tst.w   X0
+        beq     eg_st
+        neg     B
+        tst     A
+        beq     eg_st
+        dec.l   B                       ; floor: -q - 1
+        move.w  A0,X0
+        move.w  Y1,Y0
+        sub     X0,Y0                   ; den - r
+        clr     A
+        move.w  Y0,A0
+eg_st:
+        move.w  A0,X:(R2+3)             ; rem
+        move.l  X:(R2+4),A
+        add     B,A
+        move.l  A10,X:(R2+4)            ; pos += q, wraps
+        move.w  A0,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

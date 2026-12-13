@@ -2802,6 +2802,30 @@ int main(void)
     row("vsd6_inv", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_egear_t gc = {rnd(), (int16_t)((uint16_t)rnd() % 32767 + 1), (uint16_t)rnd(), 0, (int32_t)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd())},
+                       ga;
+            if (r & 1)
+                gc.den = (int16_t)((uint16_t)rnd() % 9 + 1);
+            if ((r & 7) == 3)
+                gc.num = (r & 8) ? -32768 : 32767;
+            gc.rem = (int16_t)((uint16_t)rnd() % (uint16_t)gc.den);
+            ga = gc;
+            for (int16_t n = 0; n < 32; n++) {
+                uint16_t m = (r & 2) ? (uint16_t)rnd() : (uint16_t)(gc.last + (uint16_t)rnd() % 201 - 100);
+                cmp16(mc_egear(&gc, m), ASM(mc_egear)(&ga, m));
+                cmp16(gc.rem, ga.rem);
+                cmp16((frac16)(gc.pos >> 16), (frac16)(ga.pos >> 16));
+                cmp16((frac16)gc.pos, (frac16)ga.pos);
+            }
+        }
+        mc_egear_t g1 = {-1000, 333, 0, 0, 0}, g2 = g1;
+        TIME((g1.last = 0, sink = mc_egear(&g1, 2500)), cc);
+        TIME((g2.last = 0, sink = ASM(mc_egear)(&g2, 2500)), ca);
+    }
+    row("egear", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

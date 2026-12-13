@@ -6354,6 +6354,53 @@ int main(void)
             fabs(xy[2] - 0.6) > 0.001 || fabs(ab[3] - 0.6) > 0.001 || xy[3] > 0.001 || zz[0] > 0.001 || rt > 4)
             fail = 1;
     }
+    /* egear: random inputs against the definition (64-bit floor
+     * division); then a master moving back and forth (up to +-3000
+     * counts per call, its 16-bit counter wrapping) for 2 million calls
+     * with ratios 3/7, -1000/333, 32767/1 and 1/32767: the slave must
+     * equal floor(master total * num / den) after every call. */
+    {
+        long bad = 0, drift = 0;
+        uint32_t s = 2718;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_egear_t c = {(int16_t)PLCG(), (int16_t)(PLCG() % 32767 + 1), (uint16_t)PLCG(), 0, (int32_t)((uint32_t)PLCG() << 16 | PLCG())};
+            if (r & 1)
+                c.den = (int16_t)(PLCG() % 9 + 1);
+            if ((r & 7) == 3)
+                c.num = (r & 8) ? -32768 : 32767;
+            c.rem = (int16_t)(PLCG() % c.den);
+            for (int n = 0; n < 100; n++) {
+                uint16_t m = (uint16_t)((r & 2) ? PLCG() : c.last + PLCG() % 201 - 100);
+                int16_t dm = (int16_t)(uint16_t)(m - c.last);
+                int64_t t = (int64_t)dm * c.num + c.rem, q = t >= 0 ? t / c.den : -((-t + c.den - 1) / c.den);
+                int32_t pos = (int32_t)((uint32_t)c.pos + (uint32_t)q);
+                int rem = (int)(t - q * c.den);
+                int y = mc_egear(&c, m);
+                bad += y != (int16_t)pos || c.pos != pos || c.rem != rem || c.last != m;
+            }
+        }
+        static const int16_t rn[4] = {3, -1000, 32767, 1}, rd[4] = {7, 333, 1, 32767};
+        for (int k = 0; k < 4; k++) {
+            mc_egear_t c = {rn[k], rd[k], 0, 0, 0};
+            int64_t tot = 0;
+            int v = 0;
+            uint16_t m = 0;
+            for (int n = 0; n < 2000000; n++) {
+                if (n % 5000 == 0)
+                    v = PLCG() % 6001 - 3000;
+                m = (uint16_t)(m + v), tot += v;
+                mc_egear(&c, m);
+                int64_t x = tot * rn[k], want = x >= 0 ? x / rd[k] : -((-x + rd[k] - 1) / rd[k]);
+                drift += c.pos != (int32_t)(uint32_t)(uint64_t)want;
+            }
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); master back and forth for 2M calls at 3/7, -1000/333, 32767/1, 1/32767: "
+               "%ld calls where the slave is off floor(total num / den)\n", "egear", bad, drift);
+        if (bad || drift)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
