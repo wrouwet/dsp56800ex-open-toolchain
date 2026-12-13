@@ -6711,6 +6711,67 @@ int main(void)
         if (bad || tup[0] > 200 || tup[1] < 1000 || vmin < 0.65 || !back)
             fail = 1;
     }
+    /* dcir: random inputs against the definition (with mc_div); then a
+     * Li-ion cell (v / 5 V, i / 10 A) with R0 50 mOhm, an RC branch of
+     * 20 mOhm / 10 s, OCV 3.0 + 1.2 soc, sampled at 10 Hz with +-1 mV and
+     * +-5 mA noise, current steps between -5 and 5 A every 2 s; R0
+     * becomes 80 mOhm at 300 s. dimin 1 A, rmax 0.5, sh 3: the estimate
+     * (in mOhm) at 300 s and at 600 s, and the steps it took to settle. */
+    {
+        long bad = 0;
+        uint32_t s = 3707;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_dcir_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (int16_t)(PLCG() & 15),
+                           (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 7)};
+            if ((r & 7) == 3)
+                c.n = 32767, c.dimin = (frac16)(PLCG() & 0xff);
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)((r & 2) ? PLCG() : c.vp + (PLCG() & 0x3ff) - 512), i = (frac16)PLCG();
+                double dv = fmin(32767, fmax(-32768, (double)v - c.vp)), di = fmin(32767, fmax(-32768, (double)i - c.ip));
+                double rr = c.r;
+                int cnt = c.n;
+                if (fabs(di) >= c.dimin) {
+                    frac16 r1 = mc_div((frac16)dv, (frac16)di);
+                    if (r1 >= 0 && r1 <= c.rmax)
+                        rr = c.r + floor((r1 * 65536.0 - c.r) / ldexp(1, c.sh)), cnt = cnt < 32767 ? cnt + 1 : 32767;
+                }
+                int y = mc_dcir(&c, v, i);
+                bad += y != floor(rr / 65536) || c.r != rr || c.n != cnt || c.vp != v || c.ip != i;
+            }
+        }
+#undef PLCG
+        uint32_t q = 77;
+#define NZ() (q = q * 1103515245u + 12345u, (int)(q >> 16) / 32768.0 - 1)
+        double soc = 0.5, u1 = 0, cur = 0, est300 = 0, est600 = 0;
+        int settle = -1, steps = 0;
+        mc_dcir_t c = {0, FRAC16(0.1), FRAC16(0.5), 3, 0, 0, 0};
+        for (int n = 0; n < 6000; n++) {
+            double t = n / 10.0, R0 = t < 300 ? 0.05 : 0.08;
+            if (n % 20 == 0)
+                cur = floor(NZ() * 5.5);
+            soc += cur * 0.1 / 3600 / 2.5;
+            u1 += (cur * 0.02 - u1) * (1 - exp(-0.1 / 10));
+            double V = 3.0 + 1.2 * soc + R0 * cur + u1 + 0.001 * NZ(), Im = cur + 0.005 * NZ();
+            if (n == 0)
+                c.vp = FRAC16(V / 5), c.ip = FRAC16(Im / 10);
+            int n0 = c.n;
+            double rm = mc_dcir(&c, FRAC16(V / 5), FRAC16(Im / 10)) / 32768.0 * 5 / 10 * 1000;  /* mOhm */
+            if (t >= 300 && c.n != n0)
+                steps++;
+            if (settle < 0 && t >= 300 && fabs(rm - 80) < 4)
+                settle = steps;
+            if (n == 2999)
+                est300 = rm;
+            if (n == 5999)
+                est600 = rm;
+        }
+#undef NZ
+        printf("%-14s %ld mismatches (300k random); Li-ion cell with 10 Hz samples: %.1f mOhm at 300 s (R0 50), %.1f at 600 s "
+               "(R0 80, within 4 after %d steps)\n", "dcir", bad, est300, est600, settle);
+        if (bad || fabs(est300 - 50) > 2.5 || fabs(est600 - 80) > 4 || settle < 0 || settle > 30)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

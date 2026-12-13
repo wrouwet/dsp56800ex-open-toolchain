@@ -2937,6 +2937,27 @@ int main(void)
     row("keb", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_dcir_t dc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (frac16)(rnd() & 0x7fff), rnd(), (int16_t)(rnd() & 15),
+                            rnd(), rnd(), (int16_t)(rnd() & 7)},
+                      da;
+            if ((r & 7) == 3)
+                dc.n = 32767, dc.dimin = (frac16)(rnd() & 0xff);
+            da = dc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = (r & 2) ? rnd() : (frac16)(dc.vp + (rnd() & 0x3ff) - 512), i = rnd();
+                cmp16(mc_dcir(&dc, v, i), ASM(mc_dcir)(&da, v, i));
+                cmp16((frac16)dc.r, (frac16)da.r);
+                cmp16(dc.n, da.n);
+            }
+        }
+        mc_dcir_t d1 = {3277L << 16, 3277, 16384, 3, 22000, 0, 0}, d2 = d1;
+        TIME((d1.vp = 22000, d1.ip = 0, sink = mc_dcir(&d1, 22300, 6000)), cc);
+        TIME((d2.vp = 22000, d2.ip = 0, sink = ASM(mc_dcir)(&d2, 22300, 6000)), ca);
+    }
+    row("dcir", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

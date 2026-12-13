@@ -7908,6 +7908,51 @@ kb_run:
         move.w  Y0,X:(R2+8)
         rts
 
+; frac16 mc_dcir_asm(mc_dcir_t *c, frac16 v, frac16 i)
+; mc_dcir_t, word offsets: 0 r (long), 2 dimin, 3 rmax, 4 sh, 5 vp, 6 ip,
+; 7 n. The resistance is mc_div_asm(dv, di).
+mc_dcir_asm:
+        lsra    R2
+        move.w  Y0,A
+        move.w  X:(R2+5),B              ; vp
+        sub     B,A
+        move.w  Y0,X:(R2+5)
+        move.w  A,X0                    ; dv, saturated
+        move.w  Y1,A
+        move.w  X:(R2+6),B              ; ip
+        sub     B,A
+        move.w  Y1,X:(R2+6)
+        move.w  A,Y1                    ; di, saturated
+        move.w  Y1,A
+        abs     A
+        move.w  X:(R2+2),B              ; dimin
+        cmp     B,A
+        blt     dci_out
+        move.w  X0,Y0
+        jsr     mc_div_asm              ; r1 (keeps R2)
+        tst.w   Y0
+        blt     dci_out
+        move.w  X:(R2+3),B              ; rmax
+        cmp.w   Y0,B
+        blt     dci_out
+        move.w  Y0,A
+        move.l  X:(R2),B                ; r
+        sub     B,A
+        move.w  X:(R2+4),X0             ; sh
+        rep     X0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  X:(R2+7),X0             ; n
+        cmp.w   #32767,X0
+        beq     dci_out
+        inc.w   X0
+        move.w  X0,X:(R2+7)
+dci_out:
+        move.l  X:(R2),A
+        move.w  A1,Y0                   ; r >> 16
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

@@ -2235,6 +2235,27 @@ typedef struct {
 uint16_t mc_cellbal(mc_cellbal_t *c, const frac16 *v);
 uint16_t mc_cellbal_asm(mc_cellbal_t *c, const frac16 *v);
 
+/* Online internal resistance of a battery cell or pack (the DCIR
+ * estimate of BMS references: health and power-limit tracking). Call at
+ * a fixed rate with the voltage and the current (i > 0 charges); every
+ * current step of at least dimin gives a resistance, kept if plausible:
+ *   dv = sat16(v - vp),  di = sat16(i - ip),  vp = v,  ip = i,
+ *   |di| >= dimin: r1 = mc_div(dv, di)  (Q15 of the v / i scale ratio),
+ *       0 <= r1 <= rmax: r += ((r1 2^16 - r) >> sh),  n = min(n + 1, 32767).
+ * Returns r >> 16. Sample fast against the cell's RC time constants
+ * (the step then shows the ohmic part); seed vp, ip with the first
+ * sample. Word offsets: 0 r (long), 2 dimin, 3 rmax, 4 sh, 5 vp, 6 ip,
+ * 7 n. */
+typedef struct {
+    frac32 r;
+    frac16 dimin, rmax;
+    int16_t sh;
+    frac16 vp, ip;
+    int16_t n;
+} mc_dcir_t;
+frac16 mc_dcir(mc_dcir_t *c, frac16 v, frac16 i);
+frac16 mc_dcir_asm(mc_dcir_t *c, frac16 v, frac16 i);
+
 /* Hysteresis (bang-bang) current control with a band that adapts to a
  * target switching frequency (adaptive-band hysteresis control of VSI
  * and active-filter legs, SRM and stepper chopping). One call per

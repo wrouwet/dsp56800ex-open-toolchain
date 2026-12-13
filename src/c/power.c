@@ -2,7 +2,8 @@
  * LCL active damping, state of charge, Qi transmitter control, AC brown-out
  * detection, residual current monitoring, insulation resistance, hiccup
  * protection, load sharing, low-voltage ride-through, active power filter
- * reference, cell balancing, vector shift relay (see mclib.h). */
+ * reference, cell balancing, vector shift relay, internal resistance
+ * (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -444,4 +445,23 @@ int16_t mc_vshift(mc_vshift_t *c, int16_t p)
     int64_t d = (int64_t)p * 65536 - c->pref;
     c->pref = (frac32)(c->pref + (d >> c->sh));
     return c->trip;
+}
+
+frac16 mc_dcir(mc_dcir_t *c, frac16 v, frac16 i)
+{
+    int32_t dv = (int32_t)v - c->vp, di = (int32_t)i - c->ip;
+    dv = dv > 32767 ? 32767 : dv < -32768 ? -32768 : dv;
+    di = di > 32767 ? 32767 : di < -32768 ? -32768 : di;
+    c->vp = v;
+    c->ip = i;
+    if ((di < 0 ? -di : di) >= c->dimin) {
+        frac16 r1 = mc_div((frac16)dv, (frac16)di);
+        if (r1 >= 0 && r1 <= c->rmax) {
+            int64_t d = ((int64_t)r1 << 16) - c->r;
+            c->r = (frac32)(c->r + (d >> c->sh));
+            if (c->n < 32767)
+                c->n++;
+        }
+    }
+    return (frac16)(c->r >> 16);
 }
