@@ -2640,6 +2640,29 @@ frac16 mc_mppt_po_asm(mc_mppt_t *m, frac16 v, frac16 i);
 frac16 mc_mppt_ic(mc_mppt_t *m, frac16 v, frac16 i);
 frac16 mc_mppt_ic_asm(mc_mppt_t *m, frac16 v, frac16 i);
 
+/* Global MPPT scan for partially shaded strings (the periodic I-V sweep
+ * of TI's and Infineon's solar inverter references): bypass diodes give
+ * the P-V curve several maxima and P&O stays on the nearest one, so
+ * every tper calls the voltage is swept from vstart down to vstop and
+ * the tracker restarts at the best point. Call once per MPPT period with
+ * the measured v, i and the local tracker's vtrk; p = sat32(2 v i):
+ *   tracking (st 0): tcnt += 1; tcnt < tper: return vtrk; else st = 1,
+ *       tcnt = 0, pbest = p, vbest = vtrk (the point now), vs = vstart,
+ *       return vs;
+ *   scanning (st 1, p belongs to vs): p > pbest: pbest = p, vbest = vs;
+ *       vs - vstep < vstop: st = 0, tcnt = 0, return vbest (set the
+ *       tracker's vref to it); else vs -= vstep, return vs.
+ * vstep >= 0, 0 <= tcnt < tper. Word offsets: 0 pbest (long), 2 vstart,
+ * 3 vstop, 4 vstep, 5 tper, 6 tcnt, 7 st, 8 vs, 9 vbest. */
+typedef struct {
+    frac32 pbest;
+    frac16 vstart, vstop, vstep;
+    int16_t tper, tcnt, st;
+    frac16 vs, vbest;
+} mc_gscan_t;
+frac16 mc_gscan(mc_gscan_t *c, frac16 v, frac16 i, frac16 vtrk);
+frac16 mc_gscan_asm(mc_gscan_t *c, frac16 v, frac16 i, frac16 vtrk);
+
 /* ---- three-phase grid PLL, synchronous reference frame (TI SPLL_3PH_SRF) ---- */
 /* One step: Park of (alpha, beta) with the estimated angle, PI on q,
  * w = sat(wff + PI) (angle step per sample, Q15 of pi), theta += w with

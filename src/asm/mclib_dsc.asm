@@ -8045,6 +8045,56 @@ ep_out:
         move.w  X:(R2+7),Y0
         rts
 
+; frac16 mc_gscan_asm(mc_gscan_t *c, frac16 v, frac16 i, frac16 vtrk)
+; mc_gscan_t, word offsets: 0 pbest (long), 2 vstart, 3 vstop, 4 vstep,
+; 5 tper, 6 tcnt, 7 st, 8 vs, 9 vbest. vtrk arrives in A1.
+mc_gscan_asm:
+        lsra    R2
+        move.w  A1,X0                   ; vtrk
+        mpy     Y0,Y1,B                 ; 2 v i
+        sat     B,B                     ; -1 * -1
+        move.w  X:(R2+7),A              ; st
+        tst     A
+        bne     gs_scan
+        move.w  X:(R2+6),Y0
+        inc.w   Y0                      ; tcnt + 1
+        move.w  X:(R2+5),A              ; tper
+        cmp.w   Y0,A
+        ble     gs_start
+        move.w  Y0,X:(R2+6)
+        move.w  X0,Y0                   ; vtrk
+        rts
+gs_start:
+        move.w  #1,X:(R2+7)
+        move.w  #0,X:(R2+6)
+        move.l  B10,X:(R2)              ; pbest = p
+        move.w  X0,X:(R2+9)             ; vbest = vtrk
+        move.w  X:(R2+2),Y0             ; vstart
+        move.w  Y0,X:(R2+8)
+        rts
+gs_scan:
+        move.l  X:(R2),A                ; pbest
+        cmp     A,B
+        ble     gs_step
+        move.l  B10,X:(R2)
+        move.w  X:(R2+8),Y0
+        move.w  Y0,X:(R2+9)             ; vbest = vs
+gs_step:
+        move.w  X:(R2+8),A
+        move.w  X:(R2+4),B              ; vstep
+        sub     B,A
+        move.w  X:(R2+3),B              ; vstop
+        cmp     B,A
+        bge     gs_next
+        move.w  #0,X:(R2+7)
+        move.w  #0,X:(R2+6)
+        move.w  X:(R2+9),Y0             ; vbest
+        rts
+gs_next:
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+8)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

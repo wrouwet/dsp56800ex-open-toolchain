@@ -6892,6 +6892,93 @@ int main(void)
             exp_[1] || imp[2] || imp[3] || exp_[3] || !wid_ok)
             fail = 1;
     }
+    /* gscan: random inputs against the definition; then a string of
+     * three modules with bypass diodes (Voc 0.62 each, Vt 0.03), one
+     * shaded to 40 % (v / 2.5, i / 1.25), mc_mppt_po (step 0.005) starting
+     * at 0.6 settles on the local maximum near Voc; the scan (every 1000
+     * calls, 0.72 down to 0.1 in 0.01) moves it to the global one. Power
+     * before and after against the true maximum, and the energy given up
+     * to the scans. */
+    {
+        long bad = 0;
+        uint32_t s = 6036;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_gscan_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0xfff),
+                            (int16_t)(PLCG() % 20 + 1), 0, (int16_t)(PLCG() & 1), (frac16)PLCG(), (frac16)PLCG()};
+            c.tcnt = (int16_t)(PLCG() % c.tper);
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)PLCG(), i = (frac16)PLCG(), vt = (frac16)PLCG();
+                if ((n & 15) == 3)
+                    v = i = -32768;
+                double pp = fmin(2147483647.0, 2.0 * v * i), pb = c.pbest, y;
+                int st = c.st, tc = c.tcnt, vs = c.vs, vb = c.vbest;
+                if (!st) {
+                    if (++tc < c.tper)
+                        y = vt;
+                    else
+                        st = 1, tc = 0, pb = pp, vb = vt, vs = c.vstart, y = vs;
+                } else {
+                    if (pp > pb)
+                        pb = pp, vb = vs;
+                    if (vs - c.vstep < c.vstop)
+                        st = 0, tc = 0, y = vb;
+                    else
+                        vs -= c.vstep, y = vs;
+                }
+                int got = mc_gscan(&c, v, i, vt);
+                bad += got != y || c.st != st || c.tcnt != tc || c.pbest != pb || c.vs != vs || c.vbest != vb;
+            }
+        }
+#undef PLCG
+        static const double isc[3] = {1, 1, 0.4};
+        double pmax = 0, ploc = 0, pglob = 0, eall = 0, escan = 0;
+        for (int k = 0; k <= 2000; k++) {
+            double V = 2.5 * k / 2000, lo = 0, hi = 1, P;
+            for (int it = 0; it < 60; it++) {
+                double cur = (lo + hi) / 2, vv = 0;
+                for (int m = 0; m < 3; m++)
+                    vv += cur < isc[m] ? 0.03 * log((isc[m] - cur) / (1e-9 * isc[m]) + 1) : -0.02;
+                if (vv > V)
+                    lo = cur;
+                else
+                    hi = cur;
+            }
+            P = V * lo;
+            pmax = fmax(pmax, P);
+        }
+        mc_mppt_t m = {FRAC16(0.6), FRAC16(0.005), FRAC16(0.05), FRAC16(0.8), 0, 0};
+        mc_gscan_t g = {0, FRAC16(0.72), FRAC16(0.1), FRAC16(0.01), 1000, 0, 0, 0, 0};
+        frac16 vop = m.vref;
+        for (int n = 0; n < 5000; n++) {
+            double V = 2.5 * vop / 32768.0, lo = 0, hi = 1;
+            for (int it = 0; it < 50; it++) {
+                double cur = (lo + hi) / 2, vv = 0;
+                for (int q = 0; q < 3; q++)
+                    vv += cur < isc[q] ? 0.03 * log((isc[q] - cur) / (1e-9 * isc[q]) + 1) : -0.02;
+                if (vv > V)
+                    lo = cur;
+                else
+                    hi = cur;
+            }
+            double P = V * lo;
+            if (n == 990)
+                ploc = P;
+            if (n == 1990)
+                pglob = P;
+            eall += P, escan += g.st ? pmax - P : 0;
+            frac16 v = vop, i = FRAC16(lo / 1.25);
+            frac16 vt = mc_mppt_po(&m, v, i);
+            int st0 = g.st;
+            vop = mc_gscan(&g, v, i, vt);
+            if (st0 && !g.st)
+                m.vref = vop;
+        }
+        printf("%-14s %ld mismatches (300k random); shaded string (max %.3f): P&O alone holds %.3f, after the scan %.3f; the "
+               "scans cost %.2f %% of the energy\n", "gscan", bad, pmax, ploc, pglob, 100 * escan / eall);
+        if (bad || ploc > 0.8 * pmax || pglob < 0.99 * pmax || escan > 0.05 * eall)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

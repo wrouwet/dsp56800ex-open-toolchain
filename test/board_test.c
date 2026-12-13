@@ -3007,6 +3007,32 @@ int main(void)
     row("epulse", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_gscan_t gc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), rnd(), rnd(), (frac16)(rnd() & 0xfff),
+                             (int16_t)((uint16_t)rnd() % 20 + 1), 0, (int16_t)(rnd() & 1), rnd(), rnd()},
+                       ga;
+            gc.tcnt = (int16_t)((uint16_t)rnd() % (uint16_t)gc.tper);
+            ga = gc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = rnd(), i = rnd(), vt = rnd();
+                if ((n & 15) == 3)
+                    v = i = -32768;
+                cmp16(mc_gscan(&gc, v, i, vt), ASM(mc_gscan)(&ga, v, i, vt));
+                cmp16(gc.st, ga.st);
+                cmp16(gc.tcnt, ga.tcnt);
+                cmp16(gc.vs, ga.vs);
+                cmp16(gc.vbest, ga.vbest);
+                cmp16((frac16)(gc.pbest >> 16), (frac16)(ga.pbest >> 16));
+                cmp16((frac16)gc.pbest, (frac16)ga.pbest);
+            }
+        }
+        mc_gscan_t h1 = {100000000L, 23593, 3277, 328, 1000, 0, 1, 15000, 20000}, h2 = h1;
+        TIME((h1.vs = 15000, sink = mc_gscan(&h1, 15000, 20000, 19000)), cc);
+        TIME((h2.vs = 15000, sink = ASM(mc_gscan)(&h2, 15000, 20000, 19000)), ca);
+    }
+    row("gscan", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
