@@ -139,15 +139,15 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | wind | 583 | 91 |
 | chg | 148 | 102 |
 | pqref | 1507 | 656 |
-| secres | pending | pending |
-| vuf | pending | pending |
-| scap | pending | pending |
+| secres | 520 | 110 |
+| vuf | 1327 | 816 |
+| scap | 391 | 64 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | prechg | 65 | 79 |
 
 All functions measured: 0 mismatches between C and assembly, and the
-board's checksum of the C outputs equals the host build's. Rows marked pending have passed the host tests; their board run is still to come.
+board's checksum of the C outputs equals the host build's.
 
 ## Accuracy
 

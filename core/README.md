@@ -127,7 +127,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | zcd | 260 | 98 |
 | hcc | 463 | 110 |
 | pi2 | 563 | 86 |
-| pibc | pending | pending |
+| pibc | 487 | 88 |
 | tj | 1151 | 187 |
 | notch (design) | 324 | 218 |
 | anf | 683 | 83 |
@@ -136,7 +136,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sinc (16 bits, new output every call) | 892 | 252 |
 
 All functions measured: 0 mismatches between C and assembly, and the
-board's checksum of the C outputs equals the host build's. Rows marked pending have passed the host tests; their board run is still to come.
+board's checksum of the C outputs equals the host build's.
 
 ## Accuracy
 
