@@ -8375,7 +8375,13 @@ bc_int:
         rep     X0
         asl     B
         add     B,A
-        sat     A,A
+        move.w  #32767,B
+        move.w  #$ffff,B0               ; 2^31 - 1
+        cmp     B,A
+        tgt     B,A
+        move.w  #$8000,B                ; -2^31
+        cmp     B,A
+        tlt     B,A
         move.l  A10,X:(R2+6)
         move.w  N,Y0
         rts
