@@ -3197,3 +3197,86 @@ so_pos:
         tfr     B,A
 so_cr:
         rts
+
+; int16_t pc_arcdet_asm(pc_arcdet_t *c, frac16 x)
+; pc_arcdet_t, word offsets: 0 acc (long), 2 base (long), 4 nf, 5 n, 6 sh,
+; 7 k, 8 ks, 9 floor, 10 shb, 11 ntrip, 12 cnt, 13 trip, 14 e. The frame
+; level is clamped to 16 bits at bit 0 before it becomes e.
+pc_arcdet_asm:
+        lsra    R2
+        move.w  Y0,A
+        abs     A
+        move.w  A,X0                    ; |x|, saturated
+        move.w  X0,B
+        asr16   B,B                     ; at bit 0
+        move.l  X:(R2),A
+        add     B,A
+        move.l  A10,X:(R2)              ; acc += |x| (wraps)
+        move.w  X:(R2+5),X0
+        inc.w   X0                      ; n + 1
+        move.w  X:(R2+4),B              ; nf
+        cmp.w   X0,B
+        ble     arc_frame
+        move.w  X0,X:(R2+5)
+        bra     arc_out
+arc_frame:
+        move.w  #0,X:(R2+5)
+        move.w  X:(R2+6),X0             ; sh
+        rep     X0
+        asr     A                       ; acc >> sh, at bit 0
+        clr     B
+        move.w  #32767,B0
+        cmp     B,A
+        tgt     B,A
+        move.w  #-1,B
+        move.w  #$8000,B0               ; -32768
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,X0                   ; e
+        move.w  X0,X:(R2+14)
+        clr     A
+        move.l  A10,X:(R2)              ; acc = 0
+        move.l  X:(R2+2),A
+        move.w  A1,Y1                   ; base >> 16
+        move.w  X:(R2+7),Y0             ; k
+        mpy     Y0,Y1,A
+        move.w  X:(R2+8),Y1             ; ks
+        rep     Y1
+        asl     A
+        move.w  X:(R2+9),B              ; floor 2^16
+        add     B,A
+        move.w  A,Y1                    ; thr, saturated
+        move.w  X0,A
+        move.w  Y1,B
+        cmp     B,A
+        bgt     arc_hit
+        move.w  X:(R2+12),Y0            ; quiet frame
+        tst.w   Y0
+        ble     arc_base
+        dec.w   Y0
+        move.w  Y0,X:(R2+12)
+arc_base:
+        move.w  X0,A                    ; e 2^16
+        move.l  X:(R2+2),B
+        sub     B,A
+        move.w  X:(R2+10),Y0            ; shb
+        rep     Y0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2+2)
+        bra     arc_chk
+arc_hit:
+        move.w  X:(R2+12),Y0
+        cmp.w   #32767,Y0
+        beq     arc_chk
+        inc.w   Y0
+        move.w  Y0,X:(R2+12)
+arc_chk:
+        move.w  X:(R2+12),Y0            ; cnt
+        move.w  X:(R2+11),B             ; ntrip
+        cmp.w   Y0,B
+        bgt     arc_out
+        move.w  #1,X:(R2+13)
+arc_out:
+        move.w  X:(R2+13),Y0
+        rts
