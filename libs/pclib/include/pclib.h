@@ -1213,4 +1213,33 @@ typedef struct {
 int16_t pc_prechg(pc_prechg_t *p, frac16 vdc);
 int16_t pc_prechg_asm(pc_prechg_t *p, frac16 vdc);
 
+/* DC arc-fault detection for PV strings (UL 1699B arc-fault circuit
+ * interrupters; TI's and Infineon's arc-detection references). x is the
+ * string current after a band-pass in the arc's noise band (dsp_df22);
+ * each frame of nf samples gives a level, compared with an adaptive
+ * baseline of the quiet frames:
+ *   acc += sat16(|x|);  n += 1;  n < nf: return trip;
+ *   frame end: n = 0,  e = sat16(acc >> sh),  acc = 0,
+ *     thr = sat16(sat32(floor 2^16 + (2 k (base >> 16)) 2^ks) >> 16)
+ *           (k Q15, ks 0..3: the baseline times k 2^ks / 2^15, plus floor),
+ *     e > thr: cnt = min(cnt + 1, 32767)  (arcing frame, baseline frozen);
+ *     else: cnt > 0: cnt -= 1;  base += ((e 2^16 - base) >> shb);
+ *     cnt >= ntrip: trip = 1 (latched).  Returns trip.
+ * Slowly rising inverter noise moves the baseline, single spikes are
+ * outvoted; e is an output (the last frame's level). 0 <= n < nf, acc
+ * 32 bits (wraps). Word offsets: 0 acc (long), 2 base (long), 4 nf, 5 n,
+ * 6 sh, 7 k, 8 ks, 9 floor, 10 shb, 11 ntrip, 12 cnt, 13 trip, 14 e. */
+typedef struct {
+    int32_t acc;
+    frac32 base;
+    int16_t nf, n, sh;
+    frac16 k;
+    int16_t ks;
+    frac16 floor;
+    int16_t shb, ntrip, cnt, trip;
+    frac16 e;
+} pc_arcdet_t;
+int16_t pc_arcdet(pc_arcdet_t *c, frac16 x);
+int16_t pc_arcdet_asm(pc_arcdet_t *c, frac16 x);
+
 #endif

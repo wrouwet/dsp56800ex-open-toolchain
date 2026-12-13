@@ -3396,6 +3396,77 @@ int main(void)
             sag_closes != 2 || sag_step > 0.047)
             fail = 1;
     }
+    /* arcdet: random inputs against the definition; then band-passed
+     * string current: switching noise (uniform +-0.017), frames of 256
+     * samples (sh 8: the mean), threshold 2 x baseline + 0.002, baseline
+     * over 16 quiet frames, trip after a net 8 arcing frames. (a) the noise
+     * doubles slowly over 400 frames, (b) one frame in 50 has 5 x noise
+     * (load steps, MPPT), (c) an arc from frame 1500: 4 x broadband noise.
+     * Trips in (a) and (b) must be none, (c) within 10 frames. */
+    {
+        long bad = 0;
+        uint32_t s = 1699;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            pc_arcdet_t c = {(int32_t)(PLCG() & 0x3fff), (frac32)((uint32_t)PLCG() << 16 | PLCG()), (int16_t)(PLCG() % 12 + 1), 0,
+                             (int16_t)(PLCG() & 15), (frac16)PLCG(), (int16_t)(PLCG() & 3), (frac16)PLCG(), (int16_t)(PLCG() & 15),
+                             (int16_t)(PLCG() % 10), (int16_t)(PLCG() % 20 - 3), (int16_t)(PLCG() & 1), 0};
+            c.n = (int16_t)(PLCG() % c.nf);
+            if ((r & 7) == 3)
+                c.cnt = 32767, c.ntrip = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 x = (frac16)((r & 2) ? PLCG() : (int16_t)PLCG() >> 4);
+                if ((n & 31) == 17)
+                    x = -32768;
+                double acc = (int32_t)(uint32_t)((uint32_t)c.acc + (uint32_t)fmin(32767, fabs((double)x))), base = c.base;
+                int nn = c.n + 1, cnt = c.cnt, trip = c.trip, e = c.e;
+                if (nn >= c.nf) {
+                    nn = 0;
+                    e = (int)fmin(32767, fmax(-32768, floor(acc / ldexp(1, c.sh))));
+                    acc = 0;
+                    double t = fmin(2147483647.0, fmax(-2147483648.0, c.floor * 65536.0 + 2.0 * c.k * floor(base / 65536) * (1 << c.ks)));
+                    if (e > floor(t / 65536))
+                        cnt = cnt < 32767 ? cnt + 1 : 32767;
+                    else {
+                        if (cnt > 0)
+                            cnt--;
+                        base += floor((e * 65536.0 - base) / ldexp(1, c.shb));
+                    }
+                    if (cnt >= c.ntrip)
+                        trip = 1;
+                }
+                int y = pc_arcdet(&c, x);
+                bad += y != trip || c.trip != trip || c.acc != acc || c.n != nn || c.cnt != cnt || c.base != base || c.e != e;
+            }
+        }
+#undef PLCG
+        int trips[3] = {0, 0, 0}, when = -1;
+        uint32_t q = 41;
+        for (int sc = 0; sc < 3; sc++) {
+            pc_arcdet_t c = {0, FRAC32(0.0085), 256, 0, 8, FRAC16(0.5), 2, FRAC16(0.002), 4, 8, 0, 0, 0};
+            for (int fr = 0; fr < 2000; fr++) {
+                double a = 0.017;
+                if (sc == 0)
+                    a *= 1 + fmin(1, fr / 400.0);
+                if (sc == 1 && fr % 50 == 49)
+                    a *= 5;
+                if (sc == 2 && fr >= 1500)
+                    a *= 4;
+                for (int k = 0; k < 256; k++) {
+                    q = q * 1103515245u + 12345u;
+                    double x = a * ((int)(q >> 16) / 32768.0 - 1);
+                    int t = pc_arcdet(&c, FRAC16(x));
+                    if (sc == 2 && t && when < 0)
+                        when = fr - 1500;
+                }
+            }
+            trips[sc] = c.trip;
+        }
+        printf("%-14s %ld mismatches (300k random); slowly doubling noise: %s, a 5 x frame in 50: %s, arc: trip after %d "
+               "frames\n", "arcdet", bad, trips[0] ? "TRIP" : "no trip", trips[1] ? "TRIP" : "no trip", when + 1);
+        if (bad || trips[0] || trips[1] || !trips[2] || when < 0 || when >= 10)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

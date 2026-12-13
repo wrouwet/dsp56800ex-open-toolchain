@@ -1334,6 +1334,37 @@ int main(void)
 
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_arcdet_t ac = {(int32_t)(rnd() & 0x3fff), (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                              (int16_t)((uint16_t)rnd() % 12 + 1), 0, (int16_t)(rnd() & 15), rnd(), (int16_t)(rnd() & 3), rnd(),
+                              (int16_t)(rnd() & 15), (int16_t)((uint16_t)rnd() % 10), (int16_t)((uint16_t)rnd() % 20 - 3),
+                              (int16_t)(rnd() & 1), 0},
+                        aa;
+            ac.n = (int16_t)((uint16_t)rnd() % (uint16_t)ac.nf);
+            if ((r & 7) == 3)
+                ac.cnt = 32767, ac.ntrip = 32767;
+            aa = ac;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 x = (r & 2) ? rnd() : (frac16)(rnd() >> 4);
+                if ((n & 15) == 9)
+                    x = -32768;
+                cmp16(pc_arcdet(&ac, x), ASM(pc_arcdet)(&aa, x));
+                cmp16((frac16)ac.acc, (frac16)aa.acc);
+                cmp16((frac16)(ac.base >> 16), (frac16)(aa.base >> 16));
+                cmp16((frac16)ac.base, (frac16)aa.base);
+                cmp16(ac.n, aa.n);
+                cmp16(ac.cnt, aa.cnt);
+                cmp16(ac.e, aa.e);
+            }
+        }
+        pc_arcdet_t d1 = {80000, 279000000L, 256, 255, 8, 16384, 2, 66, 4, 8, 2, 0, 0}, d2 = d1;
+        TIME((d1.n = 255, d1.acc = 80000, sink = pc_arcdet(&d1, 300)), cc);
+        TIME((d2.n = 255, d2.acc = 80000, sink = ASM(pc_arcdet)(&d2, 300)), ca);
+    }
+    row("arcdet", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
         pc_sms_t sc = {16384, 17067, 6, 1820, 0, 0}, sa = sc;
         for (int16_t i = 0; i < N; i++) {
             frac16 th = in3[i].a, f = (i & 1) ? err[i] : (frac16)(sc.fg + (in3[i].b >> 6));

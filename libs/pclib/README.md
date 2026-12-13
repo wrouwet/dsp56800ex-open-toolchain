@@ -68,6 +68,7 @@ mathematics.
 | `pc_secres` | secondary frequency and voltage restoration for droop-controlled inverters: clamped integrators on fn - f and vn - v give offsets for the droop set points, broadcast to all units so the sharing stays |
 | `pc_vuf` | voltage unbalance factor (IEC 61000-4-30): \|V-\| / \|V+\| of dsp_dsogi's sequences with dsp_sqrt and dsp_div, filtered, latched trip after n calls over thr |
 | `pc_scap` | supercapacitor state of energy (v^2 - vmin^2) k, clamped 0 .. 1, and the power available at the current limit v imax |
+| `pc_arcdet` | PV DC arc-fault detection (UL 1699B): band-passed current level per frame against k x an adaptive baseline of the quiet frames plus a floor, up/down count of arcing frames, latched trip |
 | `pc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `pc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `pc_prechg` | DC-bus precharge: relay closes once the bus is above a level and has stopped rising, closing delay, fault on timeout, recharge after a sag |
@@ -142,6 +143,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | secres | 520 | 110 |
 | vuf | 1327 | 816 |
 | scap | 391 | 64 |
+| arcdet | 592 | 184 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | prechg | 65 | 79 |
@@ -211,6 +213,7 @@ the host):
 | secres | exact against the definition (300k random); two droop inverters (2:1 sharing): f 0.4920, v 0.7933 with the droop alone, restored to 0.5000, 0.8000 with P1/P2 and Q1/Q2 still 2.000; f back to 0.5000 after the load halves |
 | vuf | exact against the definition (300k random); 50 Hz sequences for 1 / 2 / 3 % unbalance read 0.995 / 1.996 / 2.994 %; with a 2 % threshold only the 3 % case trips |
 | scap | exact against the definition (300k random); 1 F bank discharged 48 -> 12 V at 400 W: gauge within 0.0001 of the usable energy fraction, the power limit cutting in at 19.99 V (expected 20 V) |
+| arcdet | exact against the definition (300k random); switching noise, 256-sample frames, threshold 2 x baseline + 0.002, trip at a net 8 arcing frames: no trip while the noise slowly doubles or with one 5 x noise frame in 50; an arc (4 x broadband noise) trips after 8 frames |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | prechg | exact against the definition (300k random inputs and states, counter at 32767); bus charged through a resistor (tau 50 calls, 7 LSB noise): relay closes once after 150 calls with a 0.038 step on 0.8; a bus load holding it below vok ends in the fault state after tmax; a supply dip opens the relay and charges again |
