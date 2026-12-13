@@ -7169,6 +7169,52 @@ int main(void)
         if (bad || nch < 5 || sts[0] != 1 || sts[1] != 2 || sts[2] != 1 || sts[nch - 1] != 3)
             fail = 1;
     }
+    /* pqref: random inputs against the definition; then a grid at
+     * |v| 0.8 (vq 0.02 of PLL error): P 0.4, Q 0.15 must come back as
+     * vd id + vq iq, vq id - vd iq within 0.1 %; a sag to 0.3 with imax 0.6
+     * (needed 1.42): d priority keeps P near imax |v|, q priority keeps Q. */
+    {
+        long bad = 0;
+        uint32_t s = 1547;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            mc_pqref_t c = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 1)};
+            mc_dq_t v = {(frac16)PLCG(), (frac16)PLCG()}, o;
+            if (r & 1)
+                v.d >>= PLCG() & 7, v.q >>= PLCG() & 7;
+            if (r % 1000 == 3)
+                v.d = v.q = c.p = c.q = -32768;
+            double vd = v.d, vq = v.q, d = floor(fmin(2147483647.0, 2 * (vd * vd + vq * vq)) / 65536), ii[2];
+            for (int k = 0; k < 2; k++) {
+                double nn = k ? vq * c.p - vd * c.q : vd * c.p + vq * c.q, m = fabs(nn);
+                double qq = nn == 0 ? 0 : d < 2 || m >= d * 32768 ? 32768 : floor(m / d);
+                ii[k] = nn < 0 ? -qq : fmin(qq, 32767);
+            }
+            double a = c.qprio ? ii[1] : ii[0], b = c.qprio ? ii[0] : ii[1], mx = c.imax;
+            a = fmin(mx, fmax(-mx, a));
+            double l = floor(sqrt(mx * mx - a * a));
+            b = fmin(l, fmax(-l, b));
+            mc_pqref(&c, &v, &o);
+            bad += o.d != (c.qprio ? b : a) || o.q != (c.qprio ? a : b);
+        }
+#undef PLCG
+        mc_pqref_t c = {FRAC16(0.4), FRAC16(0.15), FRAC16(0.6), 0};
+        mc_dq_t v = {FRAC16(0.79975), FRAC16(0.02)}, o;
+        mc_pqref(&c, &v, &o);
+        double vd = v.d / 32768.0, vq = v.q / 32768.0, id = o.d / 32768.0, iq = o.q / 32768.0;
+        double pe = vd * id + vq * iq - 0.4, qe = vq * id - vd * iq - 0.15;
+        mc_dq_t vs = {FRAC16(0.3), 0}, od, oq;
+        c.p = FRAC16(0.4), c.q = FRAC16(0.15);
+        mc_pqref(&c, &vs, &od);
+        c.qprio = 1;
+        mc_pqref(&c, &vs, &oq);
+        printf("%-14s %ld mismatches (300k random); P 0.4 Q 0.15 at |v| 0.8: errors %.5f %.5f; sag to 0.3, imax 0.6: d priority P "
+               "%.3f Q %.3f, q priority P %.3f Q %.3f\n", "pqref", bad, pe, qe, 0.3 * od.d / 32768.0, -0.3 * od.q / 32768.0,
+               0.3 * oq.d / 32768.0, -0.3 * oq.q / 32768.0);
+        if (bad || fabs(pe) > 0.0004 || fabs(qe) > 0.0004 || fabs(0.3 * od.d / 32768.0 - 0.18) > 0.001 ||
+            fabs(-0.3 * oq.q / 32768.0 - 0.15) > 0.001)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -2204,6 +2204,23 @@ typedef struct {
 void mc_apf(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic);
 void mc_apf_asm(mc_apf_t *c, const frac16 *x, mc_2ph_t *ic);
 
+/* Grid-following current reference from active and reactive power set
+ * points (the P/Q control of grid-tie inverter references): with the
+ * grid voltage v in the PLL frame and p, q in the same per-unit (the 3/2
+ * of the amplitude-invariant transform folded into them),
+ *   d = sat16(sat32(2 (vd^2 + vq^2)) >> 16),
+ *   id = (vd p + vq q) / d,  iq = (vq p - vd q) / d   (Q30 / Q15 as in
+ *       mc_apf: floor of the magnitude with the sign, saturated),
+ * then the current is limited to the circle imax: mc_dqlimit (d, active
+ * power first) or, with qprio, q first (reactive support in a sag).
+ * Word offsets: 0 p, 1 q, 2 imax, 3 qprio. */
+typedef struct {
+    frac16 p, q, imax;
+    int16_t qprio;
+} mc_pqref_t;
+void mc_pqref(const mc_pqref_t *c, const mc_dq_t *v, mc_dq_t *i);
+void mc_pqref_asm(const mc_pqref_t *c, const mc_dq_t *v, mc_dq_t *i);
+
 /* Phase-angle control of a triac or SCR pair (universal motor speed
  * control, induction motor soft starters, dimmers; Microchip's and ST's
  * triac phase control notes). v is the line voltage; one call per sample

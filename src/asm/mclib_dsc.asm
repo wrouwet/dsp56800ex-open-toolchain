@@ -8245,6 +8245,51 @@ cg_zero:
         clr.w   Y0
         rts
 
+; void mc_pqref_asm(const mc_pqref_t *c, const mc_dq_t *v, mc_dq_t *i)
+; mc_pqref_t, word offsets: 0 p, 1 q, 2 imax, 3 qprio. d stays in Y1 for
+; both apf_dv divisions; lv_lim (of mc_lvrt_asm) limits with either
+; priority.
+mc_pqref_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R0
+        lsra    R0
+        move.w  X:(R3),X0               ; vd
+        move.w  X:(R3+1),Y0             ; vq
+        mpy     X0,X0,A
+        mac     Y0,Y0,A
+        move.w  A,Y1                    ; d, saturated
+        move.w  X:(R2),Y0               ; p
+        mpy     X0,Y0,A                 ; 2 vd p
+        move.w  X:(R3+1),X0             ; vq
+        move.w  X:(R2+1),Y0             ; q
+        mac     X0,Y0,A                 ; + 2 vq q
+        asr     A
+        tfr     A,B
+        tfra    R0,R1
+        jsr     apf_dv                  ; id
+        move.w  X:(R3+1),X0             ; vq
+        move.w  X:(R2),Y0               ; p
+        mpy     X0,Y0,B
+        move.w  X:(R3),X0               ; vd
+        move.w  X:(R2+1),Y0             ; q
+        mac     -X0,Y0,B                ; 2 (vq p - vd q)
+        asr     B
+        adda    #1,R0,R1
+        jsr     apf_dv                  ; iq
+        move.w  X:(R2+2),Y0             ; imax
+        move.w  X:(R2+3),X0
+        tst.w   X0
+        beq     pq_dp
+        tfra    R0,R3                   ; q first: swap R0, R1
+        tfra    R1,R0
+        tfra    R3,R1
+        jsr     lv_lim
+        rts
+pq_dp:
+        jsr     lv_lim                  ; d first (R0), then q (R1)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

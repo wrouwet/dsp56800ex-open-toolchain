@@ -3,8 +3,8 @@
  * detection, residual current monitoring, insulation resistance, hiccup
  * protection, load sharing, low-voltage ride-through, active power filter
  * reference, cell balancing, vector shift relay, internal resistance,
- * energy pulse output, JEITA charge profile, charge state machine (see
- * mclib.h). */
+ * energy pulse output, JEITA charge profile, charge state machine, P/Q
+ * current reference (see mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -531,4 +531,19 @@ frac16 mc_chg(mc_chg_t *c, frac16 v, frac16 i)
     } else
         c->cnt = 0;
     return c->ichg;
+}
+
+void mc_pqref(const mc_pqref_t *c, const mc_dq_t *v, mc_dq_t *i)
+{
+    int64_t vd = v->d, vq = v->q, d2 = 2 * (vd * vd + vq * vq);
+    frac16 d = (frac16)((d2 > 2147483647 ? 2147483647 : d2) >> 16);
+    i->d = apf_div(vd * c->p + vq * c->q, d);
+    i->q = apf_div(vq * c->p - vd * c->q, d);
+    if (c->qprio) {
+        mc_dq_t s = {i->q, i->d};
+        mc_dqlimit(&s, c->imax);
+        i->d = s.q;
+        i->q = s.d;
+    } else
+        mc_dqlimit(i, c->imax);
 }

@@ -3099,6 +3099,27 @@ int main(void)
     row("chg", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 512; r++) {
+            mc_pqref_t pc = {rnd(), rnd(), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 1)};
+            mc_dq_t v = {rnd(), rnd()}, oc, oa;
+            if (r & 1)
+                v.d >>= rnd() & 7, v.q >>= rnd() & 7;
+            if (r == 3)
+                v.d = v.q = pc.p = pc.q = -32768;
+            mc_pqref(&pc, &v, &oc);
+            ASM(mc_pqref)(&pc, &v, &oa);
+            cmp16(oc.d, oa.d);
+            cmp16(oc.q, oa.q);
+        }
+        static const mc_pqref_t r1 = {13107, 4915, 19661, 0};
+        static const mc_dq_t vv = {26206, 655};
+        static mc_dq_t o1;
+        TIME(mc_pqref(&r1, &vv, &o1), cc);
+        TIME(ASM(mc_pqref)(&r1, &vv, &o1), ca);
+    }
+    row("pqref", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

@@ -161,6 +161,7 @@ Built and tested with the open toolchain
 | `mc_jeita` | JEITA charge profile: five temperature zones with their own charge current and voltage limits, the zone moving only h past a threshold |
 | `mc_wind` | wind turbine MPPT by optimal torque: generator torque kopt w^2 from the filtered speed, none below cut-in, a steep extra slope above wmax |
 | `mc_chg` | charge cycle state machine: precharge below vpre, fast charge, end when the current stays under iterm for nterm calls, recharge below vrch, latched safety-timer fault |
+| `mc_pqref` | grid-following current reference from P and Q set points: (vd p + vq q, vq p - vd q) / \|v\|^2 with mc_apf's division, then the imax circle with d (active) or q (reactive) priority |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -352,6 +353,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | jeita | 157 | 127 |
 | wind | 583 | 91 |
 | chg | 148 | 102 |
+| pqref | 1507 | 656 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -511,6 +513,7 @@ host):
 | jeita | exact against the definition (300k random); -5 -> 65 -> -5 C with +-0.4 C noise, h 1 C: exactly 8 zone changes (1 2 3 4 3 2 1 0), no chatter |
 | wind | exact against the definition (300k random); turbine with the usual Cp(lambda) (max 0.4800): Cp 0.4800 at wind 0.10, 0.06 and 0.08; at 0.13 the speed is held at 0.936 against wmax 0.9 (free: 1.053) |
 | chg | exact against the definition (300k random); 2.5 Ah cell from 1 % at 1 call/s: fast charge after 3128 s of precharge, done at 7072 s, recharge at 19454 s under a 50 mA load, done again at 20393 s; with a 1 h timer the fault latches at 3600 s |
+| pqref | exact against the definition (300k random); P 0.4, Q 0.15 at \|v\| 0.8 come back within 0.00002; in a sag to 0.3 with imax 0.6, d priority delivers P 0.180 (Q 0), q priority Q 0.150 (P 0.099) |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |
