@@ -8380,6 +8380,63 @@ bc_int:
         move.w  N,Y0
         rts
 
+; frac16 mc_vuf_asm(mc_vuf_t *c, const mc_2ph_t *pos, const mc_2ph_t *neg)
+; mc_vuf_t, word offsets: 0 uf (long), 2 sh, 3 thr, 4 n, 5 cnt, 6 trip.
+; mc_sqrt_asm and mc_div_asm keep R0, R2, R3 and N; mp waits in N.
+mc_vuf_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R0
+        lsra    R0
+        move.w  X:(R3),Y0
+        move.w  X:(R3+1),Y1
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A
+        move.w  #32767,B
+        move.w  #$ffff,B0
+        cmp     B,A
+        tgt     B,A
+        jsr     mc_sqrt_asm
+        moveu.w Y0,N                    ; mp
+        move.w  X:(R0),Y0
+        move.w  X:(R0+1),Y1
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A
+        move.w  #32767,B
+        move.w  #$ffff,B0
+        cmp     B,A
+        tgt     B,A
+        jsr     mc_sqrt_asm             ; Y0 = mn
+        move.w  N,Y1
+        jsr     mc_div_asm              ; Y0 = mn / mp
+        move.w  Y0,A
+        move.l  X:(R2),B                ; uf
+        sub     B,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,Y0                   ; uf >> 16
+        move.w  X:(R2+3),B              ; thr
+        cmp.w   Y0,B
+        blt     vu_over
+        move.w  #0,X:(R2+5)
+        rts
+vu_over:
+        move.w  X:(R2+5),X0             ; cnt
+        cmp.w   #32767,X0
+        beq     vu_c
+        inc.w   X0
+        move.w  X0,X:(R2+5)
+vu_c:
+        move.w  X:(R2+4),B              ; n
+        cmp.w   X0,B
+        bgt     vu_out
+        move.w  #1,X:(R2+6)
+vu_out:
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

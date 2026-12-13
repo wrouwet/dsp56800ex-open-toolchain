@@ -3163,6 +3163,35 @@ int main(void)
     row("pibc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_vuf_t uc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15), rnd(), (int16_t)((uint16_t)rnd() % 8),
+                           (int16_t)((uint16_t)rnd() % 8), (int16_t)(rnd() & 1)},
+                     ua;
+            if ((r & 7) == 3)
+                uc.cnt = 32767;
+            ua = uc;
+            for (int16_t n = 0; n < 32; n++) {
+                mc_2ph_t ps = {rnd(), rnd()}, ng = {rnd(), rnd()};
+                if (r & 1)
+                    ng.alpha >>= rnd() & 7, ng.beta >>= rnd() & 7;
+                if ((n & 15) == 5)
+                    ps.alpha = ps.beta = ng.alpha = ng.beta = -32768;
+                if ((n & 15) == 6)
+                    ps.alpha = ps.beta = 0;
+                cmp16(mc_vuf(&uc, &ps, &ng), ASM(mc_vuf)(&ua, &ps, &ng));
+                cmp16((frac16)uc.uf, (frac16)ua.uf);
+                cmp16(uc.cnt, ua.cnt);
+                cmp16(uc.trip, ua.trip);
+            }
+        }
+        static const mc_2ph_t vp = {13107, 7000}, vn = {300, -200};
+        mc_vuf_t f1 = {0, 8, 655, 2000, 0, 0}, f2 = f1;
+        TIME(sink = mc_vuf(&f1, &vp, &vn), cc);
+        TIME(sink = ASM(mc_vuf)(&f2, &vp, &vn), ca);
+    }
+    row("vuf", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

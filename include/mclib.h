@@ -2844,6 +2844,24 @@ typedef struct {
 void mc_dsogi(mc_dsogi_t *d, frac16 alpha, frac16 beta);
 void mc_dsogi_asm(mc_dsogi_t *d, frac16 alpha, frac16 beta);
 
+/* Voltage unbalance factor (IEC 61000-4-30 / EN 50160 negative-sequence
+ * unbalance; the unbalance protection of grid-tie inverters and motor
+ * drives): from the positive and negative sequence of mc_dsogi,
+ *   mp = mc_sqrt(min(2 (pa^2 + pb^2), 2^31 - 1)),  mn likewise,
+ *   u = mc_div(mn, mp)  (Q15: 32767 = 100 %),
+ *   uf += ((u 2^16 - uf) >> sh),  (uf >> 16) > thr: cnt = min(cnt + 1,
+ *   32767), cnt >= n: trip = 1 (latched); else cnt = 0.
+ * Returns uf >> 16. Word offsets: 0 uf (long), 2 sh, 3 thr, 4 n, 5 cnt,
+ * 6 trip. */
+typedef struct {
+    frac32 uf;
+    int16_t sh;
+    frac16 thr;
+    int16_t n, cnt, trip;
+} mc_vuf_t;
+frac16 mc_vuf(mc_vuf_t *c, const mc_2ph_t *pos, const mc_2ph_t *neg);
+frac16 mc_vuf_asm(mc_vuf_t *c, const mc_2ph_t *pos, const mc_2ph_t *neg);
+
 /* Single-phase frequency-locked loop (SOGI-FLL; TI SPLL_1PH_SOGI_FLL,
  * Rodriguez et al.): the SOGI of mc_spll1, tuned to w, and a loop that
  * moves w until the SOGI's error is no longer correlated with q. It

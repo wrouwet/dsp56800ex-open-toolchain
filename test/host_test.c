@@ -7345,6 +7345,68 @@ int main(void)
         if (bad || os[1] > 0.5 * os[0] || rec[1] > rec[0])
             fail = 1;
     }
+    /* vuf: random inputs against the definition (with mc_sqrt and
+     * mc_div); then sequences rotating at 50 Hz (10 kHz calls) from phase
+     * amplitudes 0.6 / 0.6 / a (a for 1, 2 and 3 % unbalance by Fortescue),
+     * sh 8, thr 2 %, n 2000 (0.2 s): the filtered factor against the
+     * exact one, and which of the three trip. */
+    {
+        long bad = 0;
+        uint32_t s = 6100;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_vuf_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (int16_t)(PLCG() & 15), (frac16)PLCG(), (int16_t)(PLCG() % 8),
+                          (int16_t)(PLCG() % 8), (int16_t)(PLCG() & 1)};
+            if ((r & 7) == 3)
+                c.cnt = 32767;
+            for (int n = 0; n < 100; n++) {
+                mc_2ph_t ps = {(frac16)PLCG(), (frac16)PLCG()}, ng = {(frac16)PLCG(), (frac16)PLCG()};
+                if (r & 1)
+                    ng.alpha >>= PLCG() & 7, ng.beta >>= PLCG() & 7;
+                if ((n & 31) == 5)
+                    ps.alpha = ps.beta = ng.alpha = ng.beta = -32768;
+                if ((n & 31) == 6)
+                    ps.alpha = ps.beta = 0;
+                double sp = fmin(2147483647.0, 2.0 * ((double)ps.alpha * ps.alpha + (double)ps.beta * ps.beta));
+                double sn = fmin(2147483647.0, 2.0 * ((double)ng.alpha * ng.alpha + (double)ng.beta * ng.beta));
+                frac16 u = mc_div(mc_sqrt((frac32)sn), mc_sqrt((frac32)sp));
+                double uf = c.uf + floor(((double)u * 65536 - c.uf) / ldexp(1, c.sh)), u16 = floor(uf / 65536);
+                int cnt = c.cnt, trip = c.trip;
+                if (u16 > c.thr) {
+                    cnt = cnt < 32767 ? cnt + 1 : 32767;
+                    if (cnt >= c.n)
+                        trip = 1;
+                } else
+                    cnt = 0;
+                int y = mc_vuf(&c, &ps, &ng);
+                bad += y != u16 || c.uf != uf || c.cnt != cnt || c.trip != trip;
+            }
+        }
+#undef PLCG
+        double got[3], want[3];
+        int tr[3];
+        for (int k = 0; k < 3; k++) {
+            /* phase c amplitude for k+1 % unbalance: V2/V1 = (0.6 - a) / (1.2 + a) for a sag on one phase */
+            double target = (k + 1) / 100.0, a = (0.6 - 1.2 * target) / (1 + target);
+            double v1 = (0.6 + 0.6 + a) / 3, v2 = (0.6 - a) / 3;
+            want[k] = v2 / v1;
+            mc_vuf_t c = {0, 8, FRAC16(0.02), 2000, 0, 0};
+            frac16 y = 0;
+            for (int n = 0; n < 6000; n++) {
+                double th = 2 * M_PI * 50 * n / 10000;
+                mc_2ph_t ps = {FRAC16(v1 * cos(th)), FRAC16(v1 * sin(th))};
+                mc_2ph_t ng = {FRAC16(v2 * cos(th)), FRAC16(-v2 * sin(th))};
+                y = mc_vuf(&c, &ps, &ng);
+            }
+            got[k] = y / 32768.0, tr[k] = c.trip;
+        }
+        printf("%-14s %ld mismatches (300k random); unbalance 1 / 2 / 3 %%: %.3f / %.3f / %.3f %% (exact %.3f / %.3f / %.3f), "
+               "trip at 2 %%: %d %d %d\n", "vuf", bad, 100 * got[0], 100 * got[1], 100 * got[2], 100 * want[0], 100 * want[1],
+               100 * want[2], tr[0], tr[1], tr[2]);
+        if (bad || fabs(got[0] - want[0]) > 0.0005 || fabs(got[1] - want[1]) > 0.0005 || fabs(got[2] - want[2]) > 0.0005 ||
+            tr[0] || !tr[2])
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

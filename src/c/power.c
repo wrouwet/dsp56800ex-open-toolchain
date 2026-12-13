@@ -4,7 +4,8 @@
  * protection, load sharing, low-voltage ride-through, active power filter
  * reference, cell balancing, vector shift relay, internal resistance,
  * energy pulse output, JEITA charge profile, charge state machine, P/Q
- * current reference, secondary restoration (see mclib.h). */
+ * current reference, secondary restoration, voltage unbalance (see
+ * mclib.h). */
 #include "mc_internal.h"
 
 static frac32 avg(frac32 acc, int32_t x, int16_t sh)
@@ -567,4 +568,26 @@ frac16 mc_secres(mc_secres_t *c, frac16 f, frac16 v)
         c->df = c->dv = 0;
     c->dvo = (frac16)(c->dv >> 16);
     return (frac16)(c->df >> 16);
+}
+
+static frac16 vuf_mag(const mc_2ph_t *x)
+{
+    int64_t s = 2 * ((int64_t)x->alpha * x->alpha + (int64_t)x->beta * x->beta);
+    return mc_sqrt((frac32)(s > 2147483647 ? 2147483647 : s));
+}
+
+frac16 mc_vuf(mc_vuf_t *c, const mc_2ph_t *pos, const mc_2ph_t *neg)
+{
+    frac16 mp = vuf_mag(pos), mn = vuf_mag(neg), u = mc_div(mn, mp);
+    int64_t d = ((int64_t)u << 16) - c->uf;
+    c->uf = (frac32)(c->uf + (d >> c->sh));
+    frac16 uf = (frac16)(c->uf >> 16);
+    if (uf > c->thr) {
+        if (c->cnt < 32767)
+            c->cnt++;
+        if (c->cnt >= c->n)
+            c->trip = 1;
+    } else
+        c->cnt = 0;
+    return uf;
 }
