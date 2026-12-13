@@ -2918,6 +2918,25 @@ int main(void)
     row("vfcomp", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_keb_t kc = {(frac32)((uint32_t)(rnd() & 0x7fff) << 16 | (uint16_t)rnd()), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff),
+                           (frac16)(rnd() & 0x7fff), rnd(), rnd(), (int16_t)(rnd() & 1), rnd()},
+                     ka = kc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 wr = (frac16)(rnd() & 0x7fff), v = (r & 2) ? rnd() : (frac16)(kc.vset + (rnd() & 0xfff) - 2048);
+                cmp16(mc_keb(&kc, wr, v), ASM(mc_keb)(&ka, wr, v));
+                cmp16(kc.act, ka.act);
+                cmp16((frac16)(kc.integ >> 16), (frac16)(ka.integ >> 16));
+                cmp16((frac16)kc.integ, (frac16)ka.integ);
+            }
+        }
+        mc_keb_t e1 = {100000, 22938, 25559, 23593, 32767, 8000, 1, 16000}, e2 = e1;
+        TIME((e1.w = 16000, sink = mc_keb(&e1, 16384, 23000)), cc);
+        TIME((e2.w = 16000, sink = ASM(mc_keb)(&e2, 16384, 23000)), ca);
+    }
+    row("keb", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

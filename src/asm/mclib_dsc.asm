@@ -7849,6 +7849,65 @@ mc_vfcomp_asm:
         move.w  X0,Y0
         rts
 
+; frac16 mc_keb_asm(mc_keb_t *c, frac16 wref, frac16 vdc)
+; mc_keb_t, word offsets: 0 integ (long), 2 von, 3 voff, 4 vset, 5 kp,
+; 6 ki, 7 act, 8 w. Both clamps to 0 .. 2^31 - 1 in 36 bits.
+mc_keb_asm:
+        lsra    R2
+        move.w  X:(R2+7),X0             ; act
+        tst.w   X0
+        bne     kb_on
+        move.w  X:(R2+2),B              ; von
+        cmp.w   Y1,B
+        bgt     kb_start                ; vdc < von
+        bra     kb_off
+kb_on:
+        move.w  X:(R2+3),B              ; voff
+        cmp.w   Y1,B
+        bge     kb_run                  ; vdc <= voff
+        move.w  #0,X:(R2+7)
+kb_off:
+        move.w  Y0,X:(R2+8)             ; w = wref
+        rts
+kb_start:
+        move.w  #1,X:(R2+7)
+        clr     A
+        move.l  A10,X:(R2)
+        move.w  Y0,X:(R2+8)
+kb_run:
+        move.w  X:(R2+4),A              ; vset
+        sub     Y1,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R2+6),Y0             ; ki
+        move.l  X:(R2),A
+        mac     X0,Y0,A
+        move.w  #32767,B
+        move.w  #$ffff,B0
+        cmp     B,A
+        tgt     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2)              ; integ
+        move.w  X:(R2+5),Y0             ; kp
+        mac     X0,Y0,A
+        move.w  #32767,B
+        move.w  #$ffff,B0
+        cmp     B,A
+        tgt     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0                   ; dw
+        move.w  X:(R2+8),B
+        sub     Y0,B                    ; w - dw
+        clr     A
+        cmp     A,B
+        tlt     A,B                     ; >= 0
+        move.w  B1,Y0
+        move.w  Y0,X:(R2+8)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

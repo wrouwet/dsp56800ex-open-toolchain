@@ -644,6 +644,30 @@ typedef struct {
 frac16 mc_vfcomp(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag);
 frac16 mc_vfcomp_asm(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag);
 
+/* Kinetic buffering through a mains loss (the KEB / power-loss
+ * ride-through of VFDs: the load's kinetic energy holds the DC bus up):
+ * when the bus falls below von the speed reference is taken down by a
+ * PI on the bus voltage, so the motor regenerates just enough to hold
+ * vset; when the bus is back above voff the normal reference returns.
+ * wref >= 0 is the normal speed reference:
+ *   not active: vdc < von: act = 1, integ = 0, w = wref (go on below);
+ *       else w = wref, return w;
+ *   active: vdc > voff: act = 0, w = wref, return w;
+ *   e = sat16(vset - vdc),
+ *   integ = clamp(integ + 2 ki e, 0, 2^31 - 1),
+ *   dw = clamp(integ + 2 kp e, 0, 2^31 - 1) >> 16  (the speed step),
+ *   w = max(0, w - dw).  Returns w.
+ * von < vset < voff. Word offsets: 0 integ (long), 2 von, 3 voff,
+ * 4 vset, 5 kp, 6 ki, 7 act, 8 w. */
+typedef struct {
+    frac32 integ;
+    frac16 von, voff, vset, kp, ki;
+    int16_t act;
+    frac16 w;
+} mc_keb_t;
+frac16 mc_keb(mc_keb_t *c, frac16 wref, frac16 vdc);
+frac16 mc_keb_asm(mc_keb_t *c, frac16 wref, frac16 vdc);
+
 /* Open-loop start-up (ST MC SDK RevUp, NXP open-loop start, TI RMPCNTL +
  * RAMPGEN): the speed ramps toward wtarget by acc per sample, the angle
  * integrates it. Q31 speed and angle (upper words: Q15 angle per sample,

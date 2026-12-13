@@ -1,5 +1,6 @@
 /* Ramp, flex ramp, S-curve ramp, reference generator, foldback, V/f profile, exponential and plain moving average, inertia
- * identification, input shaper, V/f compensations (see mclib.h). */
+ * identification, input shaper, V/f compensations, kinetic buffering
+ * (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_revup(mc_revup_t *r)
@@ -253,4 +254,33 @@ frac16 mc_vfcomp(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag)
     v = v > 2147483647 ? 2147483647 : v;
     c->dv = (frac16)(v >> 16);
     return (frac16)(f >> 16);
+}
+
+static int64_t keb_clamp(int64_t v)              /* 0 .. 2^31 - 1 */
+{
+    return v > 2147483647 ? 2147483647 : v < 0 ? 0 : v;
+}
+
+frac16 mc_keb(mc_keb_t *c, frac16 wref, frac16 vdc)
+{
+    if (!c->act) {
+        if (vdc >= c->von) {
+            c->w = wref;
+            return wref;
+        }
+        c->act = 1;
+        c->integ = 0;
+        c->w = wref;
+    } else if (vdc > c->voff) {
+        c->act = 0;
+        c->w = wref;
+        return wref;
+    }
+    int32_t e = (int32_t)c->vset - vdc;
+    e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+    c->integ = (frac32)keb_clamp((int64_t)c->integ + 2 * (int64_t)c->ki * e);
+    int32_t dw = (int32_t)(keb_clamp((int64_t)c->integ + 2 * (int64_t)c->kp * e) >> 16);
+    int32_t w = (int32_t)c->w - dw;
+    c->w = (frac16)(w < 0 ? 0 : w);
+    return c->w;
 }

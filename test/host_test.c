@@ -6639,6 +6639,78 @@ int main(void)
         if (bad || droop[1] > 0.1 * droop[0] || peak[1] > 0.66 || peak[0] < 0.9)
             fail = 1;
     }
+    /* keb: random inputs against the definition; then a fan drive at
+     * 1 kHz calls: bus 0.8 held by the mains, capacitor 0.05, auxiliary
+     * load 0.01, speed loop T = clamp(20 (w - wr), -1, 1), inertia 1,
+     * fan load 0.8 wr^2, running at 0.5; the mains drops for 2 s. von
+     * 0.7, vset 0.72, voff 0.78, kp 32767, ki 8000 (kp 300 gives only
+     * 172 ms). Without buffering the bus
+     * reaches the 0.6 undervoltage trip; with it: the time above the
+     * trip, the bus range while the speed lasts, the speed left when the
+     * mains returns and whether the normal reference comes back. */
+    {
+        long bad = 0;
+        uint32_t s = 6161;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_keb_t c = {(frac32)((uint32_t)(PLCG() & 0x7fff) << 16 | PLCG()), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                          (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 1), (frac16)PLCG()};
+            for (int n = 0; n < 100; n++) {
+                frac16 wr = (frac16)(PLCG() & 0x7fff), v = (frac16)((r & 2) ? PLCG() : c.vset + (PLCG() & 0xfff) - 2048);
+                double integ = c.integ, w = c.w;
+                int act = c.act, ret = 0;
+                if (!act) {
+                    if (v >= c.von)
+                        w = wr, ret = 1;
+                    else
+                        act = 1, integ = 0, w = wr;
+                } else if (v > c.voff)
+                    act = 0, w = wr, ret = 1;
+                if (!ret) {
+                    double e = fmin(32767, fmax(-32768, (double)c.vset - v));
+                    integ = fmin(2147483647.0, fmax(0, integ + 2.0 * c.ki * e));
+                    double dw = floor(fmin(2147483647.0, fmax(0, integ + 2.0 * c.kp * e)) / 65536);
+                    w = fmax(0, w - dw);
+                }
+                int y = mc_keb(&c, wr, v);
+                bad += y != w || c.w != w || c.act != act || c.integ != integ;
+            }
+        }
+#undef PLCG
+        double tup[2], vmin = 1, vmax = 0, wleft = 0;
+        int back = 0;
+        for (int k = 0; k < 2; k++) {
+            mc_keb_t c = {0, FRAC16(0.7), FRAC16(0.78), FRAC16(0.72), 32767, 8000, 0, 0};
+            double v = 0.8, wr = 0.5, t1 = -1;
+            for (int n = 0; n < 6000; n++) {
+                int mains = n < 1000 || n >= 3000;
+                frac16 w = k ? mc_keb(&c, FRAC16(0.5), FRAC16(v)) : FRAC16(0.5);
+                double T = fmax(-1, fmin(1, 20 * (w / 32768.0 - wr)));
+                for (int sub = 0; sub < 10; sub++) {
+                    wr += (T - 0.8 * wr * wr) / 1.0 / 10000;
+                    if (mains)
+                        v = 0.8;
+                    else
+                        v += (-T * wr - 0.01) / (0.05 * v) / 10000;
+                    v = fmin(0.95, fmax(0.3, v));
+                }
+                if (t1 < 0 && !mains && v < 0.6)
+                    t1 = n - 1000;
+                if (k && !mains && wr > 0.05)
+                    vmin = fmin(vmin, v), vmax = fmax(vmax, v);
+                if (k && n == 2999)
+                    wleft = wr;
+                if (k && n == 5999)
+                    back = !c.act && w == FRAC16(0.5) && wr > 0.45;
+            }
+            tup[k] = t1 < 0 ? 2000 : t1;
+        }
+        printf("%-14s %ld mismatches (300k random); 2 s mains loss: bus at the 0.6 trip after %.0f ms without, %.0f ms with "
+               "buffering (bus %.3f .. %.3f while the speed lasts, speed %.2f at the return, normal reference back %s)\n", "keb",
+               bad, tup[0], tup[1], vmin, vmax, wleft, back ? "yes" : "NO");
+        if (bad || tup[0] > 200 || tup[1] < 1000 || vmin < 0.65 || !back)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
