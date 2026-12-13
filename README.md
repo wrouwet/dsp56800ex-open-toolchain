@@ -155,6 +155,7 @@ Built and tested with the open toolchain
 | `mc_vfcomp` | V/f compensations of scalar drives: slip compensation from the filtered active current, IR boost voltage, and the current limit (stall prevention) that takes frequency back while the current is over ilim |
 | `mc_keb` | kinetic buffering through a mains loss (VFD power-loss ride-through): below von a PI on the bus voltage takes the speed reference down so the load's kinetic energy holds vset; above voff the normal reference returns |
 | `mc_dcir` | online internal resistance of a battery (BMS DCIR): every current step of at least dimin gives dv / di (mc_div), plausible values filtered, count of accepted steps |
+| `mc_pi2` | two-degree-of-freedom PI (setpoint weighting): proportional on b r - y, integral on r - y, clamped integrator and output as mc_pi |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -340,6 +341,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | vfcomp | 587 | 93 |
 | keb | 355 | 91 |
 | dcir | 652 | 272 |
+| pi2 | 563 | 86 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -493,6 +495,7 @@ host):
 | vfcomp | exact against the definition (300k random); induction motor in its linear region: load 0.3 at 0.5 droops the speed 0.0150 without and 0.0000 with slip compensation; a 0 -> 0.5 ramp in 0.1 s peaks at 1.04 current without and 0.64 with the 0.6 limit (ki 2000; 4000 rings), reaching speed after 195 instead of 115 ms |
 | keb | exact against the definition (300k random); fan drive running at 0.5 with a 0.05 bus capacitor, 2 s mains loss: the bus reaches the 0.6 trip after 67 ms without buffering, never with it (0.665 .. 0.797 while the speed lasts, speed 0.23 when the mains returns, then the normal reference again); kp 300 would hold it only 172 ms |
 | dcir | exact against the definition (300k random); Li-ion cell with R0 50 mOhm and a 20 mOhm / 10 s RC branch, 10 Hz samples with noise, random current steps: 49.9 mOhm after 300 s; R0 raised to 80 mOhm: 80.2 after 600 s, within 4 mOhm after 14 steps |
+| pi2 | exact against the definition (300k random); first-order plant, setpoint step: overshoot 19.0 / 13.7 / 5.5 % for b = 1 / 0.6 / 0.3, the same load-step IAE 3.46 for all three |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

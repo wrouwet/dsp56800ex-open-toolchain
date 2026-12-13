@@ -401,6 +401,24 @@ typedef struct {
 frac16 mc_pi(mc_pi_t *p, frac16 err);
 frac16 mc_pi_asm(mc_pi_t *p, frac16 err);
 
+/* Two-degree-of-freedom PI (setpoint weighting, as in ST's and
+ * Infineon's speed loops and the ISA PID form): the proportional path
+ * sees b r - y, the integral r - y, so a setpoint step overshoots less
+ * while load disturbances are rejected as by mc_pi:
+ *   e = sat16(r - y),  ep = sat16(sat16(floor(b r / 2^15)) - y),
+ *   I = clamp(I + 2 ki e 2^sh, lower 2^16, upper 2^16),
+ *   u = clamp(2 kp ep 2^sh + I, ...),  returns u >> 16.
+ * b Q15 (0 .. 32767 = 1). Same layout as mc_pi with b in its pad word:
+ * 0 kp, 1 ki, 2 sh, 3 upper, 4 lower, 5 b, 6 integ (long). */
+typedef struct {
+    frac16 kp, ki;
+    int16_t sh;
+    frac16 upper, lower, b;
+    frac32 integ;
+} mc_pi2_t;
+frac16 mc_pi2(mc_pi2_t *p, frac16 r, frac16 y);
+frac16 mc_pi2_asm(mc_pi2_t *p, frac16 r, frac16 y);
+
 /* Proportional-resonant controller (grid inverters: TI DigitalPower /
  * solar SDK, Infineon, NXP; zero steady-state error on a sinusoid of
  * frequency w). R(s) = kr s / (s^2 + w^2) as two integrators,

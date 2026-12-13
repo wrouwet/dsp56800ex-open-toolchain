@@ -6772,6 +6772,57 @@ int main(void)
         if (bad || fabs(est300 - 50) > 2.5 || fabs(est600 - 80) > 4 || settle < 0 || settle > 30)
             fail = 1;
     }
+    /* pi2: random inputs against the definition; then a first-order
+     * plant (tau 50 samples) under kp 0.5 2^1, ki 0.04 2^1, limits +-0.95:
+     * setpoint step 0 -> 0.5 and, at steady state, a 0.2 load step at the
+     * plant input. Overshoot and the load-step IAE for b = 1, 0.6, 0.3. */
+    {
+        long bad = 0;
+        uint32_t s = 2002;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = (int16_t)PLCG(), hi = (int16_t)PLCG();
+            if (lo > hi) {
+                int t = lo;
+                lo = hi, hi = t;
+            }
+            mc_pi2_t c = {(frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 3), (frac16)hi, (frac16)lo, (frac16)PLCG(),
+                          (frac32)(((int64_t)lo * 65536 + (int64_t)(hi - lo) * 65536 * (PLCG() & 0xff) / 256))};
+            for (int n = 0; n < 100; n++) {
+                frac16 rr = (frac16)PLCG(), y = (frac16)((r & 2) ? PLCG() : rr + (PLCG() & 0x7ff) - 1024);
+                if ((r & 7) == 5)
+                    rr = y = -32768, c.b = -32768;
+                double e = fmin(32767, fmax(-32768, (double)rr - y));
+                double ep = fmin(32767, fmax(-32768, fmin(32767, floor((double)c.b * rr / 32768)) - y));
+                double L = lo * 65536.0, H = hi * 65536.0;
+                double ii = fmax(L, fmin(H, c.integ + 2.0 * c.ki * e * (1 << c.sh)));
+                double u = floor(fmax(L, fmin(H, 2.0 * c.kp * ep * (1 << c.sh) + ii)) / 65536);
+                int got = mc_pi2(&c, rr, y);
+                bad += got != u || c.integ != ii;
+            }
+        }
+#undef PLCG
+        static const frac16 bw[3] = {32767, FRAC16(0.6), FRAC16(0.3)};
+        double os[3], iae[3];
+        for (int k = 0; k < 3; k++) {
+            mc_pi2_t c = {FRAC16(0.5), FRAC16(0.04), 1, FRAC16(0.95), FRAC16(-0.95), bw[k], 0};
+            double y = 0, mx = 0, ia = 0;
+            for (int n = 0; n < 3000; n++) {
+                double d = n >= 1500 ? 0.2 : 0;
+                frac16 u = mc_pi2(&c, FRAC16(0.5), FRAC16(y));
+                y += (u / 32768.0 + d - y) / 50;
+                if (n < 1500)
+                    mx = fmax(mx, y);
+                else
+                    ia += fabs(0.5 - y);
+            }
+            os[k] = (mx - 0.5) / 0.5 * 100, iae[k] = ia;
+        }
+        printf("%-14s %ld mismatches (300k random); first-order plant: setpoint overshoot %.1f / %.1f / %.1f %% for b = 1 / 0.6 / "
+               "0.3, load-step IAE %.2f / %.2f / %.2f\n", "pi2", bad, os[0], os[1], os[2], iae[0], iae[1], iae[2]);
+        if (bad || os[2] > 0.5 * os[0] || fabs(iae[1] - iae[0]) > 0.02 * iae[0] || fabs(iae[2] - iae[0]) > 0.02 * iae[0])
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

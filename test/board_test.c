@@ -2958,6 +2958,30 @@ int main(void)
     row("dcir", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 lo = rnd(), hi = rnd();
+            if (lo > hi) {
+                frac16 t = lo;
+                lo = hi, hi = t;
+            }
+            mc_pi2_t pc = {rnd(), rnd(), (int16_t)(rnd() & 3), hi, lo, rnd(), (frac32)lo << 16}, pa;
+            pa = pc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 rr = rnd(), y = (r & 2) ? rnd() : (frac16)(rr + (rnd() & 0x7ff) - 1024);
+                if ((r & 7) == 5)
+                    rr = y = -32768, pc.b = pa.b = -32768;
+                cmp16(mc_pi2(&pc, rr, y), ASM(mc_pi2)(&pa, rr, y));
+                cmp16((frac16)(pc.integ >> 16), (frac16)(pa.integ >> 16));
+                cmp16((frac16)pc.integ, (frac16)pa.integ);
+            }
+        }
+        mc_pi2_t q1 = {16384, 1311, 1, 31130, -31130, 19661, 0}, q2 = q1;
+        TIME(sink = mc_pi2(&q1, 16384, 15000), cc);
+        TIME(sink = ASM(mc_pi2)(&q2, 16384, 15000), ca);
+    }
+    row("pi2", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

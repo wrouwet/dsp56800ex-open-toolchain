@@ -7953,6 +7953,50 @@ dci_out:
         move.w  A1,Y0                   ; r >> 16
         rts
 
+; frac16 mc_pi2_asm(mc_pi2_t *p, frac16 r, frac16 y)
+; mc_pi2_t, word offsets: 0 kp, 1 ki, 2 sh, 3 upper, 4 lower, 5 b,
+; 6 integ (long). As mc_pi_asm with ep in X0 and e in Y0; REP shifts the
+; whole 36 bits like its loops.
+mc_pi2_asm:
+        lsra    R2
+        move.w  X:(R2+5),X0             ; b
+        mpy     Y0,X0,A                 ; 2 b r
+        move.w  A,X0                    ; saturated (-1 * -1)
+        move.w  X0,A
+        sub     Y1,A
+        move.w  A,X0                    ; ep, saturated
+        move.w  Y0,A
+        sub     Y1,A
+        move.w  A,Y0                    ; e, saturated
+        move.w  X:(R2+1),Y1             ; ki
+        mpy     Y0,Y1,A
+        move.w  X:(R2+2),Y1             ; sh
+        rep     Y1
+        asl     A
+        move.l  X:(R2+6),B              ; integ
+        add     A,B
+        move.w  X:(R2+3),A              ; upper
+        cmp     A,B
+        tgt     A,B
+        move.w  X:(R2+4),A              ; lower
+        cmp     A,B
+        tlt     A,B
+        move.l  B10,X:(R2+6)
+        move.w  X:(R2),Y1               ; kp
+        mpy     X0,Y1,A                 ; 2 kp ep
+        move.w  X:(R2+2),Y1
+        rep     Y1
+        asl     A
+        add     B,A
+        move.w  X:(R2+3),B
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+4),B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
