@@ -7215,6 +7215,55 @@ int main(void)
             fabs(-0.3 * oq.q / 32768.0 - 0.15) > 0.001)
             fail = 1;
     }
+    /* secres: random inputs against the definition; then two droop
+     * inverters (f = f0 + df - m P, m 0.02 and 0.04; v the same with Q,
+     * n 0.05 and 0.1) sharing a load quasi-statically (common f and v), the
+     * restoration offsets broadcast to both, kf = kv = 2000: f and v with
+     * the droop alone, after 400 calls, and P1 / P2, Q1 / Q2 (2 by the
+     * droops); the load then halves. */
+    {
+        long bad = 0;
+        uint32_t s = 5050;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_secres_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (frac32)((uint32_t)PLCG() << 16 | PLCG()), (frac16)PLCG(),
+                             (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (int16_t)((r & 3) != 0), 0};
+            for (int n = 0; n < 100; n++) {
+                frac16 f = (frac16)PLCG(), v = (frac16)PLCG();
+                double df = 0, dv = 0, L = c.lim * 65536.0;
+                if (c.en) {
+                    df = fmax(-L, fmin(L, c.df + 2.0 * c.kf * fmin(32767, fmax(-32768, (double)c.fn - f))));
+                    dv = fmax(-L, fmin(L, c.dv + 2.0 * c.kv * fmin(32767, fmax(-32768, (double)c.vn - v))));
+                }
+                int y = mc_secres(&c, f, v);
+                bad += y != floor(df / 65536) || c.df != df || c.dv != dv || c.dvo != floor(dv / 65536);
+            }
+        }
+#undef PLCG
+        mc_secres_t c = {0, 0, FRAC16(0.5), FRAC16(0.8), 2000, 2000, FRAC16(0.1), 1, 0};
+        double f = 0.5, v = 0.8, f0 = 0, v0 = 0, f1 = 0, v1 = 0, pr = 0, qr = 0, f2 = 0;
+        for (int n = 0; n < 1000; n++) {
+            double PL = n < 500 ? 0.6 : 0.3, QL = n < 500 ? 0.2 : 0.1;
+            double df = (n ? c.df : 0) / 2147483648.0 * 2 * 0, dfo = c.df / 65536 / 32768.0, dvo = c.dvo / 32768.0;
+            (void)df;
+            /* common f: sum (0.5 + dfo - f) / m = PL */
+            f = 0.5 + dfo - PL / (1 / 0.02 + 1 / 0.04);
+            v = 0.8 + dvo - QL / (1 / 0.05 + 1 / 0.1);
+            double p1 = (0.5 + dfo - f) / 0.02, p2 = (0.5 + dfo - f) / 0.04, q1 = (0.8 + dvo - v) / 0.05, q2 = (0.8 + dvo - v) / 0.1;
+            if (n == 0)
+                f0 = f, v0 = v;
+            if (n == 400)
+                f1 = f, v1 = v, pr = p1 / p2, qr = q1 / q2;
+            if (n == 999)
+                f2 = f;
+            mc_secres(&c, FRAC16(f), FRAC16(v));
+        }
+        printf("%-14s %ld mismatches (300k random); two droop inverters: f %.4f v %.4f with droop alone, %.4f %.4f restored "
+               "(P1/P2 %.3f, Q1/Q2 %.3f); f %.4f after the load halves\n", "secres", bad, f0, v0, f1, v1, pr, qr, f2);
+        if (bad || fabs(f1 - 0.5) > 0.0002 || fabs(v1 - 0.8) > 0.0002 || fabs(pr - 2) > 1e-9 || fabs(qr - 2) > 1e-9 ||
+            fabs(f2 - 0.5) > 0.0002)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

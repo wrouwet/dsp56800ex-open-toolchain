@@ -2616,6 +2616,26 @@ typedef struct {
 void mc_droop(mc_droop_t *d, frac16 p, frac16 q);
 void mc_droop_asm(mc_droop_t *d, frac16 p, frac16 q);
 
+/* Secondary frequency and voltage restoration for droop-controlled
+ * (islanded microgrid) inverters: the droop leaves f and v off nominal
+ * by the load; integrators bring them back, and since every unit gets
+ * the same offsets (broadcast by a master, or each computes them from
+ * the same bus measurement) the power sharing stays:
+ *   en: df = clamp(df + 2 kf sat16(fn - f), -lim 2^16, lim 2^16),
+ *       dv = clamp(dv + 2 kv sat16(vn - v), ...)  (upper first);
+ *   else df = dv = 0 (grid connected: no restoration);
+ *   dvo = dv >> 16.  Returns df >> 16 (add to the droop's f0, dvo to v0).
+ * lim >= 0. Word offsets: 0 df (long), 2 dv (long), 4 fn, 5 vn, 6 kf,
+ * 7 kv, 8 lim, 9 en, 10 dvo. */
+typedef struct {
+    frac32 df, dv;
+    frac16 fn, vn, kf, kv, lim;
+    int16_t en;
+    frac16 dvo;
+} mc_secres_t;
+frac16 mc_secres(mc_secres_t *c, frac16 f, frac16 v);
+frac16 mc_secres_asm(mc_secres_t *c, frac16 f, frac16 v);
+
 /* Active damping of an LCL grid filter without a capacitor current sensor
  * (virtual resistor across the filter capacitor, as in TI's grid-tied
  * inverter examples, here with the current estimated from the capacitor

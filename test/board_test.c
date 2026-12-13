@@ -3120,6 +3120,25 @@ int main(void)
     row("pqref", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_secres_t sc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                              rnd(), rnd(), rnd(), rnd(), (frac16)(rnd() & 0x7fff), (int16_t)((r & 3) != 0), 0},
+                        sa = sc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 f = rnd(), v = rnd();
+                cmp16(mc_secres(&sc, f, v), ASM(mc_secres)(&sa, f, v));
+                cmp16(sc.dvo, sa.dvo);
+                cmp16((frac16)sc.df, (frac16)sa.df);
+                cmp16((frac16)sc.dv, (frac16)sa.dv);
+            }
+        }
+        mc_secres_t e1 = {0, 0, 16384, 26214, 2000, 2000, 3277, 1, 0}, e2 = e1;
+        TIME(sink = mc_secres(&e1, 16100, 26000), cc);
+        TIME(sink = ASM(mc_secres)(&e2, 16100, 26000), ca);
+    }
+    row("secres", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

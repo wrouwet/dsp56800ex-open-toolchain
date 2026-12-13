@@ -8290,6 +8290,53 @@ pq_dp:
         jsr     lv_lim                  ; d first (R0), then q (R1)
         rts
 
+; frac16 mc_secres_asm(mc_secres_t *c, frac16 f, frac16 v)
+; mc_secres_t, word offsets: 0 df (long), 2 dv (long), 4 fn, 5 vn, 6 kf,
+; 7 kv, 8 lim, 9 en, 10 dvo. sres_int runs one integrator.
+mc_secres_asm:
+        lsra    R2
+        move.w  X:(R2+9),X0             ; en
+        tst.w   X0
+        bne     sres_on
+        clr     A
+        move.l  A10,X:(R2)
+        move.l  A10,X:(R2+2)
+        bra     sres_out
+sres_on:
+        move.w  Y1,X0                   ; v
+        move.w  Y0,B                    ; f
+        move.w  X:(R2+4),A              ; fn
+        move.w  X:(R2+6),Y1             ; kf
+        tfra    R2,R0
+        jsr     sres_int                ; df
+        move.w  X0,B                    ; v
+        move.w  X:(R2+5),A              ; vn
+        move.w  X:(R2+7),Y1             ; kv
+        adda    #2,R2,R0
+        jsr     sres_int                ; dv
+sres_out:
+        move.l  X:(R2+2),A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+10)            ; dvo
+        move.l  X:(R2),A
+        move.w  A1,Y0                   ; df >> 16
+        rts
+; X:(R0) (long) += 2 Y1 sat16(A - B), clamped to +-lim 2^16; uses A, B,
+; Y0, Y1.
+sres_int:
+        sub     B,A
+        move.w  A,Y0                    ; error, saturated
+        move.l  X:(R0),A
+        mac     Y0,Y1,A
+        move.w  X:(R2+8),B              ; lim
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R0)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
