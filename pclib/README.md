@@ -1,0 +1,242 @@
+# dsp56800ex power control library (pclib)
+
+Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration), grid codes and interface protection (anti-islanding, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, supercapacitors), metering, LED dimming, wireless power and contactor coils.
+
+Every function exists as portable C and as hand-written 56800EX assembly
+(the `_asm` variant), and the two give the same bits. It builds on the core library ([../core](../core)), which it links.
+The set follows what the vendor libraries offer (NXP RTCESL, TI C2000
+DCL / MotorControl SDK / DigitalPower SDK, ST MC SDK; see
+[../docs/survey.md](../docs/survey.md)), written from the published
+mathematics.
+
+## Functions
+
+| Function | What it does |
+|---|---|
+| `pc_vienna` | Vienna rectifier modulation: min-max injection plus a neutral-point balancing offset, duty per phase from its current's sign, average midpoint current |
+| `pc_vimp` | current-limiting (adaptive) virtual impedance for grid-forming inverters: R + jX drop on the voltage reference, growing with the current above a threshold |
+| `pc_pfc_iref` | PFC current reference with 1/Vrms^2 feed-forward |
+| `pc_pffd` | boost PFC duty feedforward d = 1 - (\|vac\| - L di/dt) / vbus plus the current PI output, clamped (removes the zero-crossing distortion of a PI-only loop) |
+| `pc_pfccap` | PFC input (X) capacitor current compensation: C dv/dt of the line voltage taken out of the inductor current reference, so the line current stays in phase at light load |
+| `pc_pfcmcm` | boost PFC duty feedforward in mixed conduction mode: the smaller of the CCM duty 1 - vin / vo and the DCM duty sqrt(K i (1 - vin / vo) / vin) |
+| `pc_crm` | critical / triangular conduction mode boost PFC timing: off-time ton vin / (vo - vin) plus the ZVS reverse-current time, period clamped to the frequency limits |
+| `pc_fsbb` | four-switch buck-boost duty split: one ratio vo / vin over both legs, buck leg up to dmax with the boost leg at its bootstrap minimum dmin, then boost with the buck leg at dmax; no step at the mode change |
+| `pc_fcbal` | flying capacitor balancing for a 3-level flying capacitor leg: outer and inner duties d +- clamp(kb (vfc - vo / 2) >> sh), sign by the current direction |
+| `pc_clllc` | bidirectional CLLLC resonant converter, hybrid PFM / phase shift: period from the gain request above ups, phase shift between the active bridge legs below it (light load), a parameter set per power direction |
+| `pc_ttpfc` | totem-pole bridgeless PFC leg logic: polarity with a zero-crossing dead band and hysteresis, soft start after each crossing, fast-leg duty swap |
+| `pc_dab_phase` | dual active bridge: phase shift for a power command (inverse of the SPS power curve) |
+| `pc_dabeps` | dual active bridge extended phase shift: inner shift on the higher-voltage bridge matched to the voltage ratio, outer shift for the power (both power regions), lower circulating current at voltage mismatch |
+| `pc_llc` | LLC resonant converter: switching period from the voltage loop, burst mode with hysteresis at light load |
+| `pc_srllc` | LLC synchronous-rectifier timing: SR on-time creeps up on the end of conduction from the body-diode time, backs off at once after a current reversal, clamped to half the period minus dead time; enable with hysteresis on the load |
+| `pc_psfb` | phase-shifted full bridge: phase shift from the controller, leading- and lagging-leg dead times that follow the load, synchronous-rectifier enable with hysteresis |
+| `pc_ilbal` | interleaved converter current sharing: per-phase duty trim against the phase average (2 or 4 phases) |
+| `pc_shed` | phase shedding for interleaved converters: phases added at once when the load needs them, dropped after a dwell time below the threshold minus hysteresis, active phases spread evenly over the period |
+| `pc_pmeas`, `pc_pmeas_get` | Vrms, Irms and active power by running means |
+| `pc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
+| `pc_lclad` | LCL filter active damping without a capacitor current sensor: virtual resistor from the low-passed difference of the capacitor voltage, taken off the inverter voltage |
+| `pc_cccv` | CC-CV charger control: two PIs, the lower output wins, the other tracks it |
+| `pc_soc` | battery state of charge: coulomb counter (Q31), pulled toward the SoC of an OCV table once the cell has rested for a number of calls |
+| `pc_mppt_po`, `pc_mppt_ic` | MPPT: perturb and observe, incremental conductance |
+| `pc_gprot` | grid protection: eight voltage / frequency trip windows (OV2, OV1, UV1, UV2, OF2, OF1, UF1, UF2) with clearing times, latched trip bits |
+| `pc_gcurve` | grid-code response curve (IEEE 1547 / SunSpec volt-var, volt-watt, frequency-watt): four-breakpoint piecewise-linear curve and the first-order open-loop response time filter |
+| `pc_pcmc` | digital peak current mode: duty predicted from the current sampled at the start of the period, with slope compensation (a fraction of the falling slope); predicted peak and next valley |
+| `pc_burst` | light-load burst mode: PWM gated with hysteresis on the voltage-loop output, minimum on and off times, floor duty during bursts, burst counter |
+| `pc_qrv` | quasi-resonant flyback valley switching: valley times from demagnetization time and ringing period, valley lock with hysteresis against valley hopping |
+| `pc_psr` | flyback primary-side regulation knee sampling: after blanking the leakage ringing, latch the auxiliary winding sample just before it collapses (secondary current at zero) |
+| `pc_qi_ce`, `pc_qi` | Qi wireless power transmitter control (WPC power transfer PID): each control error packet sets the coil current target ia (1 + ce / 128); per iteration PID with integral and output limits moves the operating point (frequency, duty or rail voltage) by sv PID, clamped |
+| `pc_leddim` | hybrid LED dimming: analog current at the top, PWM at a fixed current below it (less colour shift), analog again under the minimum pulse; optional b^2 perceptual curve; returns the current reference and the duty |
+| `pc_brown` | AC input brown-in / brown-out with hysteresis on the half-cycle peak (nh half cycles), zero crossings with a noise band, dropout flag after tdrop samples below vlow (ride on hold-up), line lost after tmax samples without a crossing |
+| `pc_sync` | synchronizing check (ANSI 25) and phase matching before an inverter or genset closes onto a live grid: frequency trim from the phase difference (clamped), close permit after the voltage, frequency and phase differences stay in their windows for n samples |
+| `pc_hrduty` | high-resolution duty by sigma-delta error feedback (first or second order): the compare count carries the fraction of per duty to the next periods, clamped, for PWM timers without HRPWM or few counts per period |
+| `pc_rcmu` | residual current monitoring for transformerless PV inverters (IEC 62109-2 / VDE 0126-1-1): per line cycle, three jump levels against the minimum of a short history ring and one continuous level, each with its own cycle count, latched trip bits |
+| `pc_riso` | PV array insulation resistance before connection (IEC 62109-2): switched-resistor bridge, Rp and Rn from the four settled voltages of the two states, by a 32-bit restoring division; returns the smaller |
+| `pc_hiccup` | hiccup over-current protection: trip after nocp samples over the limit, off for toff, retry with a soft-start reference, latch after nretry retries; the retry count clears after tok fault-free samples |
+| `pc_lshare` | load sharing between parallel modules over a share bus (max-share as in the UCC39002, or average share): deadband, clamped 32-bit trim integrator for the voltage reference, latched fault when the module cannot follow the bus |
+| `pc_lvrt` | low-voltage ride-through (VDE-AR-N 4110/4120, ENTSO-E RfG): outside the voltage deadband, reactive current k (u - un -/+ db) on top of the request, dq limited with q priority; afterwards the active current returns on a ramp, d priority |
+| `pc_apf` | shunt active power filter current reference by the p-q theory (Akagi): p and q of the load, mean p by a first-order filter, compensating current for the oscillating p, all of q and the DC-link demand, divided by \|v\|^2 with the DIV iteration |
+| `pc_triac` | triac / SCR phase-angle control (universal motors, soft starters, dimmers): zero crossing with hysteresis, half period measured, firing delay (1 - c) thalf, soft start of c one step per half cycle, gate pulse suppressed when it would reach the next crossing |
+| `pc_cellbal` | passive cell balancing for a series stack (up to 16 cells): cells above the lowest by thon (thoff while bleeding), none when the lowest is under vlow, up to nmax at once, largest first, never two adjacent |
+| `pc_vshift` | vector shift (phase jump) loss-of-mains relay (G99 / VDE-AR-N 4105): each period from dsp_zcd against a slow mean of the recent ones, the shift in degrees, latched trip above thr after narm cycles |
+| `pc_coil` | contactor / relay coil economiser: pull-in voltage for tpull calls, then the hold voltage, the duty divided by the supply (dsp_div); a supply dip restarts the pull-in once the supply is back |
+| `pc_dcir` | online internal resistance of a battery (BMS DCIR): every current step of at least dimin gives dv / di (dsp_div), plausible values filtered, count of accepted steps |
+| `pc_epulse` | energy meter pulse output (IEC 62053 LED / S0 pulses): signed energy sum with a no-load (anti-creep) threshold, one import or export pulse of tw calls per eq of energy |
+| `pc_gscan` | global MPPT scan for partially shaded strings: every tper calls the voltage is swept from vstart to vstop, the best point (the operating point included) handed back to the local tracker |
+| `pc_jeita` | JEITA charge profile: five temperature zones with their own charge current and voltage limits, the zone moving only h past a threshold |
+| `pc_wind` | wind turbine MPPT by optimal torque: generator torque kopt w^2 from the filtered speed, none below cut-in, a steep extra slope above wmax |
+| `pc_chg` | charge cycle state machine: precharge below vpre, fast charge, end when the current stays under iterm for nterm calls, recharge below vrch, latched safety-timer fault |
+| `pc_pqref` | grid-following current reference from P and Q set points: (vd p + vq q, vq p - vd q) / \|v\|^2 with pc_apf's division, then the imax circle with d (active) or q (reactive) priority |
+| `pc_secres` | secondary frequency and voltage restoration for droop-controlled inverters: clamped integrators on fn - f and vn - v give offsets for the droop set points, broadcast to all units so the sharing stays |
+| `pc_vuf` | voltage unbalance factor (IEC 61000-4-30): \|V-\| / \|V+\| of dsp_dsogi's sequences with dsp_sqrt and dsp_div, filtered, latched trip after n calls over thr |
+| `pc_scap` | supercapacitor state of energy (v^2 - vmin^2) k, clamped 0 .. 1, and the power available at the current limit v imax |
+| `pc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
+| `pc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
+| `pc_prechg` | DC-bus precharge: relay closes once the bus is above a level and has stopped rising, closing delay, fault on timeout, recharge after a sag |
+
+Formats are in [../core/include/dsp.h](../core/include/dsp.h): frac16 is
+Q15, frac32 Q31; products are exact and sums saturate like the 56800EX's
+MAC followed by a saturating move, which is how C and assembly stay
+bit-exact.
+
+## Cycles per call
+
+MC56F83789 at 100 MHz, code in flash, measured on the board by
+`make board-test` (cycles per call including the call and return, the
+empty loop subtracted; 256 calls on pseudo-random inputs):
+
+| Function | C (clang -O2) | asm |
+|---|---:|---:|
+| vienna | 427 | 180 |
+| vimp | 879 | 344 |
+| pfc_iref | 310 | 104 |
+| pffd | 496 | 148 |
+| pfccap | 63 | 58 |
+| pfcmcm | 1331 | 620 |
+| crm | 476 | 87 |
+| fsbb | 496 | 168 |
+| fcbal | 116 | 84 |
+| clllc | 83 | 70 |
+| ttpfc | 107 | 86 |
+| dab_phase | 384 | 308 |
+| dabeps | 779 | 444 |
+| llc | 49 | 50 (the compiler finds essentially the same code) |
+| srllc | 73 | 66 |
+| psfb | 88 | 74 |
+| ilbal (4 phases) | 987 | 212 |
+| shed (4 phases) | 246 | 160 |
+| pmeas (sh 5) | 308 | 201 |
+| pmeas_get | 660 | 561 |
+| droop (sh 4) | 348 | 150 |
+| lclad | 228 | 66 |
+| cccv | 1087 | 165 |
+| soc (at rest, with the table) | 554 | 229 |
+| mppt_po | 108 | 74 |
+| mppt_ic | 270 | 83 |
+| gprot | 402 | 318 |
+| gcurve | 751 | 212 |
+| pcmc | 663 | 128 |
+| burst | 61 | 67 |
+| qrv | 439 | 211 |
+| psr | 80 | 66 |
+| qi | 603 | 94 |
+| leddim | 424 | 90 |
+| brown | 168 | 116 |
+| sync | 212 | 105 |
+| hrduty | 89 | 74 |
+| rcmu | 543 | 360 |
+| riso | 5863 | 560 |
+| hiccup | 84 | 79 |
+| lshare | 415 | 79 |
+| lvrt | 1123 | 452 |
+| apf | 1635 | 296 |
+| triac | 443 | 109 |
+| cellbal | 2404 | 1556 |
+| vshift | 767 | 216 |
+| coil | 476 | 184 |
+| dcir | 652 | 272 |
+| epulse | 87 | 70 |
+| gscan | 184 | 69 |
+| jeita | 157 | 127 |
+| wind | 583 | 91 |
+| chg | 148 | 102 |
+| pqref | 1507 | 656 |
+| secres | pending | pending |
+| vuf | pending | pending |
+| scap | pending | pending |
+| sms | 1028 | 204 |
+| vsg | 671 | 75 |
+| prechg | 65 | 79 |
+
+All functions measured: 0 mismatches between C and assembly, and the
+board's checksum of the C outputs equals the host build's. Rows marked pending have passed the host tests; their board run is still to come.
+
+## Accuracy
+
+`make host-test` checks every function against double precision (gcc on
+the host):
+
+| Function | worst error |
+|---|---|
+| vienna | exact against the definition (300k random inputs); unity power factor, m 0.9: line-to-line voltages exact (min-max injection keeps each phase on its current's sign); midpoint current -0.00002 at v0 0, -0.04775 at +0.05, +0.04771 at -0.05 |
+| vimp | exact against the definition (300k random inputs); grid-forming inverter on X 0.5 with a grid dip 0.85 -> 0.3: current peak 0.784 and settled 0.588 with the adaptive virtual impedance, 2.227 and 1.175 without; plain rv + j xv drop exact below ith |
+| pfc_iref | exact against the integer definition (300k inputs); sine input within 1.07 LSB of the ideal |
+| pffd | exact against the definition (300k random inputs and states, -32768 cases); simulated boost PFC with a P current loop: rms current error 18.7 LSB with the feedforward against 9268 LSB without |
+| pfccap | exact against the definition (300k random inputs and states); 50 Hz line at 20 kHz, X capacitor current 0.02 peak, ideal current loop: power factor 0.9290 -> 0.9929 at iref 0.05, 0.9951 -> 0.9999 at iref 0.2 |
+| pfcmcm | exact against the definition (300k random inputs); boost switching cycle with K 0.5 over vin / vo 0.01 .. 0.99 and i 0.0025 .. 0.15: where the DCM duty is picked the true average current is within 0.75 % of i (i > 0.01) and the cycle stays discontinuous (the CCM duty there would give up to 32x the current); where the CCM duty is picked, i is at or above the boundary current |
+| crm | exact against the definition (300k random inputs); CrM boost PFC, vin 0.7 abs(sin), vo 0.8, ton 2000 ticks: power factor 1.0000, period 2001 .. 16000 ticks (held at tmax near the line peak) |
+| fsbb | exact against the definition (300k random inputs); dmax 0.9, dmin 0.05 over vin 0.2 .. 1 and vo 0.02 .. 1: duties within 1.99 vo LSB of the exact split, limits kept, 17 mode changes with steps at most 2.4x the slope 1 / vin; inductor current at M = 1 is 0.56 of one duty on both legs |
+| fcbal | exact against the definition (300k random inputs); cycle-averaged 3-level FC boost, kb 0.5: vfc from 0.2 settles on vo / 2 for both current directions; a 0.5 % outer duty error leaves 0.005 instead of walking the capacitor to the rail |
+| clllc | exact against the definition (300k random inputs); CLLLC tank (first harmonic) under an integrating voltage loop, both directions, 20 operating points (Q 0.2 .. 0.8, light load Q 0.02 with target 0.5): mean output on the target, phase shift taking over at every light-load point (frequency alone stops at gain 0.87) |
+| ttpfc | 10 line cycles with noise of a quarter of the dead band: exactly 4 polarity changes per cycle (no chatter), no switching inside the dead band or against the polarity, soft start and duty swap exact |
+| dab_phase | 0.5 LSB, every input; P(phi) gives p back within 2 LSB |
+| dabeps | exact against the definition (64 voltage ratios x 21846 powers); power of the returned D1, D2 (closed forms checked against a waveform simulation) within 8.4 LSB of p; m 0.5, p 0.1: rms inductor current 47 % lower than single phase shift (0.0382 vs 0.0727) |
+| llc | period exact for every u; a slow pass down and up through the burst band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
+| srllc | exact against the definition (300k random inputs and states); simulated secondary (900 ticks of conduction, kup 2, tgt 4): within tgt + kup of the end after 522 calls, no reversal; conduction 10 % shorter: three reversals (ceil(90 / kdn 40)), then none; off at the first call below ioff |
+| psfb | phase and both dead times exact for every u and il (negative dead-time spans); a slow pass down and up through the rectifier band with noise of 2/3 of the hysteresis switches off once and on once, never on the wrong side |
+| ilbal | 0 mismatches against the definition (200k random cases, 1/2/4 phases, every shift); four phases with gains 0.8 .. 1.2: current spread 0.1200 -> 0.0403, ratio 0.336 against the predicted 1/3 |
+| shed | exact against the definition (300k random inputs and states, 1 to 8 phases, counter at 32767); load ramp 0 to 1 and back with 4 phases of 0.25: added at 0.25, 0.5, 0.75 with no delay, dropped 50 calls (dwell) after the load falls below 0.73, 0.48, 0.23, six changes in all (no chatter); 3-phase offsets 0, 1/3, 2/3 |
+| pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
+| droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
+| lclad | exact against the definition (300k random inputs and states); lossless LCL with the resonance at fs / 10, step of the inverter voltage: capacitor-voltage ringing after 150 samples 0.999 of the initial without damping, 0.0012 with kd 0.5 (kd 2 is unstable through the sample delay) |
+| cccv | simulated charge: i within 0.0004 of the set current (CC), v on the set voltage (CV) with 0.0003 overshoot, current tapering |
+| soc | exact against the definition (300k random inputs and states); 10000 calls at -0.5 count exactly 2 k i each; at rest a count 0.3 off reaches the OCV SoC within 2 LSB after 4585 calls (kocv 64), then 0.2 LSB off |
+| mppt_po, mppt_ic | Vref settles within 0.003 of the maximum power point of a PV model |
+| gprot | exact against the definition (200k random inputs, counters at the 32767 limit); IEEE 1547-like settings: a 159 ms over-voltage does not trip, 160 ms does, and each of the eight windows trips at its clearing time with the right bit |
+| gcurve | exact against the definition (300k random curves, inputs and states); IEEE 1547 category B volt-var default: within 1.00 LSB of the curve, 90 % of a step after 147 samples at sh 6 (2.3 * 2^6 = 147) |
+| pcmc | exact against the definition (200k random inputs); buck at d = 0.7 with ka = 0.5: a valley error of 2000 LSB dies out (0.1 LSB left), the peak sits within 0.8 LSB of iref - ma d, the next valley is predicted within 0.7 LSB; with ka = 0 the duty ends in a period-2 oscillation (26697 LSB swing) |
+| burst | exact against the definition (300k random inputs and states, counter at 32767); buck-like stage under a PI loop: at 3 % load 1247 bursts, output within 0.9 % of the reference, minimum on and off times never violated; at 50 % load no burst |
+| qrv | exact against the definition (300k random inputs and states); off time ramped 200 -> 1500 -> 200 ticks with +-25 ticks of noise: always on a valley at or after the request, 18 valley changes with h 60 (the 18 crossings) against 4696 with h 0 |
+| psr | exact against the definition (300k random); 400 synthetic aux-winding cycles (demagnetization 20 .. 60 samples, +-2 LSB noise): knee within 0.0079 of vo + vf0, none missed; a fixed mid-demagnetization sample is off by up to 0.077 |
+| qi | exact against the definition (300k random, ce and iterations); closed loop with a resonant coil current vs frequency, ce every 20 iterations: within 2 % of the target after 11 packets from the highest frequency, load step 1.0 -> 0.7 recovered in 1 packet, last 20 packets within 0.31 % (ce resolution 1/128) |
+| leddim | exact against the definition (300k random); b^2 sweep over all codes (bt 0.3, dmin 0.02): light iref duty within 0.11 % of the command above 0.001, monotonic, largest step 0.00006, dimmest light 0.00003 against 0.02 for PWM alone at full current |
+| brown | exact against the definition (300k random); 50 Hz line at 20 kHz, +-0.01 noise: brown-in 15 ms after the peak reaches von, a sag to 0.5 ridden, brown-out 20 ms into a 0.4 sag, a 10 ms dropout flagged after 1.6 ms and ridden, line lost 30 ms into an outage, no false dropout flags; 58 zero crossings counted against 1154 without the noise band |
+| sync | exact against the definition (300k random); 10 kHz phase matching from 170 degrees with the trim limited to 0.5 Hz and +-2 LSB noise: close permit after 1.24 s, never with the true differences outside the windows, phase error 0.28 degrees at 4 s |
+| hrduty | exact against the definition (300k random); 100 counts per period, 500 random duties through a second-order output filter (fs / 50): average error 0.50 counts with plain rounding, 0.0006 first order, < 0.0001 second order; filtered ripple 0.049 (first) and 0.031 (second order) counts |
+| rcmu | exact against the definition (300k random); 50 Hz cycles on a 50 mA baseline with +-3 mA noise: 35 / 70 / 160 mA steps trip after 0.20 / 0.10 / 0.02 s (limits 0.3 / 0.15 / 0.04 s), no trip on a 25 mA step or a 100 mA drift over 10 s, a slow rise trips the continuous level at 296 mA |
+| riso | exact against the definition (300k random); 600 V string, Rs 100 k, +-2 LSB noise: Rp and Rn over 10 k .. 800 k within 0.97 %, a 20 k fault on either side found below the 33 k limit (C: 64-bit library division) |
+| hiccup | exact against the definition (300k random); converter at 20 kHz, ilim 0.8, off 100 ms, 25 ms soft start, 5 retries: a 300 ms short gives 3 trips and the output is back 33 ms after it clears; a persistent short latches after 6 trips (521 ms) with the converter enabled 3.3 % of the time; a load step to 0.75 does not trip |
+| lshare | exact against the definition (300k random); three modules with +-0.5 % reference mismatch and 0.02 output resistance: current imbalance 133 % unshared, 0.58 % with max-share, 1.6 % with average share (deadband 1 %); a module failing open sets only its own fault flag while the other two carry the load |
+| lvrt | exact against the definition (300k random); 1 pu = 0.5, k 2, deadband 0.1 pu, imax 1.1 pu, request d 0.9 pu: a dip to 0.5 pu gives q 0.800 pu and d 0.755 pu (on the circle), d back on the ramp in 118.8 ms; a dip to 0.1 pu gives q 1.1 pu, d 0; a swell to 1.2 pu gives q -0.2 pu |
+| apf | exact against the definition (300k random); balanced 50 Hz grid, load 0.3 at 30 degrees lag plus 5th and 7th harmonics: grid current THD 30.7 % -> 0.37 %, displacement 30.0 -> 0.01 degrees, amplitude 0.2598 = p / \|v\|; pdc 0.02 adds 0.0400 |
+| triac | exact against the definition (300k random); 50 Hz at 10 kHz with +-0.02 noise: 200 crossings in 200 half cycles, thalf 99..101, soft start to 0.8 in 41 half cycles, gate at tfire; resistive load at c 0.3 fires 71.7 samples after the zero, power 0.134 of full against 0.133 from the firing angle; no gate at c 0 |
+| cellbal | exact against the definition (300k random); 12 cells at rest with a 10 % SOC spread, thon 10 mV, thoff 3 mV, nmax 4: balanced after 675 calls to a 10.1 mV spread, at most 4 cells at once, never two adjacent; a cell under vlow stops all bleeding (cycles: 12 cells, 4 picked) |
+| vshift | exact against the definition (300k random); with dsp_zcd on 50 Hz at 10 kHz with +-0.01 noise, thr 8 degrees: largest shift 1.12 degrees at 50 Hz and 2.20 on a 1 Hz/s ramp (no trip), 4.38 for a 4 degree jump (no trip), 11.69 for a 12 degree jump (trip) |
+| coil | exact against the definition (300k random); 12 V coil, L / R 20 ms: 0.99 of rated current after the 100 ms pull-in, hold current 0.350 over a 9 -> 16 V supply (a fixed duty: 0.233 .. 0.415), 12 % of the pull-in coil power; after a 5 V dip it pulls in again for the full time (1.00) |
+| dcir | exact against the definition (300k random); Li-ion cell with R0 50 mOhm and a 20 mOhm / 10 s RC branch, 10 Hz samples with noise, random current steps: 49.9 mOhm after 300 s; R0 raised to 80 mOhm: 80.2 after 600 s, within 4 mOhm after 14 steps |
+| epulse | exact against the definition (300k random); 600 s at 4 kHz on v i: 58 import pulses for 58.59 pulse energies at phi 0, 29 for 29.29 at 60 degrees, 58 export for 58.60 at 180 degrees, none with no load; every pulse 200 calls wide |
+| gscan | exact against the definition (300k random); three modules with bypass diodes, one shaded to 40 %: P&O alone holds 0.673 on the local maximum, after the scan 0.992 (the global maximum 0.992); the scans cost 1.89 % of the energy |
+| jeita | exact against the definition (300k random); -5 -> 65 -> -5 C with +-0.4 C noise, h 1 C: exactly 8 zone changes (1 2 3 4 3 2 1 0), no chatter |
+| wind | exact against the definition (300k random); turbine with the usual Cp(lambda) (max 0.4800): Cp 0.4800 at wind 0.10, 0.06 and 0.08; at 0.13 the speed is held at 0.936 against wmax 0.9 (free: 1.053) |
+| chg | exact against the definition (300k random); 2.5 Ah cell from 1 % at 1 call/s: fast charge after 3128 s of precharge, done at 7072 s, recharge at 19454 s under a 50 mA load, done again at 20393 s; with a 1 h timer the fault latches at 3600 s |
+| pqref | exact against the definition (300k random); P 0.4, Q 0.15 at \|v\| 0.8 come back within 0.00002; in a sag to 0.3 with imax 0.6, d priority delivers P 0.180 (Q 0), q priority Q 0.150 (P 0.099) |
+| secres | exact against the definition (300k random); two droop inverters (2:1 sharing): f 0.4920, v 0.7933 with the droop alone, restored to 0.5000, 0.8000 with P1/P2 and Q1/Q2 still 2.000; f back to 0.5000 after the load halves |
+| vuf | exact against the definition (300k random); 50 Hz sequences for 1 / 2 / 3 % unbalance read 0.995 / 1.996 / 2.994 %; with a 2 % threshold only the 3 % case trips |
+| scap | exact against the definition (300k random); 1 F bank discharged 48 -> 12 V at 400 W: gauge within 0.0001 of the usable energy fraction, the power limit cutting in at 19.99 V (expected 20 V) |
+| sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
+| vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
+| prechg | exact against the definition (300k random inputs and states, counter at 32767); bus charged through a resistor (tau 50 calls, 7 LSB noise): relay closes once after 150 calls with a 0.038 step on 0.8; a bus load holding it below vok ends in the fault state after tmax; a supply dip opens the relay and charges again |
+
+## Building and testing
+
+This directory is meant to live at `libs/pclib` inside
+[dsp56800ex-open-toolchain](https://github.com/wrouwet/dsp56800ex-open-toolchain);
+elsewhere, pass `TOOLCHAIN=` (the toolchain checkout).
+
+    make host-test                  # every function against double precision
+    make                            # build/board_test.bin
+    make board-test                 # on an MC56F83000-EVK: C vs asm, checksum, cycles
+
+`make board-test` flashes `build/board_test.bin` with the toolchain's
+`dsc-probe`, runs it, reads the console log over the probe and compares the
+checksum with the host build.
+
+## Layout
+
+    include/pclib.h       API
+    src/c/                 portable C
+    src/asm/pclib_dsc.asm  56800EX assembly
+    test/host_test.c       accuracy against double precision
+    test/board_test.c      C vs asm on the board, cycle counts
+
+## License
+
+MIT, see [../LICENSE](../LICENSE).

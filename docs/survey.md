@@ -7,13 +7,13 @@ function here is written from the published mathematics.
 
 | Area | NXP RTCESL | TI C2000 (DCL, MotorControl SDK, DigitalPower SDK) | ST (MC SDK, digital power) | here |
 |---|---|---|---|---|
-| Clarke / inverse Clarke | GMCLIB_Clark, ClarkInv | CLARKE, iCLARKE | Clarke (MC SDK) | mc_clarke, mc_clarke_inv |
-| Park / inverse Park | GMCLIB_Park, ParkInv | PARK, IPARK | Park, Rev_Park | mc_park, mc_park_inv |
-| sin / cos | GFLIB_Sin, Cos (polynomial) | IQsin, IQcos, TMU | MCM_Trig_Functions (table) | mc_sincos |
-| Space-vector modulation | GMCLIB_SvmStd, SvmDpwm, SvmIct | SVGEN, SVGEN_DPWM | PWMC_SetPhaseVoltage (min-max) | mc_svm |
-| PI controller | GFLIB_CtrlPIpAW (parallel, anti-windup) | DCL_PI, PI | PI_Controller (pid_regulator.c) | mc_pi |
+| Clarke / inverse Clarke | GMCLIB_Clark, ClarkInv | CLARKE, iCLARKE | Clarke (MC SDK) | dsp_clarke, dsp_clarke_inv |
+| Park / inverse Park | GMCLIB_Park, ParkInv | PARK, IPARK | Park, Rev_Park | dsp_park, dsp_park_inv |
+| sin / cos | GFLIB_Sin, Cos (polynomial) | IQsin, IQcos, TMU | MCM_Trig_Functions (table) | dsp_sincos |
+| Space-vector modulation | GMCLIB_SvmStd, SvmDpwm, SvmIct | SVGEN, SVGEN_DPWM | PWMC_SetPhaseVoltage (min-max) | dsp_svm |
+| PI controller | GFLIB_CtrlPIpAW (parallel, anti-windup) | DCL_PI, PI | PI_Controller (pid_regulator.c) | dsp_pi |
 | PID | GFLIB_CtrlPIDpAW | DCL_PID (series, parallel), DCL_PID64 | PID (D term optional) | planned |
-| First-order filter | GDFLIB_FilterIIR1 | DCL_DF11 | (low-pass in speed sensors) | mc_iir1 |
+| First-order filter | GDFLIB_FilterIIR1 | DCL_DF11 | (low-pass in speed sensors) | dsp_iir1 |
 | Second-order filter / 2P2Z | GDFLIB_FilterIIR2 | DCL_DF22, CNTL_2P2Z | 2P2Z compensator | planned (see dsp56800ex-sogi for the Q31 TDF-II) |
 | 3P3Z compensator | (PCLIB_Ctrl3P3Z) | DCL_DF23, CNTL_3P3Z | 3P3Z compensator | planned |
 | Moving average | GDFLIB_FilterMA | (MATH_EMAVG) | | planned |
