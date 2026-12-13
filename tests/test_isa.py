@@ -161,6 +161,29 @@ class TestAssembler(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("label x already defined at", r.stderr)
 
+    def test_ram_code(self):
+        # --ram FILE: FILE's code is linked at P:$60000 + __ramtext_x, after
+        # .bss, and stored in flash at __ramtext_load for crt0 to copy.
+        with tempfile.TemporaryDirectory() as d:
+            main, fast = os.path.join(d, "main.asm"), os.path.join(d, "fast.asm")
+            with open(main, "w") as f:
+                f.write("        .text\nstart:\n        jsr     fast\n        rts\n"
+                        "        .bss\nbuf:\n        .zero 10\n")
+            with open(fast, "w") as f:
+                f.write("        .text\nfast:\n        nop\n        rts\n")
+            out, lst = os.path.join(d, "a.bin"), os.path.join(d, "a.lst")
+            subprocess.run([sys.executable, os.path.join(ROOT, "tools", "dsc-as"), "-o", out, "-l", lst,
+                            "--ram", fast, main, fast], check=True, capture_output=True)
+            listing = open(lst).read()
+            image = open(out, "rb").read()
+        sym = dict((k, int(v, 16)) for v, k in re.findall(r"^([0-9a-f]{6})  (\S+)$", listing, re.M))
+        self.assertEqual(sym["fast"], 0x60000 + sym["__ramtext_x"])
+        self.assertEqual(sym["__ramtext_words"], 2)
+        self.assertGreaterEqual(sym["__ramtext_x"], sym["__bss_end"])
+        self.assertEqual(sym["__end"], sym["__ramtext_x"] + 2)
+        load = sym["__ramtext_load"]
+        self.assertEqual(struct.unpack("<2H", image[2 * load:2 * load + 4]), (0xE700, 0xE708))
+
     def test_hello_asm_builds_to_baseline(self):
         ex = os.path.join(ROOT, "examples", "hello-asm")
         out = os.path.join(ex, "build", "test-hello.bin")

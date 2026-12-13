@@ -2,8 +2,11 @@
 ; init, .data copy, .bss clear, then main().
 ;
 ; dsc-as places initialized data (.data, .rodata) in program memory at
-; __data_load; it is copied to X:__data_start. The stack grows up from the
-; end of .bss; SP is kept odd so long words on the stack are aligned.
+; __data_load; it is copied to X:__data_start. Code of `dsc-as --ram` files
+; is stored after it (__ramtext_load) and copied to X:__ramtext_x, which is
+; P:$60000 + __ramtext_x in program space. The stack grows up from __end
+; (after .bss and that code); SP is kept odd so long words on the stack are
+; aligned.
 
         .include "../include/mc56f83789.inc"
 
@@ -148,11 +151,23 @@ reset:
         move.w #__data_words,Y1
 copy_data:
         tst.w Y1
-        beq clear_bss
+        beq copy_ram_init
         move.w P:(R0)+,Y0
         move.w Y0,X:(R1)+
         dec.w Y1
         bra copy_data
+
+copy_ram_init:                                  ; code that runs from program RAM
+        move.l #__ramtext_load,R0               ; (dsc-as --ram): its copy in flash
+        move.l #__ramtext_x,R1                  ; to X:__ramtext_x = P:$60000 + that
+        move.w #__ramtext_words,Y1
+copy_ram:
+        tst.w Y1
+        beq clear_bss
+        move.w P:(R0)+,Y0
+        move.w Y0,X:(R1)+
+        dec.w Y1
+        bra copy_ram
 
 clear_bss:
         move.l #__bss_start,R1

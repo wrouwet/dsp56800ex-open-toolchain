@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Assembler for the DSP56800EX core (absolute, program memory only for now).
 
-Usage: dsc-as [-o OUT.bin] [-l OUT.lst] [-D NAME=VALUE]... [--no-hazard-nops] SOURCE...
+Usage: dsc-as [-o OUT.bin] [-l OUT.lst] [-D NAME=VALUE]... [--no-hazard-nops]
+              [--ram FILE]... SOURCE...
 
 dsc-as inserts NOPs between instructions the
 pipeline doesn't interlock in hardware (tools/isa/hazards.py); the listing
@@ -29,6 +30,14 @@ Sections (for compiler output; LLVM's directives are accepted):
 X labels are word addresses (a byte pointer is sym*2). Initialized data
 (.data, .rodata) is stored in program memory at __data_load for the startup
 code to copy to X:__data_start..__data_end; .bss is X:__bss_start..__bss_end.
+
+Code that has to run from program RAM: --ram FILE (FILE also among the
+sources or -L libraries). Its .text is linked at P:$60000 + __ramtext_x
+(program RAM is the X RAM seen from P space; __ramtext_x follows .bss, and
+the stack, __end, follows the code), stored in flash at __ramtext_load
+(after the data) and copied there by crt0 (__ramtext_words words). The
+flash runs at a quarter of the core clock: code that runs once per
+interrupt misses the flash cache and runs about 1.5x faster from RAM.
 .globl, .type, .size, .file, .ident and .note/.comment/.debug sections are
 ignored.
 Numbers: $hex, 0xhex, decimal. Expressions: + - * / % << >> & | ^ ~ ( ).
@@ -175,7 +184,7 @@ def _export_symbols(symbols):
     their .f<id> suffix (the first file's wins)."""
     out = {}
     for k, v in symbols.items():
-        if ".L" not in k:
+        if ".L" not in k and not k.startswith("__ramtext_"):    # counts / X addresses
             out.setdefault(re.sub(r"\.f\d+$", "", k), v)
     return out
 
@@ -418,15 +427,20 @@ class Layout:
         self.data_bytes = 0
         self.bss_bytes = 0
         self.text_end = 0
+        self.ram_words = 0              # code of --ram files
 
     def symbols(self):
         data_words = (self.data_bytes + 3) // 4 * 2   # .bss starts on an even word
         bss_start = self.xbase + data_words
         bss_end = bss_start + (self.bss_bytes + 1) // 2
+        ram_x = (bss_end + 1) & ~1      # RAM code: after .bss, before the stack
         return {"__data_load": self.text_end, "__data_start": self.xbase,
                 "__data_end": self.xbase + data_words, "__data_words": data_words,
                 "__bss_start": bss_start, "__bss_end": bss_end,
-                "__bss_words": bss_end - bss_start, "__end": bss_end}
+                "__bss_words": bss_end - bss_start,
+                "__ramtext_load": self.text_end + data_words, "__ramtext_x": ram_x,
+                "__ramtext_words": self.ram_words,
+                "__end": ram_x + self.ram_words if self.ram_words else bss_end}
 
 
 files = {}                              # (source, .file number) -> path
@@ -465,7 +479,13 @@ def do_loop_wraps(lines):
     return wraps
 
 
-def assemble(lines, defines, hazard_nops=True, xbase=0x10):
+# Program RAM: the X RAM seen from P space (P:$60000 = X:$0000).
+P_RAM = 0x60000
+
+
+def assemble(lines, defines, hazard_nops=True, xbase=0x10, ram=frozenset()):
+    """ram: paths whose .text runs from program RAM (copied there by crt0
+    from __ramtext_load in flash to X:__ramtext_x)."""
     dec = isa.Decoder()
     wraps = do_loop_wraps(lines) if hazard_nops else {}
     sizes = {}
@@ -511,10 +531,16 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
         section = "text"
         pc = 0
         text_end = 0
+        rpc = P_RAM + layout.symbols()["__ramtext_x"]     # the other location counter
+        ram_base, ram_end, in_ram = rpc, rpc, False
         loc = None                      # current .loc: (path, file, line, is_stmt)
         prev = None                     # previous instruction, for hazards
         for ln in lines:
             text = ln.text.strip()
+            if (section == "text" and ln.path in ram) != in_ram:
+                pc, rpc = rpc, pc       # switch between flash and RAM code
+                in_ram = not in_ram
+                prev = None
             ln.addr = pc
             ln.xaddr = None
             ln.words = []
@@ -637,6 +663,8 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                 continue
             m = re.match(r"^\.org\s+(.+)$", text, re.I)
             if m:
+                if in_ram:
+                    raise dsc_asm.AsmError(f"{ln.where()}: .org in a --ram file")
                 pc = ev(m.group(1))
                 ln.addr = pc
                 continue
@@ -645,7 +673,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                 chars = m.group(1).encode().decode("unicode_escape")
                 ln.words = [ord(c) for c in chars] + [0]
                 pc += len(ln.words)
-                text_end = max(text_end, pc)
+                text_end, ram_end = (text_end, max(ram_end, pc)) if in_ram else (max(text_end, pc), ram_end)
                 continue
             m = re.match(r"^\.(word|short|long)\s+(.+)$", text, re.I)
             if m:
@@ -654,7 +682,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                     ln.words += [v & 0xFFFF] + ([(v >> 16) & 0xFFFF]
                                                 if m.group(1).lower() == "long" else [])
                 pc += len(ln.words)
-                text_end = max(text_end, pc)
+                text_end, ram_end = (text_end, max(ram_end, pc)) if in_ram else (max(text_end, pc), ram_end)
                 continue
             if text.startswith("."):
                 raise dsc_asm.AsmError(f"{ln.where()}: unknown directive: {text}")
@@ -697,10 +725,12 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                     prev = ("NOP", "")
             ln.loc = loc
             pc += n
-            text_end = max(text_end, pc)
-        new = (xoff["data"], xoff["bss"], text_end)
-        if new != (layout.data_bytes, layout.bss_bytes, layout.text_end):
-            layout.data_bytes, layout.bss_bytes, layout.text_end = new
+            text_end, ram_end = (text_end, max(ram_end, pc)) if in_ram else (max(text_end, pc), ram_end)
+        if in_ram:
+            pc, rpc = rpc, pc
+        new = (xoff["data"], xoff["bss"], text_end, ram_end - ram_base)
+        if new != (layout.data_bytes, layout.bss_bytes, layout.text_end, layout.ram_words):
+            layout.data_bytes, layout.bss_bytes, layout.text_end, layout.ram_words = new
             changed = True
         stable = not changed and symbols == symbols_prev
         if final and stable:
@@ -883,6 +913,8 @@ def main():
                     help="RTS -> RTSD with filled delay slots in .s files: wherever a "
                          "word can move (speed), only where no NOP pads (size), never")
     ap.add_argument("--no-delay-slots", action="store_true", help="same as --delay-slots=off")
+    ap.add_argument("--ram", action="append", default=[], metavar="FILE",
+                    help="run FILE's code from program RAM (crt0 copies it there)")
     ap.add_argument("--xdata", type=lambda v: int(v, 0), default=0x10,
                     help="X word address of the data sections (default 0x10)")
     a = ap.parse_args()
@@ -896,15 +928,19 @@ def main():
         dsc_asm.REG_NAMED_SYMBOLS = {m.group(1) for ln in lines
                                      for m in [_DEF.match(ln.text) or _COMM.match(ln.text)]
                                      if m and dsc_asm._REG_NAMES.match(m.group(1))}
+        rams = {os.path.abspath(r) for r in a.ram}
+        ram = frozenset(ln.path for ln in lines if os.path.abspath(ln.path) in rams)
         if a.no_delay_slots or a.delay_slots == "off":
             symbols, layout, data = assemble(lines, defines, hazard_nops=not a.no_hazard_nops,
-                                             xbase=a.xdata)
+                                             xbase=a.xdata, ram=ram)
         else:
             (symbols, layout, data), lines = assemble_with_delay_slots(
-                lines, defines, a.delay_slots, hazard_nops=not a.no_hazard_nops, xbase=a.xdata)
+                lines, defines, a.delay_slots, hazard_nops=not a.no_hazard_nops, xbase=a.xdata,
+                ram=ram)
     except dsc_asm.AsmError as err:
         sys.exit(f"dsc-as: {err}")
-    used = [ln for ln in lines if ln.words]
+    used = [ln for ln in lines if ln.words and ln.addr < P_RAM]
+    ram_used = [ln for ln in lines if ln.words and ln.addr >= P_RAM]
     if not used:
         sys.exit("dsc-as: no output")
     lo = min(ln.addr for ln in used)
@@ -918,6 +954,14 @@ def main():
     if data:                            # initialized data, after the code
         image += [0xFFFF] * (layout.text_end + len(data) - lo - len(image))
         image[layout.text_end - lo:layout.text_end - lo + len(data)] = data
+        hi = lo + len(image)
+    if ram_used:                        # RAM code, stored after the data
+        x = layout.symbols()
+        load, base = x["__ramtext_load"], P_RAM + x["__ramtext_x"]
+        image += [0xFFFF] * (load + x["__ramtext_words"] - lo - len(image))
+        for ln in ram_used:
+            a0 = load + ln.addr - base - lo
+            image[a0:a0 + len(ln.words)] = ln.words
         hi = lo + len(image)
     blob = struct.pack(f"<{len(image)}H", *image)
     if a.out:
