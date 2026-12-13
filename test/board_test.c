@@ -2762,6 +2762,46 @@ int main(void)
     row("vshift", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 512; r++) {
+            frac16 in[6], oc[6], oa[6];
+            for (int16_t k = 0; k < 6; k++)
+                in[k] = (r & 1) ? rnd() : (frac16)(rnd() >> 2);
+            if (r == 7)
+                for (int16_t k = 0; k < 6; k++)
+                    in[k] = (k & 1) ? 32767 : -32768;
+            mc_vsd6(in, oc);
+            ASM(mc_vsd6)(in, oa);
+            for (int16_t k = 0; k < 6; k++)
+                cmp16(oc[k], oa[k]);
+        }
+        static const frac16 v6[6] = {19661, -9830, -9830, 17027, -17027, 0};
+        static frac16 o6[6];
+        TIME(mc_vsd6(v6, o6), cc);
+        TIME(ASM(mc_vsd6)(v6, o6), ca);
+    }
+    row("vsd6", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 512; r++) {
+            frac16 in[6], oc[6], oa[6];
+            for (int16_t k = 0; k < 6; k++)
+                in[k] = (r & 1) ? rnd() : (frac16)(rnd() >> 2);
+            if (r == 7)
+                for (int16_t k = 0; k < 6; k++)
+                    in[k] = (k & 1) ? 32767 : -32768;
+            mc_vsd6_inv(in, oc);
+            ASM(mc_vsd6_inv)(in, oa);
+            for (int16_t k = 0; k < 6; k++)
+                cmp16(oc[k], oa[k]);
+        }
+        static const frac16 w6[6] = {19661, 0, 300, -200, 10, -5};
+        static frac16 p6[6];
+        TIME(mc_vsd6_inv(w6, p6), cc);
+        TIME(ASM(mc_vsd6_inv)(w6, p6), ca);
+    }
+    row("vsd6_inv", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

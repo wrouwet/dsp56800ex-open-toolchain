@@ -31,6 +31,30 @@ void mc_clarke_asm(const mc_3ph_t *in, mc_2ph_t *out);
 /* Inverse Clarke: a = alpha, b = -alpha/2 + beta sqrt3/2, c = -alpha/2 - beta sqrt3/2. */
 void mc_clarke_inv(const mc_2ph_t *in, mc_3ph_t *out);
 void mc_clarke_inv_asm(const mc_2ph_t *in, mc_3ph_t *out);
+
+/* Vector space decomposition for an asymmetrical six-phase machine (two
+ * three-phase windings 30 degrees apart, as in redundant EPS and
+ * multiphase drives): in = {a1, b1, c1, a2, b2, c2}, out = {alpha, beta,
+ * x, y, z1, z2}, amplitude invariant (the 1/3 transform). alpha-beta
+ * carries the torque (fundamental, 11th, 13th ...), x-y the 5th and 7th
+ * harmonics and the unbalance between the windings, z1, z2 each
+ * winding's zero sequence:
+ *   alpha = (a1 - b1/2 - c1/2 + r a2 - r b2) / 3,     r = sqrt 3 / 2,
+ *   beta  = (r b1 - r c1 + a2/2 + b2/2 - c2) / 3,
+ *   x     = (a1 - b1/2 - c1/2 - r a2 + r b2) / 3,
+ *   y     = (-r b1 + r c1 + a2/2 + b2/2 - c2) / 3,
+ *   z1 = (a1 + b1 + c1) / 3,  z2 = (a2 + b2 + c2) / 3,
+ * with Q15 coefficients 1/3 = 10923, 1/6 = 5461, sqrt 3 / 6 = 9459: each
+ * output is sat16(sat32(2 S) >> 16) of S = sum c x (one MAC chain). The
+ * inverse gives the six phases back:
+ *   a1 = alpha + x + z1,  c2 = -beta - y + z2,
+ *   b1 = -alpha/2 + r beta - x/2 - r y + z1,  c1 = -alpha/2 - r beta
+ *   - x/2 + r y + z1,  a2 = r alpha + beta/2 - r x + y/2 + z2,
+ *   b2 = -r alpha + beta/2 + r x + y/2 + z2   (r = 28378, halves exact). */
+void mc_vsd6(const frac16 *in, frac16 *out);
+void mc_vsd6_asm(const frac16 *in, frac16 *out);
+void mc_vsd6_inv(const frac16 *in, frac16 *out);
+void mc_vsd6_inv_asm(const frac16 *in, frac16 *out);
 /* Park: d = alpha cos + beta sin, q = -alpha sin + beta cos. */
 void mc_park(const mc_2ph_t *in, const mc_sincos_t *sc, mc_dq_t *out);
 void mc_park_asm(const mc_2ph_t *in, const mc_sincos_t *sc, mc_dq_t *out);

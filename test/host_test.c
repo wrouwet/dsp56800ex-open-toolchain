@@ -6295,6 +6295,65 @@ int main(void)
         if (bad || trips[0] || trips[1] || trips[2] || !trips[3] || fabs(worst[2] - 4) > 0.6 || fabs(worst[3] - 12) > 0.6)
             fail = 1;
     }
+    /* vsd6: random inputs against the definition (exact coefficients);
+     * then six-phase currents of amplitude 0.6 (two windings 30 degrees
+     * apart) with harmonics h = 1, 5, 7, 11: where each one lands
+     * (largest amplitude in alpha-beta, x-y, z); then forward and
+     * inverse: the phases back within a few LSB. */
+    {
+        long bad = 0;
+        static const double cf[6][6] = {{10923, -5461, -5461, 9459, -9459, 0}, {0, 9459, -9459, 5461, 5461, -10923},
+                                        {10923, -5461, -5461, -9459, 9459, 0}, {0, -9459, 9459, 5461, 5461, -10923},
+                                        {10923, 10923, 10923, 0, 0, 0},       {0, 0, 0, 10923, 10923, 10923}};
+        static const double ci[6][6] = {{32768, 0, 32768, 0, 32768, 0},          {-16384, 28378, -16384, -28378, 32768, 0},
+                                        {-16384, -28378, -16384, 28378, 32768, 0}, {28378, 16384, -28378, 16384, 0, 32768},
+                                        {-28378, 16384, 28378, 16384, 0, 32768},   {0, -32768, 0, -32768, 0, 32768}};
+        uint32_t s = 6006;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            frac16 in[6], o1[6], o2[6];
+            for (int k = 0; k < 6; k++)
+                in[k] = (frac16)((r & 1) ? PLCG() : (int16_t)PLCG() >> 2);
+            if (r % 1000 == 7)
+                for (int k = 0; k < 6; k++)
+                    in[k] = (k & 1) ? 32767 : -32768;
+            mc_vsd6(in, o1);
+            mc_vsd6_inv(in, o2);
+            for (int o = 0; o < 6; o++) {
+                double a = 0, b = 0;
+                for (int k = 0; k < 6; k++)
+                    a += cf[o][k] * in[k], b += ci[o][k] * in[k];
+                a = floor(fmin(2147483647.0, fmax(-2147483648.0, 2 * a)) / 65536);
+                b = floor(fmin(2147483647.0, fmax(-2147483648.0, 2 * b)) / 65536);
+                bad += o1[o] != a || o2[o] != b;
+            }
+        }
+#undef PLCG
+        static const int hs[4] = {1, 5, 7, 11};
+        static const double sh[6] = {0, -120, 120, -30, -150, 90};
+        double ab[4], xy[4], zz[4], rt = 0;
+        for (int hi = 0; hi < 4; hi++) {
+            ab[hi] = xy[hi] = zz[hi] = 0;
+            for (int n = 0; n < 360; n++) {
+                frac16 in[6], o[6], back[6];
+                for (int k = 0; k < 6; k++)
+                    in[k] = FRAC16(0.6 * cos(hs[hi] * (n + sh[k]) * M_PI / 180));
+                mc_vsd6(in, o);
+                ab[hi] = fmax(ab[hi], hypot(o[0], o[1]) / 32768);
+                xy[hi] = fmax(xy[hi], hypot(o[2], o[3]) / 32768);
+                zz[hi] = fmax(zz[hi], fmax(abs(o[4]), abs(o[5])) / 32768);
+                mc_vsd6_inv(o, back);
+                for (int k = 0; k < 6; k++)
+                    rt = fmax(rt, abs(back[k] - in[k]));
+            }
+        }
+        printf("%-14s %ld mismatches (300k random, both ways); amplitude 0.6 in alpha-beta / x-y / z: h1 %.4f / %.4f / %.4f, "
+               "h5 %.4f / %.4f / %.4f, h7 %.4f / %.4f / %.4f, h11 %.4f / %.4f / %.4f; round trip within %.0f LSB\n", "vsd6", bad,
+               ab[0], xy[0], zz[0], ab[1], xy[1], zz[1], ab[2], xy[2], zz[2], ab[3], xy[3], zz[3], rt);
+        if (bad || fabs(ab[0] - 0.6) > 0.001 || xy[0] > 0.001 || fabs(xy[1] - 0.6) > 0.001 || ab[1] > 0.001 ||
+            fabs(xy[2] - 0.6) > 0.001 || fabs(ab[3] - 0.6) > 0.001 || xy[3] > 0.001 || zz[0] > 0.001 || rt > 4)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

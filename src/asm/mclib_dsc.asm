@@ -7393,6 +7393,174 @@ vsh_out:
         move.w  X:(R2+7),Y0
         rts
 
+; void mc_vsd6_asm(const frac16 *in, frac16 *out)
+; One MAC chain per output, the coefficient in Y1 (reloaded when it
+; changes), the saturating store.
+mc_vsd6_asm:
+        lsra    R2
+        lsra    R3
+        ; alpha
+        move.w  #10923,Y1
+        move.w  X:(R2),Y0
+        mpy     Y0,Y1,A
+        move.w  #-5461,Y1
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #9459,Y1
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  #-9459,Y1
+        move.w  X:(R2+4),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3)
+        ; beta
+        move.w  #9459,Y1
+        move.w  X:(R2+1),Y0
+        mpy     Y0,Y1,A
+        move.w  #-9459,Y1
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #5461,Y1
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+4),Y0
+        mac     Y0,Y1,A
+        move.w  #-10923,Y1
+        move.w  X:(R2+5),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+1)
+        ; x
+        move.w  #10923,Y1
+        move.w  X:(R2),Y0
+        mpy     Y0,Y1,A
+        move.w  #-5461,Y1
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #-9459,Y1
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  #9459,Y1
+        move.w  X:(R2+4),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+2)
+        ; y
+        move.w  #-9459,Y1
+        move.w  X:(R2+1),Y0
+        mpy     Y0,Y1,A
+        move.w  #9459,Y1
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #5461,Y1
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+4),Y0
+        mac     Y0,Y1,A
+        move.w  #-10923,Y1
+        move.w  X:(R2+5),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+3)
+        ; z1
+        move.w  #10923,Y1
+        move.w  X:(R2),Y0
+        mpy     Y0,Y1,A
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+4)
+        ; z2
+        move.w  #10923,Y1
+        move.w  X:(R2+3),Y0
+        mpy     Y0,Y1,A
+        move.w  X:(R2+4),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+5),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+5)
+        rts
+
+; void mc_vsd6_inv_asm(const frac16 *in, frac16 *out)
+; A plain term is a load or add of the input (x 2^16); halves and
+; sqrt 3 / 2 are MACs.
+mc_vsd6_inv_asm:
+        lsra    R2
+        lsra    R3
+        ; a1
+        move.w  X:(R2),A
+        move.w  X:(R2+2),Y0
+        add     Y0,A
+        move.w  X:(R2+4),Y0
+        add     Y0,A
+        move.w  A,X:(R3)
+        ; b1
+        move.w  X:(R2+4),A
+        move.w  #-16384,Y1
+        move.w  X:(R2),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #28378,Y1
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  #-28378,Y1
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+1)
+        ; c1
+        move.w  X:(R2+4),A
+        move.w  #-16384,Y1
+        move.w  X:(R2),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #-28378,Y1
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  #28378,Y1
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+2)
+        ; a2
+        move.w  X:(R2+5),A
+        move.w  #28378,Y1
+        move.w  X:(R2),Y0
+        mac     Y0,Y1,A
+        move.w  #-28378,Y1
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #16384,Y1
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+3)
+        ; b2
+        move.w  X:(R2+5),A
+        move.w  #-28378,Y1
+        move.w  X:(R2),Y0
+        mac     Y0,Y1,A
+        move.w  #28378,Y1
+        move.w  X:(R2+2),Y0
+        mac     Y0,Y1,A
+        move.w  #16384,Y1
+        move.w  X:(R2+1),Y0
+        mac     Y0,Y1,A
+        move.w  X:(R2+3),Y0
+        mac     Y0,Y1,A
+        move.w  A,X:(R3+4)
+        ; c2
+        move.w  X:(R2+5),A
+        move.w  X:(R2+1),Y0
+        sub     Y0,A
+        move.w  X:(R2+3),Y0
+        sub     Y0,A
+        move.w  A,X:(R3+5)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
