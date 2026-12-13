@@ -8179,6 +8179,72 @@ wd_sh:
         move.w  A1,Y0
         rts
 
+; frac16 mc_chg_asm(mc_chg_t *c, frac16 v, frac16 i)
+; mc_chg_t, word offsets: 0 vpre, 1 ipre, 2 ichg, 3 iterm, 4 vrch,
+; 5 nterm, 6 tmax, 7 st, 8 cnt, 9 t.
+mc_chg_asm:
+        lsra    R2
+        move.w  X:(R2+7),X0             ; st
+        cmp.w   #2,X0
+        bne     cg_n2
+        move.w  X:(R2+4),B              ; vrch
+        cmp.w   Y0,B
+        ble     cg_zero                 ; v >= vrch: done
+        move.w  #1,X:(R2+7)             ; recharge
+        move.w  #0,X:(R2+8)
+        move.w  #0,X:(R2+9)
+        move.w  #1,X0
+cg_n2:
+        cmp.w   #3,X0
+        beq     cg_zero
+        move.w  X:(R2+9),X0             ; t
+        cmp.w   #32767,X0
+        beq     cg_t
+        inc.w   X0
+        move.w  X0,X:(R2+9)
+cg_t:
+        move.w  X:(R2+6),B              ; tmax
+        cmp.w   X0,B
+        bge     cg_ok
+        move.w  #3,X:(R2+7)             ; timer fault
+        bra     cg_zero
+cg_ok:
+        move.w  X:(R2),B                ; vpre
+        move.w  X:(R2+7),X0
+        tst.w   X0
+        bne     cg_fast
+        cmp.w   Y0,B
+        bgt     cg_pre                  ; v < vpre
+        move.w  #1,X:(R2+7)
+        move.w  #0,X:(R2+8)
+cg_fast:
+        cmp.w   Y0,B
+        ble     cg_cc                   ; v >= vpre
+        move.w  #0,X:(R2+7)
+cg_pre:
+        move.w  X:(R2+1),Y0             ; ipre
+        rts
+cg_cc:
+        move.w  X:(R2+3),B              ; iterm
+        cmp.w   Y1,B
+        ble     cg_rst                  ; i >= iterm
+        move.w  X:(R2+8),X0
+        inc.w   X0
+        move.w  X0,X:(R2+8)
+        move.w  X:(R2+5),B              ; nterm
+        cmp.w   X0,B
+        bgt     cg_ichg
+        move.w  #2,X:(R2+7)             ; done
+        bra     cg_zero
+cg_rst:
+        move.w  #0,X:(R2+8)
+cg_ichg:
+        move.w  X:(R2+2),Y0             ; ichg
+        rts
+cg_zero:
+        clr.w   Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

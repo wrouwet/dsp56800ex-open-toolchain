@@ -7086,6 +7086,89 @@ int main(void)
         if (bad || cpr[0] < 0.99 * cpm || cpr[1] < 0.99 * cpm || cpr[2] < 0.99 * cpm || wend > 0.95)
             fail = 1;
     }
+    /* chg: random inputs against the definition; then a 2.5 Ah cell (v / 5
+     * V, i / 5 A) from 1 % charge, OCV 2.6 V + 4 V soc below 10 %, 3.0 V +
+     * 1.33 V (soc - 0.1) above, 50 mOhm, the charger's CV at 4.2 V: precharge
+     * 0.25 A below 3.0 V, fast 2.5 A, end at 0.125 A for 10 s, recharge
+     * below 4.1 V (a 50 mA load after the end), 1 call per second, timer
+     * 5 h. The state changes with their times, and a timer fault with a
+     * 1 h timer. */
+    {
+        long bad = 0;
+        uint32_t s = 7272;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_chg_t c = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() % 8 + 1),
+                          (int16_t)(PLCG() % 300), (int16_t)(PLCG() % 4), 0, (int16_t)(PLCG() % 300)};
+            c.cnt = (int16_t)(PLCG() % c.nterm);
+            if ((r & 7) == 3)
+                c.t = 32767, c.tmax = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)PLCG(), i = (frac16)PLCG();
+                int st = c.st, cnt = c.cnt, t = c.t, y = 0, dn = 0;
+                if (st == 2) {
+                    if (v >= c.vrch)
+                        dn = 1;
+                    else
+                        st = 1, cnt = 0, t = 0;
+                }
+                if (!dn && st == 3)
+                    dn = 1;
+                if (!dn) {
+                    t = t < 32767 ? t + 1 : 32767;
+                    if (t > c.tmax)
+                        st = 3, dn = 1;
+                }
+                if (!dn && st == 0) {
+                    if (v < c.vpre)
+                        y = c.ipre, dn = 1;
+                    else
+                        st = 1, cnt = 0;
+                }
+                if (!dn && v < c.vpre)
+                    st = 0, y = c.ipre, dn = 1;
+                if (!dn) {
+                    if (i < c.iterm) {
+                        if (++cnt >= c.nterm)
+                            st = 2, dn = 1;
+                    } else
+                        cnt = 0;
+                    if (!dn)
+                        y = c.ichg;
+                }
+                int got = mc_chg(&c, v, i);
+                bad += got != y || c.st != st || c.cnt != cnt || c.t != t;
+            }
+        }
+#undef PLCG
+        int tch[8], sts[8], nch = 0;
+        for (int k = 0; k < 2; k++) {
+            mc_chg_t c = {FRAC16(3.0 / 5), FRAC16(0.25 / 5), FRAC16(2.5 / 5), FRAC16(0.125 / 5), FRAC16(4.1 / 5), 10,
+                          k ? 3600 : 18000, 0, 0, 0};
+            double soc = 0.01, cur = 0;
+            int prev = 0;
+            for (int n = 0; n < 40000; n++) {
+                double ocv = soc < 0.1 ? 2.6 + 4 * soc : 3.0 + 1.33 * (soc - 0.1);
+                double v = ocv + 0.05 * cur;
+                frac16 lim = mc_chg(&c, FRAC16(v / 5), FRAC16(cur / 5));
+                cur = fmin(lim * 5 / 32768.0, fmax(0, (4.2 - ocv) / 0.05));
+                if (c.st == 2)
+                    cur = -0.05;                    /* standby load after the end */
+                soc += cur / 3600 / 2.5;
+                if (c.st != prev && nch < 8) {
+                    if ((k == 0 && nch < 5) || c.st == 3)
+                        tch[nch] = n, sts[nch++] = c.st;
+                    prev = c.st;
+                }
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); 2.5 Ah cell from 1 %%: state (time s)", "chg", bad);
+        for (int k = 0; k < nch; k++)
+            printf(" %d (%d)", sts[k], tch[k]);
+        printf("\n");
+        if (bad || nch < 5 || sts[0] != 1 || sts[1] != 2 || sts[2] != 1 || sts[nch - 1] != 3)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

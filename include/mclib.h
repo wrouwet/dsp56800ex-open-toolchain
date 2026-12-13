@@ -2292,6 +2292,27 @@ typedef struct {
 frac16 mc_jeita(mc_jeita_t *c, frac16 t);
 frac16 mc_jeita_asm(mc_jeita_t *c, frac16 t);
 
+/* Charge cycle state machine (the precharge / fast charge / termination /
+ * recharge / safety timer sequence of TI's bq and Microchip's MCP Li-ion
+ * chargers; the current limit goes to mc_cccv). One call per tick with
+ * the cell voltage v and charge current i; st: 0 precharge, 1 fast
+ * charge, 2 done, 3 timer fault (latched):
+ *   st 2: v < vrch: st = 1, cnt = 0, t = 0 (recharge), else return 0;
+ *   st 3: return 0;
+ *   t = min(t + 1, 32767);  t > tmax: st = 3, return 0;
+ *   st 0: v < vpre: return ipre;  else st = 1, cnt = 0;
+ *   st 1: v < vpre: st = 0, return ipre;
+ *       i < iterm: cnt += 1, cnt >= nterm: st = 2, return 0;
+ *       else cnt = 0;  return ichg.
+ * 0 <= cnt < nterm. Word offsets: 0 vpre, 1 ipre, 2 ichg, 3 iterm,
+ * 4 vrch, 5 nterm, 6 tmax, 7 st, 8 cnt, 9 t. */
+typedef struct {
+    frac16 vpre, ipre, ichg, iterm, vrch;
+    int16_t nterm, tmax, st, cnt, t;
+} mc_chg_t;
+frac16 mc_chg(mc_chg_t *c, frac16 v, frac16 i);
+frac16 mc_chg_asm(mc_chg_t *c, frac16 v, frac16 i);
+
 /* Energy meter pulse output (the LED / S0 pulses of IEC 62053 meters,
  * as in TI's and NXP's metering references): the active power p
  * (instantaneous v i or a filtered value, once per sample) is summed,

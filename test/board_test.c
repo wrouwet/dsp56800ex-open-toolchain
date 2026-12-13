@@ -3076,6 +3076,29 @@ int main(void)
     row("wind", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_chg_t gc = {rnd(), rnd(), rnd(), rnd(), rnd(), (int16_t)((uint16_t)rnd() % 8 + 1), (int16_t)((uint16_t)rnd() % 300),
+                           (int16_t)((uint16_t)rnd() % 4), 0, (int16_t)((uint16_t)rnd() % 300)},
+                     ga;
+            gc.cnt = (int16_t)((uint16_t)rnd() % (uint16_t)gc.nterm);
+            if ((r & 7) == 3)
+                gc.t = 32767, gc.tmax = 32767;
+            ga = gc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = rnd(), i = rnd();
+                cmp16(mc_chg(&gc, v, i), ASM(mc_chg)(&ga, v, i));
+                cmp16(gc.st, ga.st);
+                cmp16(gc.cnt, ga.cnt);
+                cmp16(gc.t, ga.t);
+            }
+        }
+        mc_chg_t c1 = {19661, 1638, 16384, 819, 26870, 10, 18000, 1, 3, 100}, c2 = c1;
+        TIME((c1.cnt = 3, sink = mc_chg(&c1, 27000, 700)), cc);
+        TIME((c2.cnt = 3, sink = ASM(mc_chg)(&c2, 27000, 700)), ca);
+    }
+    row("chg", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
