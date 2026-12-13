@@ -6588,6 +6588,57 @@ int main(void)
         if (bad || ipull < 0.98 || imax - imin > 0.01 || !repull || pdip < 0.98)
             fail = 1;
     }
+    /* vfcomp: random inputs against the definition; then an induction
+     * motor in its linear region at 1 kHz calls: torque 20 slip, active
+     * current = torque, magnetising current 0.3, inertia 0.2. (a) fref
+     * 0.5, load 0 -> 0.3: speed droop with ks 0 and with ks 0.05; (b) fref
+     * ramped 0 -> 0.5 in 0.1 s, no load: peak current without and with
+     * the current limit 0.6 (ki 2000; 4000 already rings, 8000 is
+     * unstable with the slip gain of 20), and the time to reach 0.49. */
+    {
+        long bad = 0;
+        uint32_t s = 5060;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_vfcomp_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (frac32)((uint32_t)(PLCG() & 0x7fff) << 16 | PLCG()),
+                             (int16_t)(PLCG() & 15), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), 0};
+            for (int n = 0; n < 100; n++) {
+                frac16 fr = (frac16)(PLCG() & 0x7fff), ia_ = (frac16)PLCG(), im = (frac16)PLCG();
+                double ilf = c.ilf + floor(((double)ia_ * 65536 - c.ilf) / ldexp(1, c.sh)), ia = floor(ilf / 65536);
+                double e = fmin(32767, fmax(-32768, (double)im - c.ilim));
+                double fred = fmin(2147483647.0, fmax(0, c.fred + 2.0 * c.ki * e));
+                double f = floor(fmin(2147483647.0, fmax(0, fr * 65536.0 + 2.0 * c.ks * ia - fred)) / 65536);
+                double dv = floor(fmin(2147483647.0, 2.0 * c.kir * ia) / 65536);
+                int y = mc_vfcomp(&c, fr, ia_, im);
+                bad += y != f || c.ilf != ilf || c.fred != fred || c.dv != dv;
+            }
+        }
+#undef PLCG
+        double droop[2], peak[2], tup[2], dvl = 0;
+        for (int k = 0; k < 4; k++) {
+            mc_vfcomp_t c = {0, 0, 4, k == 1 ? FRAC16(0.05) : 0, FRAC16(0.1), k == 3 ? FRAC16(0.6) : 32767, 2000, 0};
+            double wr = 0, pk = 0, t49 = -1, ia = 0, im = 0.3;
+            for (int n = 0; n < 3000; n++) {
+                double fref = k < 2 ? 0.5 : fmin(0.5, n * 0.005), TL = k < 2 && n >= 1500 ? 0.3 : 0;
+                /* the currents measured last call set this call's frequency */
+                frac16 f = mc_vfcomp(&c, FRAC16(fref), FRAC16(ia), FRAC16(fmin(im, 0.99)));
+                double T = 20 * (f / 32768.0 - wr);
+                ia = T, im = hypot(0.3, T);
+                wr += (T - TL) / 0.2 / 1000, pk = fmax(pk, im);
+                if (t49 < 0 && wr >= 0.49)
+                    t49 = n;
+            }
+            if (k < 2)
+                droop[k] = 0.5 - wr, dvl = c.dv / 32768.0;
+            else
+                peak[k - 2] = pk, tup[k - 2] = t49;
+        }
+        printf("%-14s %ld mismatches (300k random); load 0.3 at 0.5: speed droop %.4f without, %.4f with slip compensation "
+               "(IR boost %.3f); 0 -> 0.5 in 0.1 s: peak current %.2f without, %.2f with the 0.6 limit (0.49 reached after "
+               "%.0f / %.0f ms)\n", "vfcomp", bad, droop[0], droop[1], dvl, peak[0], peak[1], tup[0], tup[1]);
+        if (bad || droop[1] > 0.1 * droop[0] || peak[1] > 0.66 || peak[0] < 0.9)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

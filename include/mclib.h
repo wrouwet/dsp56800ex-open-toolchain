@@ -622,6 +622,28 @@ typedef struct {
 frac16 mc_vhz(mc_vhz_t *c, frac16 f);
 frac16 mc_vhz_asm(mc_vhz_t *c, frac16 f);
 
+/* V/f compensations of scalar drives (slip compensation, IR boost and
+ * the current-limit "stall prevention" of VFDs; TI's ACI V/Hz and
+ * Microchip's scalar ACIM notes). fref >= 0 is the commanded frequency
+ * (the caller swaps phases for reverse), iact the active current (the
+ * current along the voltage vector), imag the current magnitude:
+ *   ilf  = ilf + ((iact 2^16 - ilf) >> sh),  ia = ilf >> 16  (filtered),
+ *   fred = clamp(fred + 2 ki sat16(imag - ilim), 0, 2^31 - 1)
+ *          (frequency taken back while the current is over ilim, given
+ *          back below it),
+ *   f    = max(0, sat16(floor((fref 2^16 + 2 ks ia - fred) / 2^16)))
+ *          (the slip ks ia added, the reduction taken off),
+ *   dv   = sat16(floor(2 kir ia / 2^16))  (add to the V/f voltage).
+ * Returns f (for mc_vhz). Word offsets: 0 ilf (long), 2 fred (long),
+ * 4 sh, 5 ks, 6 kir, 7 ilim, 8 ki, 9 dv. */
+typedef struct {
+    frac32 ilf, fred;
+    int16_t sh;
+    frac16 ks, kir, ilim, ki, dv;
+} mc_vfcomp_t;
+frac16 mc_vfcomp(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag);
+frac16 mc_vfcomp_asm(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag);
+
 /* Open-loop start-up (ST MC SDK RevUp, NXP open-loop start, TI RMPCNTL +
  * RAMPGEN): the speed ramps toward wtarget by acc per sample, the angle
  * integrates it. Q31 speed and angle (upper words: Q15 angle per sample,

@@ -7801,6 +7801,54 @@ co_hold:
         jsr     mc_div_asm
         rts
 
+; frac16 mc_vfcomp_asm(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag)
+; mc_vfcomp_t, word offsets: 0 ilf (long), 2 fred (long), 4 sh, 5 ks,
+; 6 kir, 7 ilim, 8 ki, 9 dv. imag arrives in A1; fref waits in dv's word
+; while Y0 carries the gains.
+mc_vfcomp_asm:
+        lsra    R2
+        move.w  A1,X0                   ; imag
+        move.w  Y0,X:(R2+9)             ; fref
+        move.w  Y1,A
+        move.l  X:(R2),B                ; ilf
+        sub     B,A
+        move.w  X:(R2+4),Y1             ; sh
+        rep     Y1
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,Y1                   ; ia
+        move.w  X0,A
+        move.w  X:(R2+7),B              ; ilim
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R2+8),Y0             ; ki
+        move.l  X:(R2+2),A              ; fred
+        mac     X0,Y0,A
+        move.w  #32767,B
+        move.w  #$ffff,B0               ; 2^31 - 1
+        cmp     B,A
+        tgt     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2+2)
+        tfr     A,B                     ; fred
+        move.w  X:(R2+9),A              ; fref 2^16
+        move.w  X:(R2+5),Y0             ; ks
+        mac     Y0,Y1,A
+        sub     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; >= 0
+        move.w  A,X0                    ; f, saturated
+        move.w  X:(R2+6),Y0             ; kir
+        mpy     Y0,Y1,A
+        move.w  A,Y0
+        move.w  Y0,X:(R2+9)             ; dv
+        move.w  X0,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

@@ -1,5 +1,5 @@
 /* Ramp, flex ramp, S-curve ramp, reference generator, foldback, V/f profile, exponential and plain moving average, inertia
- * identification, input shaper (see mclib.h). */
+ * identification, input shaper, V/f compensations (see mclib.h). */
 #include "mc_internal.h"
 
 frac16 mc_revup(mc_revup_t *r)
@@ -236,4 +236,21 @@ frac16 mc_zvd(mc_zvd_t *c, frac16 *buf, frac16 x)
     c->idx = c->idx + 1 >= n2 ? 0 : c->idx + 1;
     int64_t s = 2 * ((int64_t)mc_mul(c->a0, x) + mc_mul(c->a1, x1) + mc_mul(c->a2, x2)) >> 16;
     return (frac16)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+}
+
+frac16 mc_vfcomp(mc_vfcomp_t *c, frac16 fref, frac16 iact, frac16 imag)
+{
+    int64_t d = ((int64_t)iact << 16) - c->ilf;
+    c->ilf = (frac32)(c->ilf + (d >> c->sh));
+    frac16 ia = (frac16)(c->ilf >> 16);
+    int32_t e = (int32_t)imag - c->ilim;
+    e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+    int64_t r = (int64_t)c->fred + 2 * (int64_t)c->ki * e;
+    c->fred = (frac32)(r > 2147483647 ? 2147483647 : r < 0 ? 0 : r);
+    int64_t f = ((int64_t)fref << 16) + 2 * (int64_t)c->ks * ia - c->fred;
+    f = f > 2147483647 ? 2147483647 : f < 0 ? 0 : f;
+    int64_t v = 2 * (int64_t)c->kir * ia;
+    v = v > 2147483647 ? 2147483647 : v;
+    c->dv = (frac16)(v >> 16);
+    return (frac16)(f >> 16);
 }

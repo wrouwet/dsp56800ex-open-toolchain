@@ -2897,6 +2897,27 @@ int main(void)
     row("coil", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_vfcomp_t fc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (frac32)((uint32_t)(rnd() & 0x7fff) << 16 | (uint16_t)rnd()),
+                              (int16_t)(rnd() & 15), rnd(), rnd(), rnd(), rnd(), 0},
+                        fa = fc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 fr = (frac16)(rnd() & 0x7fff), ia = rnd(), im = rnd();
+                cmp16(mc_vfcomp(&fc, fr, ia, im), ASM(mc_vfcomp)(&fa, fr, ia, im));
+                cmp16((frac16)(fc.ilf >> 16), (frac16)(fa.ilf >> 16));
+                cmp16((frac16)fc.ilf, (frac16)fa.ilf);
+                cmp16((frac16)(fc.fred >> 16), (frac16)(fa.fred >> 16));
+                cmp16((frac16)fc.fred, (frac16)fa.fred);
+                cmp16(fc.dv, fa.dv);
+            }
+        }
+        mc_vfcomp_t f1 = {0, 0, 4, 1638, 3277, 19661, 2000, 0}, f2 = f1;
+        TIME(sink = mc_vfcomp(&f1, 16384, 9830, 21000), cc);
+        TIME(sink = ASM(mc_vfcomp)(&f2, 16384, 9830, 21000), ca);
+    }
+    row("vfcomp", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
