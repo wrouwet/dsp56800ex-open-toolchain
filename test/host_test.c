@@ -6224,6 +6224,77 @@ int main(void)
         if (bad || fabs(fsw[0] - 10000) > 300 || fabs(fsw[1] - 10000) > 300 || fabs(fsw[2] - 10000) > 300)
             fail = 1;
     }
+    /* vshift: random inputs against the definition; then mc_zcd on a
+     * 50 Hz grid at 10 kHz (0.8 amplitude, +-0.01 noise) feeding the
+     * relay, thr 8 degrees, sh 3, narm 8: no trip at 50 Hz or on a
+     * 1 Hz/s ramp (RoCoF), no trip on a 4 degree jump, a trip on a 12
+     * degree jump; the shift seen for 4 and 12 degrees. */
+    {
+        long bad = 0;
+        uint32_t s = 4105;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_vshift_t c = {(frac32)((uint32_t)(PLCG() & 0x7fff) << 16 | (uint32_t)PLCG()), (int16_t)(PLCG() & 15),
+                             (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15), (int16_t)(PLCG() % 4), 0, (int16_t)(PLCG() & 1)};
+            if ((r & 7) == 3)
+                c.cnt = 32766;
+            if ((r & 7) == 5)
+                c.pref = (frac32)PLCG();
+            for (int n = 0; n < 100; n++) {
+                int p = (r & 2) ? (int16_t)PLCG() : (int)(c.pref >> 16) + (PLCG() & 0x3ff) - 512;
+                if ((n & 31) == 7)
+                    p = (n & 32) ? 32767 : 0;
+                p = (int16_t)p;
+                double pref = c.pref, dth = c.dth;
+                int cnt = c.cnt, trip = c.trip;
+                if (p <= 0 || p >= 32767)
+                    cnt = 0, dth = 0;
+                else if (!cnt)
+                    pref = p * 65536.0, cnt = 1, dth = 0;
+                else {
+                    double pr = floor(pref / 65536), d = (p - pr) * 65536, m = fabs(d);
+                    double q = m == 0 ? 0 : pr < 2 || m >= pr * 32768 ? 32768 : floor(m / pr);
+                    dth = d < 0 ? -q : fmin(q, 32767);
+                    if (cnt >= c.narm && fabs(dth) > c.thr)
+                        trip = 1;
+                    cnt = cnt < 32767 ? cnt + 1 : 32767;
+                    pref += floor((p * 65536.0 - pref) / ldexp(1, c.sh));
+                }
+                int y = mc_vshift(&c, (int16_t)p);
+                bad += y != trip || c.trip != trip || c.cnt != cnt || c.dth != dth || c.pref != pref;
+            }
+        }
+#undef PLCG
+        const char *nm[4] = {"50 Hz", "1 Hz/s", "4 deg", "12 deg"};
+        int trips[4];
+        double worst[4];
+        uint32_t q = 7;
+        for (int sc = 0; sc < 4; sc++) {
+            mc_zcd_t z = {0, FRAC16(0.03), 0, 0, 32767, 0, 0, 0};
+            mc_vshift_t c = {0, 3, FRAC16(8.0 / 180), 8, 0, 0, 0};
+            double ph = 0, w = 0;
+            int tr = 0;
+            for (int n = 0; n < 30000; n++) {
+                double t = n / 10000.0, f = sc == 1 && t > 1 ? 50 + (t - 1) : 50;
+                ph += 2 * M_PI * f / 10000;
+                if (n == 20003 && sc >= 2)
+                    ph += (sc == 2 ? 4 : 12) * M_PI / 180;
+                q = q * 1103515245u + 12345u;
+                double x = 0.8 * sin(ph) + 0.01 * ((int)(q >> 16) / 32768.0 - 1);
+                if (mc_zcd(&z, FRAC16(x))) {
+                    tr = mc_vshift(&c, z.period);
+                    if (c.cnt > 8)
+                        w = fmax(w, abs(c.dth) * 180 / 32768.0);
+                }
+            }
+            trips[sc] = tr, worst[sc] = w;
+        }
+        printf("%-14s %ld mismatches (300k random); thr 8 deg, largest shift seen / trip: ", "vshift", bad);
+        for (int sc = 0; sc < 4; sc++)
+            printf("%s %.2f deg %s%s", nm[sc], worst[sc], trips[sc] ? "TRIP" : "no trip", sc < 3 ? ", " : "\n");
+        if (bad || trips[0] || trips[1] || trips[2] || !trips[3] || fabs(worst[2] - 4) > 0.6 || fabs(worst[3] - 12) > 0.6)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

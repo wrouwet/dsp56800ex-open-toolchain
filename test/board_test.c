@@ -2735,6 +2735,33 @@ int main(void)
     row("hcc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_vshift_t vc = {(frac32)((uint32_t)(rnd() & 0x7fff) << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15), (frac16)(rnd() & 0x7fff),
+                              (int16_t)(rnd() & 15), (int16_t)((uint16_t)rnd() % 4), 0, (int16_t)(rnd() & 1)},
+                        va;
+            if ((r & 7) == 3)
+                vc.cnt = 32766;
+            if ((r & 7) == 5)
+                vc.pref = (frac32)rnd();
+            va = vc;
+            for (int16_t n = 0; n < 32; n++) {
+                int16_t p = (r & 2) ? rnd() : (int16_t)((vc.pref >> 16) + (rnd() & 0x3ff) - 512);
+                if ((n & 15) == 7)
+                    p = (n & 16) ? 32767 : 0;
+                cmp16(mc_vshift(&vc, p), ASM(mc_vshift)(&va, p));
+                cmp16(vc.cnt, va.cnt);
+                cmp16(vc.dth, va.dth);
+                cmp16((frac16)(vc.pref >> 16), (frac16)(va.pref >> 16));
+                cmp16((frac16)vc.pref, (frac16)va.pref);
+            }
+        }
+        mc_vshift_t v1 = {3200L << 16, 3, 1456, 8, 100, 0, 0}, v2 = v1;
+        TIME(sink = mc_vshift(&v1, 3215), cc);
+        TIME(sink = ASM(mc_vshift)(&v2, 3215), ca);
+    }
+    row("vshift", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

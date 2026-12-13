@@ -2184,6 +2184,33 @@ typedef struct {
 int16_t mc_hcc(mc_hcc_t *c, frac16 iref, frac16 i);
 int16_t mc_hcc_asm(mc_hcc_t *c, frac16 iref, frac16 i);
 
+/* Vector shift (phase jump) loss-of-mains relay (G99 / VDE-AR-N 4105
+ * interface protection, as in grid-tie inverter references): a sudden
+ * load change at islanding shifts the voltage phase, so one period is
+ * longer or shorter than the recent mean. Call once per cycle with p,
+ * the period from mc_zcd (1/16 samples):
+ *   p <= 0 or p >= 32767 (no signal): cnt = 0, dth = 0;
+ *   cnt 0: pref = p 2^16, cnt = 1, dth = 0 (seed);
+ *   otherwise pr = pref >> 16,
+ *     dth = (p - pr) 2^16 / pr  (the shift, 32768 = 180 degrees; the
+ *         division of mc_apf: floor of the magnitude, the sign of p - pr,
+ *         saturated for pr < 2 or a shift of 180 degrees or more),
+ *     cnt >= narm and |dth| > thr: trip = 1 (latched),
+ *     cnt = min(cnt + 1, 32767),  pref += (p 2^16 - pref) >> sh
+ *         (the mean follows slow frequency changes).
+ * Returns trip. Word offsets: 0 pref (long), 2 sh, 3 thr, 4 narm, 5 cnt,
+ * 6 dth, 7 trip. */
+typedef struct {
+    frac32 pref;
+    int16_t sh;
+    frac16 thr;
+    int16_t narm, cnt;
+    frac16 dth;
+    int16_t trip;
+} mc_vshift_t;
+int16_t mc_vshift(mc_vshift_t *c, int16_t p);
+int16_t mc_vshift_asm(mc_vshift_t *c, int16_t p);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

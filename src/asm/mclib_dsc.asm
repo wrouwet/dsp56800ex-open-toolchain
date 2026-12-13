@@ -7336,6 +7336,63 @@ hcc_st:
         move.w  X:(R2+8),Y0
         rts
 
+; int16_t mc_vshift_asm(mc_vshift_t *c, int16_t p)
+; mc_vshift_t, word offsets: 0 pref (long), 2 sh, 3 thr, 4 narm, 5 cnt,
+; 6 dth, 7 trip. The shift is apf_dv's division of (p - pr) 2^16 by pr.
+mc_vshift_asm:
+        lsra    R2
+        tst.w   Y0
+        ble     vsh_lost
+        cmp.w   #32767,Y0
+        beq     vsh_lost
+        move.w  X:(R2+5),A              ; cnt
+        tst     A
+        bne     vsh_run
+        move.w  Y0,A
+        move.l  A10,X:(R2)              ; pref = p 2^16
+        move.w  #1,X:(R2+5)
+        move.w  #0,X:(R2+6)
+        bra     vsh_out
+vsh_lost:
+        move.w  #0,X:(R2+5)
+        move.w  #0,X:(R2+6)
+        bra     vsh_out
+vsh_run:
+        move.l  X:(R2),B
+        move.w  B1,Y1                   ; pr
+        move.w  Y0,B
+        sub     Y1,B                    ; (p - pr) 2^16
+        adda    #6,R2,R1
+        jsr     apf_dv                  ; dth (keeps Y0, R2)
+        move.w  X:(R2+5),A              ; cnt
+        move.w  X:(R2+4),B              ; narm
+        cmp     B,A
+        blt     vsh_inc
+        move.w  X:(R2+6),A
+        abs     A
+        move.w  X:(R2+3),B              ; thr
+        cmp     B,A
+        ble     vsh_inc
+        move.w  #1,X:(R2+7)
+vsh_inc:
+        move.w  X:(R2+5),X0
+        cmp.w   #32767,X0
+        beq     vsh_f
+        inc.w   X0
+        move.w  X0,X:(R2+5)
+vsh_f:
+        move.w  Y0,A
+        move.l  X:(R2),B                ; pref
+        sub     B,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+vsh_out:
+        move.w  X:(R2+7),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
