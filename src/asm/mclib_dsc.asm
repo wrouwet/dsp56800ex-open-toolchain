@@ -7997,6 +7997,54 @@ mc_pi2_asm:
         move.w  A1,Y0
         rts
 
+; int16_t mc_epulse_asm(mc_epulse_t *c, frac16 p)
+; mc_epulse_t, word offsets: 0 eq (long), 2 acc (long), 4 pcreep, 5 tw,
+; 6 cnt, 7 out. p is added at bit 0 of the long sum.
+mc_epulse_asm:
+        lsra    R2
+        move.w  Y0,A
+        abs     A
+        move.w  X:(R2+4),B              ; pcreep
+        cmp     B,A
+        ble     ep_nc                   ; no load
+        move.l  X:(R2+2),A
+        move.w  Y0,B
+        asr16   B,B                     ; p at bit 0
+        add     B,A
+        move.l  A10,X:(R2+2)
+ep_nc:
+        move.l  X:(R2+2),A              ; acc
+        move.l  X:(R2),B                ; eq
+        cmp     B,A
+        blt     ep_neg
+        sub     B,A
+        move.w  #1,Y0                   ; import
+        bra     ep_fire
+ep_neg:
+        neg     B
+        cmp     B,A
+        bgt     ep_idle
+        sub     B,A                     ; acc + eq
+        move.w  #-1,Y0                  ; export
+ep_fire:
+        move.l  A10,X:(R2+2)
+        move.w  Y0,X:(R2+7)
+        move.w  X:(R2+5),X0
+        move.w  X0,X:(R2+6)             ; cnt = tw
+        rts
+ep_idle:
+        move.w  X:(R2+6),X0             ; cnt
+        tst.w   X0
+        ble     ep_out
+        dec.w   X0
+        bne     ep_st
+        move.w  #0,X:(R2+7)
+ep_st:
+        move.w  X0,X:(R2+6)
+ep_out:
+        move.w  X:(R2+7),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

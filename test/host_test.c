@@ -6823,6 +6823,75 @@ int main(void)
         if (bad || os[2] > 0.5 * os[0] || fabs(iae[1] - iae[0]) > 0.02 * iae[0] || fabs(iae[2] - iae[0]) > 0.02 * iae[0])
             fail = 1;
     }
+    /* epulse: random inputs against the definition; then a meter at
+     * 4 kHz on v = 0.8 sin, i = 0.5 sin(th - phi) with +-0.0005 noise on i,
+     * p = v i (instantaneous, Q15), eq = 2^28 (about one pulse per 9.4 s at
+     * phi = 0), tw 200, pcreep 8: pulses in 600 s against the energy for
+     * phi = 0, 60 and 180 degrees, and with no load (i = noise only). */
+    {
+        long bad = 0;
+        uint32_t s = 6205;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int32_t eq = (int32_t)(((uint32_t)PLCG() << 8) % 2000000 + 1);
+            if (r & 1)
+                eq = (int32_t)(PLCG() % 70000 + 1);
+            mc_epulse_t c = {eq, (int32_t)(((int64_t)PLCG() * 2 - 65536) * eq / 65536), (frac16)(PLCG() & 0x3ff),
+                             (int16_t)(PLCG() % 20 + 1), (int16_t)(PLCG() % 20), (int16_t)(PLCG() % 3 - 1)};
+            if ((r & 7) == 3)
+                c.eq = 2147483647 - 32768, c.acc = c.eq - 5;
+            for (int n = 0; n < 100; n++) {
+                frac16 pw = (frac16)PLCG();
+                int64_t acc = c.acc;
+                int cnt = c.cnt, out = c.out;
+                if (abs(pw) > c.pcreep)
+                    acc += pw;
+                if (acc >= c.eq)
+                    acc -= c.eq, out = 1, cnt = c.tw;
+                else if (acc <= -(int64_t)c.eq)
+                    acc += c.eq, out = -1, cnt = c.tw;
+                else if (cnt > 0 && --cnt == 0)
+                    out = 0;
+                int y = mc_epulse(&c, pw);
+                bad += y != out || c.acc != acc || c.cnt != cnt || c.out != out;
+            }
+        }
+#undef PLCG
+        static const double phs[4] = {0, 60, 180, -1};
+        int imp[4], exp_[4], wid_ok = 1;
+        double want[4];
+        uint32_t q = 5;
+        for (int k = 0; k < 4; k++) {
+            mc_epulse_t c = {1 << 28, 0, 8, 200, 0, 0};
+            double e = 0;
+            int prev = 0, run = 0;
+            imp[k] = exp_[k] = 0;
+            for (long n = 0; n < 2400000; n++) {
+                double th = 2 * M_PI * 50 * n / 4000;
+                q = q * 1103515245u + 12345u;
+                double nz = 0.0005 * ((int)(q >> 16) / 32768.0 - 1);
+                double i = k < 3 ? 0.5 * sin(th - phs[k] * M_PI / 180) + nz : nz;
+                frac16 v = FRAC16(0.8 * sin(th)), ii = FRAC16(i);
+                frac16 pw = (frac16)((2 * (int32_t)v * ii) >> 16);
+                e += pw;
+                int o = mc_epulse(&c, pw);
+                if (o && !prev)
+                    imp[k] += o > 0, exp_[k] += o < 0, run = 0;
+                if (o)
+                    run++;
+                if (!o && prev && run != 200)
+                    wid_ok = 0;
+                prev = o;
+            }
+            want[k] = e / (1 << 28);
+        }
+        printf("%-14s %ld mismatches (300k random); 600 s at 4 kHz: phi 0: %d import pulses (energy %.2f), phi 60: %d (%.2f), "
+               "phi 180: %d export (%.2f), no load: %d / %d (creep %.2f); widths %s\n", "epulse", bad, imp[0], want[0], imp[1],
+               want[1], exp_[2], want[2], imp[3], exp_[3], want[3], wid_ok ? "200" : "WRONG");
+        if (bad || fabs(imp[0] - want[0]) > 1 || fabs(imp[1] - want[1]) > 1 || fabs(exp_[2] + want[2]) > 1 || exp_[0] ||
+            exp_[1] || imp[2] || imp[3] || exp_[3] || !wid_ok)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -2982,6 +2982,31 @@ int main(void)
     row("pi2", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            int32_t eq = (int32_t)((((uint32_t)(uint16_t)rnd() << 8) % 2000000UL) + 1);
+            if (r & 1)
+                eq = (int32_t)((uint16_t)rnd() % 30000 + 1);
+            mc_epulse_t uc = {eq, (int32_t)(((int32_t)rnd() * 2) % eq), (frac16)(rnd() & 0x3ff), (int16_t)((uint16_t)rnd() % 20 + 1),
+                              (int16_t)((uint16_t)rnd() % 20), (int16_t)((uint16_t)rnd() % 3 - 1)},
+                        ua;
+            if ((r & 7) == 3)
+                uc.eq = 2147483647L - 32768, uc.acc = uc.eq - 5;
+            ua = uc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 pw = rnd();
+                cmp16(mc_epulse(&uc, pw), ASM(mc_epulse)(&ua, pw));
+                cmp16((frac16)(uc.acc >> 16), (frac16)(ua.acc >> 16));
+                cmp16((frac16)uc.acc, (frac16)ua.acc);
+                cmp16(uc.cnt, ua.cnt);
+            }
+        }
+        mc_epulse_t u1 = {1L << 28, 1000, 8, 200, 5, 1}, u2 = u1;
+        TIME(sink = mc_epulse(&u1, 4000), cc);
+        TIME(sink = ASM(mc_epulse)(&u2, 4000), ca);
+    }
+    row("epulse", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

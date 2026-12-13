@@ -2274,6 +2274,26 @@ typedef struct {
 frac16 mc_dcir(mc_dcir_t *c, frac16 v, frac16 i);
 frac16 mc_dcir_asm(mc_dcir_t *c, frac16 v, frac16 i);
 
+/* Energy meter pulse output (the LED / S0 pulses of IEC 62053 meters,
+ * as in TI's and NXP's metering references): the active power p
+ * (instantaneous v i or a filtered value, once per sample) is summed,
+ * and every eq of energy gives a pulse of tw calls, import or export;
+ * below the no-load threshold nothing is counted (anti-creep):
+ *   |p| > pcreep: acc += p;
+ *   acc >= eq: acc -= eq, out = 1, cnt = tw  (import);
+ *   acc <= -eq: acc += eq, out = -1, cnt = tw  (export);
+ *   otherwise cnt > 0: cnt -= 1, out = 0 when it reaches 0.
+ * Returns out. eq 1 .. 2^31 - 32769 (e.g. eq = fs 3.6e6 / (imp/kWh) in
+ * the units of p), tw >= 1. Word offsets: 0 eq (long), 2 acc (long),
+ * 4 pcreep, 5 tw, 6 cnt, 7 out. */
+typedef struct {
+    int32_t eq, acc;
+    frac16 pcreep;
+    int16_t tw, cnt, out;
+} mc_epulse_t;
+int16_t mc_epulse(mc_epulse_t *c, frac16 p);
+int16_t mc_epulse_asm(mc_epulse_t *c, frac16 p);
+
 /* Hysteresis (bang-bang) current control with a band that adapts to a
  * target switching frequency (adaptive-band hysteresis control of VSI
  * and active-filter legs, SRM and stepper chopping). One call per
