@@ -3,7 +3,7 @@
  * pulse elimination, single-shunt sensing, PWM frequency dithering,
  * Vienna rectifier modulation, PWM speed-command input, hybrid LED dimming,
  * sigma-delta duty dithering, triac phase-angle control, adaptive-band
- * hysteresis current control (see mclib.h). */
+ * hysteresis current control, coil economiser (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 neg_sum(frac16 x, frac16 y)
@@ -310,4 +310,26 @@ int16_t mc_hcc(mc_hcc_t *c, frac16 iref, frac16 i)
     }
     c->n = n;
     return c->s;
+}
+
+frac16 mc_coil(mc_coil_t *c, int16_t cmd, frac16 vsup)
+{
+    if (!cmd) {
+        c->st = 0;
+        c->cnt = 0;
+        return 0;
+    }
+    if (vsup < c->vdip) {                       /* a dip: pull in again */
+        c->st = 1;
+        c->cnt = 0;
+        return mc_div(c->vpull, vsup);
+    }
+    if (c->st == 2)
+        return mc_div(c->vhold, vsup);
+    c->st = 1;
+    if (c->cnt < 32767)
+        c->cnt++;
+    if (c->cnt >= c->tpull)
+        c->st = 2;
+    return mc_div(c->vpull, vsup);
 }

@@ -2875,6 +2875,28 @@ int main(void)
     row("lmc", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_coil_t oc = {rnd(), rnd(), rnd(), (int16_t)((uint16_t)rnd() % 40), (int16_t)((uint16_t)rnd() % 4),
+                            (int16_t)((uint16_t)rnd() % 50)},
+                      oa;
+            if ((r & 7) == 3)
+                oc.cnt = 32767;
+            oa = oc;
+            for (int16_t n = 0; n < 32; n++) {
+                int16_t cmd = (n & 15) == 15 ? 0 : (r & 2) ? rnd() : 1;
+                frac16 vs = (r & 1) ? rnd() : (frac16)(8000 + (rnd() & 0x3fff));
+                cmp16(mc_coil(&oc, cmd, vs), ASM(mc_coil)(&oa, cmd, vs));
+                cmp16(oc.st, oa.st);
+                cmp16(oc.cnt, oa.cnt);
+            }
+        }
+        mc_coil_t o1 = {16384, 5734, 9557, 1000, 2, 1000}, o2 = o1;
+        TIME(sink = mc_coil(&o1, 1, 18000), cc);
+        TIME(sink = ASM(mc_coil)(&o2, 1, 18000), ca);
+    }
+    row("coil", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

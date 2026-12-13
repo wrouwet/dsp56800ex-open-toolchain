@@ -151,6 +151,7 @@ Built and tested with the open toolchain
 | `mc_egear` | electronic gearing num / den from a wrapping 16-bit master counter, the division remainder carried so the slave never drifts; 32 / 16 division in two 15-bit DIV stages |
 | `mc_blash` | backlash compensation for a position loop: on a reversal of the commanded speed the reference offset moves to the other side of the play at a limited rate |
 | `mc_lmc` | loss-minimising flux search for an induction motor at light load (automatic energy optimisation): input power summed per window after a settling time, flux stepped the way the power falls, full flux again on a load change |
+| `mc_coil` | contactor / relay coil economiser: pull-in voltage for tpull calls, then the hold voltage, the duty divided by the supply (mc_div); a supply dip restarts the pull-in once the supply is back |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -332,6 +333,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | egear | 455 | 169 |
 | blash | 103 | 80 |
 | lmc | 236 | 156 |
+| coil | 476 | 184 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -481,6 +483,7 @@ host):
 | egear | exact against the definition (300k random); master back and forth for 2 million calls at 3/7, -1000/333, 32767/1 and 1/32767: the slave equals floor(total num / den) after every call |
 | blash | exact against the definition (300k random); 0.02 play, command 0.3 sin(2 pi t) at 10 kHz, ideal motor: load error RMS 0.00968 / worst 0.0100 without, 0.00001 / 0.0001 with compensation |
 | lmc | exact against the definition (300k random); motor with losses 0.05 phi^2 + 0.02 (T / phi)^2 and a 50-sample flux lag, step 0.01: T 0.1 settles at flux 0.261 (optimum 0.251, losses 0.0064 against 0.0063, full flux 0.0323), T 0.3 at 0.447 (0.436; 0.0191 against 0.0190, 0.0348); the load step restores full flux at once |
+| coil | exact against the definition (300k random); 12 V coil, L / R 20 ms: 0.99 of rated current after the 100 ms pull-in, hold current 0.350 over a 9 -> 16 V supply (a fixed duty: 0.233 .. 0.415), 12 % of the pull-in coil power; after a 5 V dip it pulls in again for the full time (1.00) |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

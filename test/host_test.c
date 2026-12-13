@@ -6528,6 +6528,66 @@ int main(void)
             pm[1] > 1.02 * lossopt[1])
             fail = 1;
     }
+    /* coil: random inputs against the definition (with mc_div); then a
+     * 12 V contactor coil (1 = 24 V, L / R 20 ms) at 10 kHz: pull-in 12 V
+     * for 100 ms, hold 4.2 V, the supply ramping 9 -> 16 V while
+     * holding, then a dip to 5 V for 20 ms. Hold current spread over the
+     * ramp (and what a fixed duty would give), coil power held / pulled,
+     * and the pull-in again after the dip. */
+    {
+        long bad = 0;
+        uint32_t s = 1100;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_coil_t c = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() % 40), (int16_t)(PLCG() % 4),
+                           (int16_t)(PLCG() % 50)};
+            if ((r & 7) == 3)
+                c.cnt = 32767;
+            for (int n = 0; n < 100; n++) {
+                int16_t cmd = (int16_t)((n & 31) == 31 ? 0 : (r & 2) ? PLCG() : 1);
+                frac16 vs = (frac16)((r & 1) ? PLCG() : 8000 + (PLCG() & 0x3fff));
+                int st = c.st, cnt = c.cnt;
+                frac16 y;
+                if (!cmd)
+                    st = 0, cnt = 0, y = 0;
+                else if (vs < c.vdip)
+                    st = 1, cnt = 0, y = mc_div(c.vpull, vs);
+                else if (st == 2)
+                    y = mc_div(c.vhold, vs);
+                else {
+                    st = 1, cnt = cnt < 32767 ? cnt + 1 : 32767;
+                    if (cnt >= c.tpull)
+                        st = 2;
+                    y = mc_div(c.vpull, vs);
+                }
+                frac16 got = mc_coil(&c, cmd, vs);
+                bad += got != y || c.st != st || c.cnt != cnt;
+            }
+        }
+#undef PLCG
+        mc_coil_t c = {FRAC16(12.0 / 24), FRAC16(4.2 / 24), FRAC16(7.0 / 24), 1000, 0, 0};
+        double i = 0, ipull = 0, imin = 9, imax = 0, pdip = 0;
+        int repull = 0;
+        for (int n = 0; n < 30000; n++) {
+            double v = n < 3000 ? 13.5 : n < 23000 ? 9 + 7 * (n - 3000) / 20000.0 : n < 25000 ? 13.5 : n < 25200 ? 5 : 13.5;
+            frac16 d = mc_coil(&c, 1, FRAC16(v / 24));
+            i += (d / 32768.0 * v / 12 - i) / 200;      /* 1 = the rated (12 V) current */
+            if (n == 999)
+                ipull = i;
+            if (n >= 5000 && n < 23000)
+                imin = fmin(imin, i), imax = fmax(imax, i);
+            if (n >= 25200 && c.st == 1)
+                repull = 1;
+            if (n == 25200 + 998)
+                pdip = i;
+        }
+        printf("%-14s %ld mismatches (300k random); 12 V coil: %.2f of rated current at the end of pull-in, hold %.3f .. %.3f over "
+               "a 9 -> 16 V supply (a fixed duty: %.3f .. %.3f), coil power held %.1f %% of pulled; after a 5 V dip pulls in "
+               "again %s (%.2f after 100 ms)\n", "coil", bad, ipull, imin, imax, 4.2 / 12 * 9 / 13.5, 4.2 / 12 * 16 / 13.5,
+               100 * imax * imax, repull ? "yes" : "NO", pdip);
+        if (bad || ipull < 0.98 || imax - imin > 0.01 || !repull || pdip < 0.98)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

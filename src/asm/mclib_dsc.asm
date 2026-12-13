@@ -7759,6 +7759,48 @@ lm_out:
         move.w  X:(R2+11),Y0
         rts
 
+; frac16 mc_coil_asm(mc_coil_t *c, int16_t cmd, frac16 vsup)
+; mc_coil_t, word offsets: 0 vpull, 1 vhold, 2 vdip, 3 tpull, 4 st,
+; 5 cnt. The duty is mc_div_asm(v, vsup) (vsup stays in Y1).
+mc_coil_asm:
+        lsra    R2
+        tst.w   Y0
+        bne     co_on
+        move.w  #0,X:(R2+4)
+        move.w  #0,X:(R2+5)
+        clr.w   Y0
+        rts
+co_on:
+        move.w  X:(R2+2),B              ; vdip
+        cmp.w   Y1,B
+        ble     co_ok                   ; vsup >= vdip
+        move.w  #1,X:(R2+4)             ; a dip: pull in again
+        move.w  #0,X:(R2+5)
+        bra     co_p
+co_ok:
+        move.w  X:(R2+4),X0             ; st
+        cmp.w   #2,X0
+        beq     co_hold
+        move.w  #1,X:(R2+4)
+        move.w  X:(R2+5),X0             ; cnt
+        cmp.w   #32767,X0
+        beq     co_c
+        inc.w   X0
+        move.w  X0,X:(R2+5)
+co_c:
+        move.w  X:(R2+3),B              ; tpull
+        cmp.w   X0,B
+        bgt     co_p
+        move.w  #2,X:(R2+4)
+co_p:
+        move.w  X:(R2),Y0               ; vpull
+        jsr     mc_div_asm
+        rts
+co_hold:
+        move.w  X:(R2+1),Y0             ; vhold
+        jsr     mc_div_asm
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

@@ -2301,6 +2301,26 @@ typedef struct {
 frac16 mc_lmc(mc_lmc_t *c, frac16 p, frac16 tq);
 frac16 mc_lmc_asm(mc_lmc_t *c, frac16 p, frac16 tq);
 
+/* Contactor / relay coil economiser (PWM coil drivers such as TI's DRV110
+ * and the contactor drivers of EV battery junction boxes): full pull-in
+ * voltage for tpull calls, then the lower hold voltage, the duty
+ * compensated for the supply so the coil current doesn't follow it:
+ *   cmd 0: st = 0, cnt = 0, returns 0;
+ *   vsup < vdip: st = 1, cnt = 0, returns mc_div(vpull, vsup) (after a
+ *       dip the armature may have dropped out: the whole pull-in time
+ *       runs again once the supply is back);
+ *   st 2: returns mc_div(vhold, vsup);
+ *   otherwise st = 1, cnt = min(cnt + 1, 32767), cnt >= tpull: st = 2;
+ *       returns mc_div(vpull, vsup)  (this call still pulls).
+ * Duty 32767 when the supply is too low for the wanted voltage. Word
+ * offsets: 0 vpull, 1 vhold, 2 vdip, 3 tpull, 4 st, 5 cnt. */
+typedef struct {
+    frac16 vpull, vhold, vdip;
+    int16_t tpull, st, cnt;
+} mc_coil_t;
+frac16 mc_coil(mc_coil_t *c, int16_t cmd, frac16 vsup);
+frac16 mc_coil_asm(mc_coil_t *c, int16_t cmd, frac16 vsup);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current
