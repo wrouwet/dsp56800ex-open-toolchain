@@ -8133,6 +8133,52 @@ jt_out:
         move.w  X:(R0+N),Y0             ; i[z]
         rts
 
+; frac16 mc_wind_asm(mc_wind_t *c, frac16 w)
+; mc_wind_t, word offsets: 0 wf (long), 2 shf, 3 wcut, 4 kopt, 5 sh,
+; 6 wmax, 7 kw, 8 tmax. S and its shift stay within 36 bits for sh <= 2.
+mc_wind_asm:
+        lsra    R2
+        move.w  Y0,A
+        move.l  X:(R2),B                ; wf
+        sub     B,A
+        move.w  X:(R2+2),X0             ; shf
+        rep     X0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)
+        move.w  A1,Y0                   ; w1
+        move.w  X:(R2+3),B              ; wcut
+        cmp.w   Y0,B
+        ble     wd_on
+        clr.w   Y0
+        rts
+wd_on:
+        mpy     Y0,Y0,A                 ; 2 w1^2
+        move.w  A,X0                    ; w2, saturated
+        move.w  X:(R2+4),Y1             ; kopt
+        mpy     X0,Y1,A
+        move.w  X:(R2+6),B              ; wmax
+        cmp.w   Y0,B
+        bge     wd_sh                   ; w1 <= wmax
+        move.w  Y0,B
+        move.w  X:(R2+6),X0
+        sub     X0,B
+        move.w  B,X0                    ; w1 - wmax, saturated
+        move.w  X:(R2+7),Y1             ; kw
+        mac     X0,Y1,A
+wd_sh:
+        move.w  X:(R2+5),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  X:(R2+8),B              ; tmax
+        cmp     B,A
+        tgt     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

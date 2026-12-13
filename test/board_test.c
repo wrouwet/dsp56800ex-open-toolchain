@@ -3058,6 +3058,24 @@ int main(void)
     row("jeita", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_wind_t wc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15), rnd(), rnd(),
+                            (int16_t)((uint16_t)rnd() % 3), rnd(), rnd(), rnd()},
+                      wa = wc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 w = rnd();
+                cmp16(mc_wind(&wc, w), ASM(mc_wind)(&wa, w));
+                cmp16((frac16)(wc.wf >> 16), (frac16)(wa.wf >> 16));
+                cmp16((frac16)wc.wf, (frac16)wa.wf);
+            }
+        }
+        mc_wind_t n1 = {30000L << 16, 4, 6554, 3745, 2, 29491, 32767, 31130}, n2 = n1;
+        TIME(sink = mc_wind(&n1, 30000), cc);
+        TIME(sink = ASM(mc_wind)(&n2, 30000), ca);
+    }
+    row("wind", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

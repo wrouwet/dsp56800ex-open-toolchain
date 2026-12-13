@@ -2681,6 +2681,29 @@ typedef struct {
 frac16 mc_gscan(mc_gscan_t *c, frac16 v, frac16 i, frac16 vtrk);
 frac16 mc_gscan_asm(mc_gscan_t *c, frac16 v, frac16 i, frac16 vtrk);
 
+/* Wind turbine MPPT by optimal torque (the k w^2 torque law of small-wind
+ * and PMSG converter references, TI's and Infineon's wind notes): at the
+ * optimal tip speed ratio the aerodynamic torque is kopt w^2, so setting
+ * the generator torque to it lets the rotor settle at the best speed for
+ * any wind, without an anemometer. Above wmax a steep extra slope kw
+ * limits the speed; below wcut the generator idles:
+ *   wf = wf + ((w 2^16 - wf) >> shf),  w1 = wf >> 16,
+ *   w1 < wcut: return 0;
+ *   w2 = sat16(sat32(2 w1^2) >> 16),
+ *   S  = 2 kopt w2 (+ 2 kw sat16(w1 - wmax) when w1 > wmax),
+ *   T  = max(0, min(S 2^sh, tmax 2^16)) >> 16.  Returns T.
+ * sh 0..2. Word offsets: 0 wf (long), 2 shf, 3 wcut, 4 kopt, 5 sh,
+ * 6 wmax, 7 kw, 8 tmax. */
+typedef struct {
+    frac32 wf;
+    int16_t shf;
+    frac16 wcut, kopt;
+    int16_t sh;
+    frac16 wmax, kw, tmax;
+} mc_wind_t;
+frac16 mc_wind(mc_wind_t *c, frac16 w);
+frac16 mc_wind_asm(mc_wind_t *c, frac16 w);
+
 /* ---- three-phase grid PLL, synchronous reference frame (TI SPLL_3PH_SRF) ---- */
 /* One step: Park of (alpha, beta) with the estimated angle, PI on q,
  * w = sat(wff + PI) (angle step per sample, Q15 of pi), theta += w with

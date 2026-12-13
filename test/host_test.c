@@ -7033,6 +7033,59 @@ int main(void)
         if (bad || changes != 8 || seq[0] != 1 || seq[3] != 4 || seq[7] != 0)
             fail = 1;
     }
+    /* wind: random inputs against the definition; then a turbine with
+     * the usual Cp(lambda) curve (max 0.4800 at lambda 8.1), radius 1,
+     * aerodynamic torque Cp v^3 / w (torque x 500 in Q15), inertia 0.002,
+     * 1 kHz calls: wind 0.10, 0.06, 0.08, then 0.13 (above wmax 0.9); kopt
+     * scaled for sh 2 (kw then has 4 times the slope).
+     * Cp reached at each wind, and the speed held at 0.13. */
+    {
+        long bad = 0;
+        uint32_t s = 8181;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_wind_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (int16_t)(PLCG() & 15), (frac16)PLCG(), (frac16)PLCG(),
+                           (int16_t)(PLCG() % 3), (frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+            for (int n = 0; n < 100; n++) {
+                frac16 w = (frac16)PLCG();
+                double wf = c.wf + floor(((double)w * 65536 - c.wf) / ldexp(1, c.shf)), w1 = floor(wf / 65536), T;
+                if (w1 < c.wcut)
+                    T = 0;
+                else {
+                    double w2 = floor(fmin(2147483647.0, 2 * w1 * w1) / 65536);
+                    double S2 = 2.0 * c.kopt * w2 + (w1 > c.wmax ? 2.0 * c.kw * fmin(32767, w1 - c.wmax) : 0);
+                    T = floor(fmax(0, fmin(c.tmax * 65536.0, S2 * (1 << c.sh))) / 65536);
+                }
+                int y = mc_wind(&c, w);
+                bad += y != T || c.wf != wf;
+            }
+        }
+#undef PLCG
+        double cpr[4], wend = 0;
+        mc_wind_t c = {0, 4, FRAC16(0.2), 0, 2, FRAC16(0.9), 32767, FRAC16(0.95)};
+        double cpm = 0, lopt = 0;
+        for (double l = 2; l < 14; l += 0.001) {
+            double li = 1 / (1 / l - 0.035), cp = 0.5176 * (116 / li - 5) * exp(-21 / li) + 0.0068 * l;
+            if (cp > cpm)
+                cpm = cp, lopt = l;
+        }
+        c.kopt = FRAC16(500 * cpm / (lopt * lopt * lopt) / 4);         /* sh 2 */
+        double w = 0.5;
+        for (int n = 0; n < 240000; n++) {
+            double v = n < 60000 ? 0.10 : n < 120000 ? 0.06 : n < 180000 ? 0.08 : 0.13;
+            double l = w / v, li = 1 / (1 / l - 0.035), cp = 0.5176 * (116 / li - 5) * exp(-21 / li) + 0.0068 * l;
+            double Ta = cp * v * v * v / w, Tg = mc_wind(&c, FRAC16(w)) / 32768.0 / 500;
+            w += (Ta - Tg) / 0.002 / 1000;
+            if (n % 60000 == 59999)
+                cpr[n / 60000] = cp;
+            wend = w;
+        }
+        printf("%-14s %ld mismatches (300k random); turbine (Cp max %.4f at lambda %.2f): Cp %.4f / %.4f / %.4f at wind 0.10 / "
+               "0.06 / 0.08, at 0.13 the speed is held at %.3f (wmax 0.9; free it would be %.3f)\n", "wind", bad, cpm, lopt, cpr[0],
+               cpr[1], cpr[2], wend, lopt * 0.13);
+        if (bad || cpr[0] < 0.99 * cpm || cpr[1] < 0.99 * cpm || cpr[2] < 0.99 * cpm || wend > 0.95)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
