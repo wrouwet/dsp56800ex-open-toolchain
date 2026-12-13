@@ -163,6 +163,7 @@ Built and tested with the open toolchain
 | `mc_chg` | charge cycle state machine: precharge below vpre, fast charge, end when the current stays under iterm for nterm calls, recharge below vrch, latched safety-timer fault |
 | `mc_pqref` | grid-following current reference from P and Q set points: (vd p + vq q, vq p - vd q) / \|v\|^2 with mc_apf's division, then the imax circle with d (active) or q (reactive) priority |
 | `mc_secres` | secondary frequency and voltage restoration for droop-controlled inverters: clamped integrators on fn - f and vn - v give offsets for the droop set points, broadcast to all units so the sharing stays |
+| `mc_pibc` | PI with back-calculation anti-windup: the integrator pulled back by kb times what the output limit cut off |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -356,6 +357,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | chg | 148 | 102 |
 | pqref | 1507 | 656 |
 | secres | pending | pending |
+| pibc | pending | pending |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -517,6 +519,7 @@ host):
 | chg | exact against the definition (300k random); 2.5 Ah cell from 1 % at 1 call/s: fast charge after 3128 s of precharge, done at 7072 s, recharge at 19454 s under a 50 mA load, done again at 20393 s; with a 1 h timer the fault latches at 3600 s |
 | pqref | exact against the definition (300k random); P 0.4, Q 0.15 at \|v\| 0.8 come back within 0.00002; in a sag to 0.3 with imax 0.6, d priority delivers P 0.180 (Q 0), q priority Q 0.150 (P 0.099) |
 | secres | exact against the definition (300k random); two droop inverters (2:1 sharing): f 0.4920, v 0.7933 with the droop alone, restored to 0.5000, 0.8000 with P1/P2 and Q1/Q2 still 2.000; f back to 0.5000 after the load halves |
+| pibc | exact against the definition (300k random); first-order plant with output limits: a step that saturates on the way up overshoots 11.1 % without anti-windup, 3.0 % with back-calculation (mc_pi clamping 3.2 %); after an unreachable set point it recovers in 123 calls against 130, but undershoots more than clamping (0.119 against 0.039) when kp e alone exceeds the limit |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

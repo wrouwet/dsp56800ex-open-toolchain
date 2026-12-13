@@ -419,6 +419,25 @@ typedef struct {
 frac16 mc_pi2(mc_pi2_t *p, frac16 r, frac16 y);
 frac16 mc_pi2_asm(mc_pi2_t *p, frac16 r, frac16 y);
 
+/* PI with back-calculation anti-windup (the tracking anti-windup of
+ * Astrom and Hagglund, an option in ST's and Infineon's controllers): the
+ * integrator is pulled back by kb times what the output limit cut off,
+ * instead of being clamped:
+ *   v = 2 kp e 2^sh + integ  (36 bits),
+ *   v > upper 2^16: u = upper, x = upper 2^16 - v;
+ *   v < lower 2^16: u = lower, x = lower 2^16 - v;  else u = v >> 16, x = 0;
+ *   integ = sat32(integ + 2 kb sat16(sat32(x) >> 16) + 2 ki e 2^sh).
+ * Returns u. kp, ki, kb Q15, sh 0..3. Word offsets: 0 kp, 1 ki, 2 kb,
+ * 3 sh, 4 upper, 5 lower, 6 integ (long). */
+typedef struct {
+    frac16 kp, ki, kb;
+    int16_t sh;
+    frac16 upper, lower;
+    frac32 integ;
+} mc_pibc_t;
+frac16 mc_pibc(mc_pibc_t *p, frac16 e);
+frac16 mc_pibc_asm(mc_pibc_t *p, frac16 e);
+
 /* Proportional-resonant controller (grid inverters: TI DigitalPower /
  * solar SDK, Infineon, NXP; zero steady-state error on a sinusoid of
  * frequency w). R(s) = kr s / (s^2 + w^2) as two integrators,

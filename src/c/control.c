@@ -1,7 +1,7 @@
 /* PI controller, first-order IIR filter, NLPID gain, ADRC, repetitive
  * controller, cogging compensation, mechanical feedforward, position loop,
  * electronic gearing, backlash compensation, loss-minimising flux search,
- * two-degree-of-freedom PI (see mclib.h). 64-bit sums
+ * two-degree-of-freedom PI, back-calculation PI (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -274,4 +274,25 @@ frac16 mc_pi2(mc_pi2_t *p, frac16 r, frac16 y)
     p->integ = (frac32)i;
     int64_t u = clamp64(2 * (int64_t)p->kp * ep * (1 << p->sh) + i, lo, hi);
     return (frac16)(u >> 16);
+}
+
+frac16 mc_pibc(mc_pibc_t *p, frac16 e)
+{
+    int64_t v = 2 * (int64_t)p->kp * e * (1 << p->sh) + p->integ;
+    int64_t hi = (int64_t)p->upper * 65536, lo = (int64_t)p->lower * 65536, x;
+    frac16 u;
+    if (hi - v < 0) {
+        u = p->upper;
+        x = hi - v;
+    } else if (lo - v > 0) {
+        u = p->lower;
+        x = lo - v;
+    } else {
+        u = (frac16)(v >> 16);
+        x = 0;
+    }
+    x = x > 2147483647 ? 2147483647 : x < -2147483647 - 1 ? -2147483647 - 1 : x;
+    int64_t n = (int64_t)p->integ + 2 * (int64_t)p->kb * (frac16)(x >> 16) + 2 * (int64_t)p->ki * e * (1 << p->sh);
+    p->integ = (frac32)(n > 2147483647 ? 2147483647 : n < -2147483647 - 1 ? -2147483647 - 1 : n);
+    return u;
 }

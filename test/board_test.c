@@ -3139,6 +3139,30 @@ int main(void)
     row("secres", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 lo = rnd(), hi = rnd();
+            if (lo > hi) {
+                frac16 t = lo;
+                lo = hi, hi = t;
+            }
+            mc_pibc_t bc = {rnd(), rnd(), rnd(), (int16_t)(rnd() & 3), hi, lo, (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd())},
+                      ba = bc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 e = rnd();
+                if ((n & 15) == 9)
+                    e = -32768, bc.kp = bc.ki = bc.kb = ba.kp = ba.ki = ba.kb = -32768;
+                cmp16(mc_pibc(&bc, e), ASM(mc_pibc)(&ba, e));
+                cmp16((frac16)(bc.integ >> 16), (frac16)(ba.integ >> 16));
+                cmp16((frac16)bc.integ, (frac16)ba.integ);
+            }
+        }
+        mc_pibc_t p1 = {6554, 655, 9830, 1, 8192, -8192, 0}, p2 = p1;
+        TIME(sink = mc_pibc(&p1, 12000), cc);
+        TIME(sink = ASM(mc_pibc)(&p2, 12000), ca);
+    }
+    row("pibc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

@@ -7264,6 +7264,87 @@ int main(void)
             fabs(f2 - 0.5) > 0.0002)
             fail = 1;
     }
+    /* pibc: random inputs against the definition; then windup: a
+     * first-order plant (gain 2, tau 50), output limits +-0.25, kp 0.5 2^1, ki
+     * 0.04 2^1; the set point asks for 0.9 (unreachable) for 1000 calls,
+     * then 0.3: calls until y stays within 0.006 of 0.3, and the worst
+     * undershoot, for kb 0 (no anti-windup), kb 0.5 (back-calculation) and
+     * mc_pi's clamped integrator. Also a reachable step (0.45) that
+     * saturates on the way up (kp 0.2, ki 0.02): overshoot and settling.
+     * Back-calculation is no better than clamping when the proportional
+     * part alone exceeds the limit (the integrator settles at u - kp e). */
+    {
+        long bad = 0;
+        uint32_t s = 9393;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = (int16_t)PLCG(), hi = (int16_t)PLCG();
+            if (lo > hi) {
+                int t = lo;
+                lo = hi, hi = t;
+            }
+            mc_pibc_t c = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 3), (frac16)hi, (frac16)lo,
+                           (frac32)((uint32_t)PLCG() << 16 | PLCG())};
+            for (int n = 0; n < 100; n++) {
+                frac16 e = (frac16)PLCG();
+                if ((n & 15) == 9)
+                    e = -32768, c.kp = c.ki = c.kb = -32768;
+                double v = 2.0 * c.kp * e * (1 << c.sh) + c.integ, H = hi * 65536.0, L = lo * 65536.0, x, u;
+                if (H - v < 0)
+                    u = hi, x = H - v;
+                else if (L - v > 0)
+                    u = lo, x = L - v;
+                else
+                    u = floor(v / 65536), x = 0;
+                x = floor(fmin(2147483647.0, fmax(-2147483648.0, x)) / 65536);
+                double ni = fmin(2147483647.0, fmax(-2147483648.0, c.integ + 2.0 * c.kb * x + 2.0 * c.ki * e * (1 << c.sh)));
+                int y = mc_pibc(&c, e);
+                bad += y != u || c.integ != ni;
+            }
+        }
+#undef PLCG
+        double rec[3], und[3], os[3], st[3];
+        for (int k = 0; k < 3; k++) {
+            /* a reachable step that saturates on the way up: overshoot */
+            mc_pibc_t c = {FRAC16(0.2), FRAC16(0.02), k == 1 ? FRAC16(0.3) : 0, 1, FRAC16(0.25), FRAC16(-0.25), 0};
+            mc_pi_t pc = {FRAC16(0.2), FRAC16(0.02), 1, FRAC16(0.25), FRAC16(-0.25), 0, 0};
+            double y = 0, mx = 0;
+            int last = 0;
+            for (int n = 0; n < 4000; n++) {
+                frac16 e = FRAC16(0.45 - y);
+                frac16 u = k == 2 ? mc_pi(&pc, e) : mc_pibc(&c, e);
+                y += (2 * u / 32768.0 - y) / 50;
+                mx = fmax(mx, y);
+                if (fabs(y - 0.45) > 0.009)
+                    last = n;
+            }
+            os[k] = (mx - 0.45) / 0.45 * 100, st[k] = last;
+        }
+        for (int k = 0; k < 3; k++) {
+            mc_pibc_t c = {FRAC16(0.5), FRAC16(0.04), k == 1 ? FRAC16(0.5) : 0, 1, FRAC16(0.25), FRAC16(-0.25), 0};
+            mc_pi_t pc = {FRAC16(0.5), FRAC16(0.04), 1, FRAC16(0.25), FRAC16(-0.25), 0, 0};
+            double y = 0, mn = 1;
+            int last = -1;
+            for (int n = 0; n < 6000; n++) {
+                double r = n < 1000 ? 0.9 : 0.3;
+                frac16 e = FRAC16(r - y);
+                frac16 u = k == 2 ? mc_pi(&pc, e) : mc_pibc(&c, e);
+                y += (2 * u / 32768.0 - y) / 50;
+                if (n >= 1000) {
+                    mn = fmin(mn, y);
+                    if (fabs(y - 0.3) > 0.006)
+                        last = n;
+                }
+            }
+            rec[k] = last - 1000, und[k] = 0.3 - mn;
+        }
+        printf("%-14s %ld mismatches (300k random); step saturating on the way up: overshoot %.1f / %.1f / %.1f %%, settled "
+               "after %.0f / %.0f / %.0f calls; after 1000 calls of an unreachable set point: settled after %.0f / %.0f / %.0f "
+               "calls, undershoot %.3f / %.3f / %.3f (no anti-windup / back-calculation / mc_pi clamping)\n", "pibc", bad, os[0],
+               os[1], os[2], st[0], st[1], st[2], rec[0], rec[1], rec[2], und[0], und[1], und[2]);
+        if (bad || os[1] > 0.5 * os[0] || rec[1] > rec[0])
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

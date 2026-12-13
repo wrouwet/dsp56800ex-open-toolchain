@@ -8337,6 +8337,49 @@ sres_int:
         move.l  A10,X:(R0)
         rts
 
+; frac16 mc_pibc_asm(mc_pibc_t *p, frac16 e)
+; mc_pibc_t, word offsets: 0 kp, 1 ki, 2 kb, 3 sh, 4 upper, 5 lower,
+; 6 integ (long). B carries the cut-off part x, N the output.
+mc_pibc_asm:
+        lsra    R2
+        move.w  X:(R2),Y1               ; kp
+        mpy     Y0,Y1,A
+        move.w  X:(R2+3),X0             ; sh
+        rep     X0
+        asl     A
+        move.l  X:(R2+6),B
+        add     B,A                     ; v
+        move.w  X:(R2+4),B              ; upper
+        sub     A,B
+        blt     bc_hi                   ; v > upper
+        move.w  X:(R2+5),B              ; lower
+        sub     A,B
+        bgt     bc_lo                   ; v < lower
+        move.w  A1,X0                   ; u = v >> 16
+        clr     B                       ; x = 0
+        bra     bc_int
+bc_hi:
+        move.w  X:(R2+4),X0
+        bra     bc_int
+bc_lo:
+        move.w  X:(R2+5),X0
+bc_int:
+        moveu.w X0,N                    ; u
+        move.w  B,Y1                    ; x, saturated
+        move.w  X:(R2+2),X0             ; kb
+        move.l  X:(R2+6),A
+        mac     X0,Y1,A                 ; integ + 2 kb x
+        move.w  X:(R2+1),Y1             ; ki
+        mpy     Y0,Y1,B
+        move.w  X:(R2+3),X0
+        rep     X0
+        asl     B
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R2+6)
+        move.w  N,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
