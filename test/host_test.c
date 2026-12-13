@@ -6450,6 +6450,84 @@ int main(void)
         if (bad || rms[1] > 0.2 * rms[0] || mx[1] > 0.0105)
             fail = 1;
     }
+    /* lmc: random inputs against the definition; then an induction
+     * motor at 1 kHz calls with input power 0.2 + 0.05 phi^2 +
+     * 0.02 (T / phi)^2 (+-0.002 noise), the flux following its reference
+     * with a 50-sample lag: torque 0.1 for 30 s, then 0.3 for 30 s.
+     * step 0.01, flux 0.2 .. 0.8, windows of 400 calls (200 settling),
+     * tqthr 0.05. Mean flux over the last 10 s of each load against the
+     * optimum (b T^2 / a)^(1/4), and the power saved against full flux. */
+    {
+        long bad = 0;
+        uint32_t s = 1292;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = PLCG() & 0x7fff, hi = PLCG() & 0x7fff;
+            if (lo > hi) {
+                int t = lo;
+                lo = hi, hi = t;
+            }
+            mc_lmc_t c = {(int32_t)((uint32_t)PLCG() << 16 | PLCG()), (int32_t)((uint32_t)PLCG() << 16 | PLCG()), (frac16)(PLCG() & 0xfff),
+                          (frac16)lo, (frac16)hi, (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 8 + 1), (int16_t)(PLCG() % 6), 0,
+                          (frac16)PLCG(), (frac16)PLCG(), (int16_t)((PLCG() & 1) ? 1 : -1), (int16_t)(PLCG() & 1)};
+            if (r & 1)
+                c.tqthr = (frac16)(PLCG() & 0xff);
+            c.cnt = (int16_t)(PLCG() % c.nwin);
+            for (int n = 0; n < 100; n++) {
+                frac16 pw = (frac16)PLCG(), tq = (frac16)((r & 2) ? PLCG() : c.tq0 + (PLCG() & 0x1ff) - 256);
+                double pacc = c.pacc, pprev = c.pprev, flux = c.flux, tq0 = c.tq0;
+                int cnt = c.cnt, dir = c.dir, have = c.have;
+                if (fabs((double)tq - c.tq0) > c.tqthr)
+                    tq0 = tq, flux = c.fmax, cnt = 0, pacc = 0, have = 0, dir = -1;
+                else {
+                    if (cnt >= c.nskip)
+                        pacc = (int32_t)(uint32_t)((int64_t)c.pacc + pw);
+                    if (++cnt >= c.nwin) {
+                        if (have && pacc > pprev)
+                            dir = -dir;
+                        pprev = pacc, have = 1;
+                        flux = fmax(c.fmin, fmin(c.fmax, flux + (dir > 0 ? c.step : -c.step)));
+                        pacc = 0, cnt = 0;
+                    }
+                }
+                int y = mc_lmc(&c, pw, tq);
+                bad += y != flux || c.flux != flux || c.pacc != pacc || c.pprev != pprev || c.cnt != cnt || c.dir != dir ||
+                       c.have != have || c.tq0 != tq0;
+            }
+        }
+#undef PLCG
+        mc_lmc_t c = {0, 0, FRAC16(0.01), FRAC16(0.2), FRAC16(0.8), FRAC16(0.05), 400, 200, 0, FRAC16(0.8), 0, -1, 0};
+        double phi = 0.8, fm[2] = {0, 0}, pm[2] = {0, 0};
+        int nm[2] = {0, 0}, reset = 0;
+        uint32_t q = 3;
+        for (int n = 0; n < 60000; n++) {
+            double T = n < 30000 ? 0.1 : 0.3;
+            q = q * 1103515245u + 12345u;
+            double pw = 0.2 + 0.05 * phi * phi + 0.02 * (T / phi) * (T / phi) + 0.002 * ((int)(q >> 16) / 32768.0 - 1);
+            frac16 f = mc_lmc(&c, FRAC16(pw), FRAC16(T));
+            if (n == 30000)
+                reset = f == FRAC16(0.8);
+            phi += (f / 32768.0 - phi) / 50;
+            int k = n < 30000 ? 0 : 1;
+            if (n % 30000 >= 20000)
+                fm[k] += phi, pm[k] += 0.05 * phi * phi + 0.02 * (T / phi) * (T / phi), nm[k]++;
+        }
+        double opt[2], lossopt[2], lossfull[2];
+        for (int k = 0; k < 2; k++) {
+            double T = k ? 0.3 : 0.1;
+            fm[k] /= nm[k], pm[k] /= nm[k];
+            opt[k] = pow(0.02 * T * T / 0.05, 0.25);
+            lossopt[k] = 0.05 * opt[k] * opt[k] + 0.02 * T * T / (opt[k] * opt[k]);
+            lossfull[k] = 0.05 * 0.64 + 0.02 * T * T / 0.64;
+        }
+        printf("%-14s %ld mismatches (300k random); induction motor search: T 0.1 flux %.3f (optimum %.3f), losses %.4f "
+               "(optimum %.4f, full flux %.4f); T 0.3 flux %.3f (optimum %.3f), losses %.4f (%.4f, %.4f); load step resets "
+               "to full flux %s\n", "lmc", bad, fm[0], opt[0], pm[0], lossopt[0], lossfull[0], fm[1], opt[1], pm[1], lossopt[1],
+               lossfull[1], reset ? "yes" : "NO");
+        if (bad || !reset || fabs(fm[0] - opt[0]) > 0.03 || fabs(fm[1] - opt[1]) > 0.03 || pm[0] > 1.02 * lossopt[0] ||
+            pm[1] > 1.02 * lossopt[1])
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

@@ -1,6 +1,7 @@
 /* PI controller, first-order IIR filter, NLPID gain, ADRC, repetitive
  * controller, cogging compensation, mechanical feedforward, position loop,
- * electronic gearing, backlash compensation (see mclib.h). 64-bit sums
+ * electronic gearing, backlash compensation, loss-minimising flux search
+ * (see mclib.h). 64-bit sums
  * where the 56800EX accumulator (36 bits) can exceed 32. */
 #include "mc_internal.h"
 
@@ -231,4 +232,33 @@ frac16 mc_blash(mc_blash_t *c, frac16 v)
     o = c->off + d;
     c->off = o > 32767 ? 32767 : o < -32768 ? -32768 : (frac16)o;
     return c->off;
+}
+
+frac16 mc_lmc(mc_lmc_t *c, frac16 p, frac16 tq)
+{
+    int32_t dt = (int32_t)tq - c->tq0;
+    if ((dt < 0 ? -dt : dt) > c->tqthr) {
+        c->tq0 = tq;
+        c->flux = c->fmax;
+        c->cnt = 0;
+        c->pacc = 0;
+        c->have = 0;
+        c->dir = -1;
+        return c->flux;
+    }
+    if (c->cnt >= c->nskip)
+        c->pacc = (int32_t)((uint32_t)c->pacc + (uint32_t)(int32_t)p);
+    if (++c->cnt >= c->nwin) {
+        if (c->have && c->pacc > c->pprev)
+            c->dir = -c->dir;
+        c->pprev = c->pacc;
+        c->have = 1;
+        int32_t f = (int32_t)c->flux + (c->dir > 0 ? c->step : -(int32_t)c->step);
+        f = f > c->fmax ? c->fmax : f;
+        f = f < c->fmin ? c->fmin : f;
+        c->flux = (frac16)f;
+        c->pacc = 0;
+        c->cnt = 0;
+    }
+    return c->flux;
 }

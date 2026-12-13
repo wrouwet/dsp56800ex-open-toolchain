@@ -2843,6 +2843,38 @@ int main(void)
     row("blash", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 lo = (frac16)(rnd() & 0x7fff), hi = (frac16)(rnd() & 0x7fff);
+            if (lo > hi) {
+                frac16 t = lo;
+                lo = hi, hi = t;
+            }
+            mc_lmc_t mc = {(int32_t)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int32_t)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                           (frac16)(rnd() & 0xfff), lo, hi, (frac16)(rnd() & 0x7fff), (int16_t)((uint16_t)rnd() % 8 + 1),
+                           (int16_t)((uint16_t)rnd() % 6), 0, rnd(), rnd(), (int16_t)((rnd() & 1) ? 1 : -1), (int16_t)(rnd() & 1)},
+                     ma;
+            if (r & 1)
+                mc.tqthr = (frac16)(rnd() & 0xff);
+            mc.cnt = (int16_t)((uint16_t)rnd() % (uint16_t)mc.nwin);
+            ma = mc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 pw = rnd(), tq = (r & 2) ? rnd() : (frac16)(mc.tq0 + (rnd() & 0x1ff) - 256);
+                cmp16(mc_lmc(&mc, pw, tq), ASM(mc_lmc)(&ma, pw, tq));
+                cmp16((frac16)(mc.pacc >> 16), (frac16)(ma.pacc >> 16));
+                cmp16((frac16)mc.pacc, (frac16)ma.pacc);
+                cmp16((frac16)mc.pprev, (frac16)ma.pprev);
+                cmp16(mc.cnt, ma.cnt);
+                cmp16(mc.dir, ma.dir);
+                cmp16(mc.have, ma.have);
+            }
+        }
+        mc_lmc_t m1 = {1000, 2000, 328, 6554, 26214, 1638, 400, 200, 399, 20000, 3277, -1, 1}, m2 = m1;
+        TIME((m1.cnt = 399, sink = mc_lmc(&m1, 7000, 3277)), cc);
+        TIME((m2.cnt = 399, sink = ASM(mc_lmc)(&m2, 7000, 3277)), ca);
+    }
+    row("lmc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

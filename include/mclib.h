@@ -2274,6 +2274,33 @@ typedef struct {
 frac16 mc_blash(mc_blash_t *c, frac16 v);
 frac16 mc_blash_asm(mc_blash_t *c, frac16 v);
 
+/* Loss-minimising flux search for an induction motor at light load (the
+ * automatic energy optimisation of pump and fan drives; search
+ * controllers in TI's and Infineon's ACIM notes): at a steady torque the
+ * flux reference is stepped and kept going the way the measured input
+ * power falls. p is the input power, tq the torque (or iq) reference:
+ *   |tq - tq0| > tqthr (load change): tq0 = tq, flux = fmax, cnt = 0,
+ *       pacc = 0, have = 0, dir = -1  (full flux at once, search again);
+ *   otherwise cnt >= nskip: pacc += p  (the samples after the settling),
+ *       cnt += 1; cnt >= nwin (end of a window):
+ *       have and pacc > pprev: dir = -dir  (the power went up),
+ *       pprev = pacc, have = 1,
+ *       flux = clamp(flux + dir step, fmin, fmax)  (fmax first),
+ *       pacc = 0, cnt = 0.
+ * Returns flux (the d-current / flux reference). dir is +1 or -1;
+ * 0 <= cnt < nwin, nwin (nwin - nskip) 32767 < 2^31. Word offsets:
+ * 0 pacc (long), 2 pprev (long), 4 step, 5 fmin, 6 fmax, 7 tqthr, 8 nwin,
+ * 9 nskip, 10 cnt, 11 flux, 12 tq0, 13 dir, 14 have. */
+typedef struct {
+    int32_t pacc, pprev;
+    frac16 step, fmin, fmax, tqthr;
+    int16_t nwin, nskip, cnt;
+    frac16 flux, tq0;
+    int16_t dir, have;
+} mc_lmc_t;
+frac16 mc_lmc(mc_lmc_t *c, frac16 p, frac16 tq);
+frac16 mc_lmc_asm(mc_lmc_t *c, frac16 p, frac16 tq);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

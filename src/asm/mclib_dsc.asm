@@ -7683,6 +7683,82 @@ bk_d:
         move.w  Y0,X:(R2+4)
         rts
 
+; frac16 mc_lmc_asm(mc_lmc_t *c, frac16 p, frac16 tq)
+; mc_lmc_t, word offsets: 0 pacc (long), 2 pprev (long), 4 step, 5 fmin,
+; 6 fmax, 7 tqthr, 8 nwin, 9 nskip, 10 cnt, 11 flux, 12 tq0, 13 dir,
+; 14 have. p is added at bit 0 of the long sum.
+mc_lmc_asm:
+        lsra    R2
+        move.w  Y1,A
+        move.w  X:(R2+12),B             ; tq0
+        sub     B,A
+        abs     A
+        move.w  X:(R2+7),B              ; tqthr
+        cmp     B,A
+        ble     lm_run
+        move.w  Y1,X:(R2+12)            ; tq0 = tq
+        move.w  X:(R2+6),Y0
+        move.w  Y0,X:(R2+11)            ; flux = fmax
+        clr     A
+        move.l  A10,X:(R2)              ; pacc = 0
+        move.w  #0,X:(R2+10)
+        move.w  #0,X:(R2+14)
+        move.w  #-1,X:(R2+13)
+        rts
+lm_run:
+        move.w  X:(R2+10),X0            ; cnt
+        move.w  X:(R2+9),B              ; nskip
+        cmp.w   X0,B
+        bgt     lm_cnt                  ; cnt < nskip
+        move.l  X:(R2),A
+        move.w  Y0,B
+        asr16   B,B                     ; p at bit 0
+        add     B,A
+        move.l  A10,X:(R2)              ; pacc += p (wraps)
+lm_cnt:
+        inc.w   X0
+        move.w  X0,X:(R2+10)
+        move.w  X:(R2+8),B              ; nwin
+        cmp.w   X0,B
+        bgt     lm_out                  ; cnt < nwin
+        move.w  X:(R2+14),Y1            ; have
+        move.l  X:(R2),A                ; pacc
+        tst.w   Y1
+        beq     lm_keep
+        move.l  X:(R2+2),B              ; pprev
+        cmp     B,A
+        ble     lm_keep
+        move.w  X:(R2+13),B
+        neg     B
+        move.w  B1,X:(R2+13)            ; dir = -dir
+lm_keep:
+        move.l  A10,X:(R2+2)            ; pprev = pacc
+        move.w  #1,X:(R2+14)
+        move.w  X:(R2+11),A             ; flux
+        move.w  X:(R2+4),B              ; step
+        move.w  X:(R2+13),Y1            ; dir
+        tst.w   Y1
+        bgt     lm_up
+        sub     B,A
+        bra     lm_cl
+lm_up:
+        add     B,A
+lm_cl:
+        move.w  X:(R2+6),B              ; fmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+5),B              ; fmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+11)
+        clr     A
+        move.l  A10,X:(R2)
+        move.w  #0,X:(R2+10)
+lm_out:
+        move.w  X:(R2+11),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
