@@ -2255,6 +2255,25 @@ typedef struct {
 int16_t mc_egear(mc_egear_t *c, uint16_t m);
 int16_t mc_egear_asm(mc_egear_t *c, uint16_t m);
 
+/* Backlash compensation for a position loop (gear play between motor and
+ * load; the backlash compensation of servo drives): when the commanded
+ * speed v changes sign, the position reference is shifted by the play,
+ * at a limited rate so the motor crosses the gap quickly but without a
+ * step:
+ *   v > vdb: dir = 1;  v < -vdb: dir = -1  (else unchanged),
+ *   tgt = dir > 0 ? b : dir < 0 ? -b : 0  (b: half the play),
+ *   off = sat16(off + clamp(tgt - off, -rate, rate)).
+ * Returns off, to add to the motor position reference. vdb >= 0,
+ * 0 <= rate; start with dir 0, off 0. Word offsets: 0 b, 1 rate, 2 vdb,
+ * 3 dir, 4 off. */
+typedef struct {
+    frac16 b, rate, vdb;
+    int16_t dir;
+    frac16 off;
+} mc_blash_t;
+frac16 mc_blash(mc_blash_t *c, frac16 v);
+frac16 mc_blash_asm(mc_blash_t *c, frac16 v);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

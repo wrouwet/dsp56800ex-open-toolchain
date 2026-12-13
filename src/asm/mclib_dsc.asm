@@ -7644,6 +7644,45 @@ eg_st:
         move.w  A0,Y0
         rts
 
+; frac16 mc_blash_asm(mc_blash_t *c, frac16 v)
+; mc_blash_t, word offsets: 0 b, 1 rate, 2 vdb, 3 dir, 4 off. The step
+; and its clamp run in 36 bits.
+mc_blash_asm:
+        lsra    R2
+        move.w  X:(R2+2),B              ; vdb
+        cmp.w   Y0,B
+        bge     bk_ng                   ; v <= vdb
+        move.w  #1,X:(R2+3)
+        bra     bk_t
+bk_ng:
+        neg     B                       ; -vdb
+        cmp.w   Y0,B
+        ble     bk_t                    ; v >= -vdb
+        move.w  #-1,X:(R2+3)
+bk_t:
+        clr     A
+        move.w  X:(R2+3),X0             ; dir
+        tst.w   X0
+        beq     bk_d
+        move.w  X:(R2),A                ; b
+        tst.w   X0
+        bgt     bk_d
+        neg     A                       ; -b
+bk_d:
+        move.w  X:(R2+4),B              ; off
+        sub     B,A                     ; tgt - off
+        move.w  X:(R2+1),B              ; rate
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  X:(R2+4),B
+        add     B,A
+        move.w  A,Y0                    ; off, saturated
+        move.w  Y0,X:(R2+4)
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

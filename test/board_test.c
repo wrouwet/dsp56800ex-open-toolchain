@@ -2826,6 +2826,23 @@ int main(void)
     row("egear", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_blash_t kc = {rnd(), (frac16)(rnd() & ((r & 1) ? 0x7fff : 0xff)), (frac16)(rnd() & 0x7ff), (int16_t)((uint16_t)rnd() % 5 - 2),
+                             rnd()},
+                       ka = kc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = (r & 2) ? rnd() : (frac16)((rnd() & 0xfff) - 2048);
+                cmp16(mc_blash(&kc, v), ASM(mc_blash)(&ka, v));
+                cmp16(kc.dir, ka.dir);
+            }
+        }
+        mc_blash_t k1 = {328, 30, 0, 1, 100}, k2 = k1;
+        TIME((k1.off = 100, sink = mc_blash(&k1, -3)), cc);
+        TIME((k2.off = 100, sink = ASM(mc_blash)(&k2, -3)), ca);
+    }
+    row("blash", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

@@ -6401,6 +6401,55 @@ int main(void)
         if (bad || drift)
             fail = 1;
     }
+    /* blash: random inputs against the definition; then a servo axis at
+     * 10 kHz commanded 0.3 sin(2 pi t) with a 0.02 play between motor
+     * and load (the motor follows its reference exactly, the load only
+     * when pushed): load position error with and without compensation
+     * (b 0.01, rate 30 LSB per call, vdb 0), RMS and worst over 3 s. */
+    {
+        long bad = 0;
+        uint32_t s = 1213;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_blash_t c = {(frac16)PLCG(), (frac16)(PLCG() & ((r & 1) ? 0x7fff : 0xff)), (frac16)(PLCG() & 0x7ff),
+                            (int16_t)(PLCG() % 5 - 2), (frac16)PLCG()};
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)((r & 2) ? PLCG() : (PLCG() & 0xfff) - 2048);
+                int dir = v > c.vdb ? 1 : v < -c.vdb ? -1 : c.dir;
+                double tgt = dir > 0 ? c.b : dir < 0 ? -c.b : 0, d = fmax(-c.rate, fmin(c.rate, tgt - c.off));
+                double off = fmax(-32768, fmin(32767, c.off + d));
+                int y = mc_blash(&c, v);
+                bad += y != off || c.off != off || c.dir != dir;
+            }
+        }
+#undef PLCG
+        double rms[2], mx[2];
+        for (int comp = 0; comp < 2; comp++) {
+            mc_blash_t c = {FRAC16(0.01), 30, 0, 0, 0};
+            frac16 prev = 0;
+            double pl = -0.01, se = 0, me = 0;
+            int ns = 0;
+            for (int n = 0; n < 40000; n++) {
+                frac16 pc = FRAC16(0.3 * sin(2 * M_PI * n / 10000));
+                frac16 off = mc_blash(&c, (frac16)(pc - prev));
+                prev = pc;
+                double pm = (pc + (comp ? off : 0)) / 32768.0;
+                if (pm - pl > 0.01)
+                    pl = pm - 0.01;
+                if (pm - pl < -0.01)
+                    pl = pm + 0.01;
+                if (n >= 10000) {
+                    double e = pl - pc / 32768.0;
+                    se += e * e, ns++, me = fmax(me, fabs(e));
+                }
+            }
+            rms[comp] = sqrt(se / ns), mx[comp] = me;
+        }
+        printf("%-14s %ld mismatches (300k random); 0.02 play, 0.3 sin(2 pi t): load error RMS %.5f worst %.5f without, "
+               "RMS %.5f worst %.5f with compensation\n", "blash", bad, rms[0], mx[0], rms[1], mx[1]);
+        if (bad || rms[1] > 0.2 * rms[0] || mx[1] > 0.0105)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by
