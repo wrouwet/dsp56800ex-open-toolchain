@@ -6979,6 +6979,60 @@ int main(void)
         if (bad || ploc > 0.8 * pmax || pglob < 0.99 * pmax || escan > 0.05 * eall)
             fail = 1;
     }
+    /* jeita: random inputs against the definition; then a cell warming
+     * from -5 to 65 C and cooling back (t / 100 C) with +-0.4 C noise,
+     * zones at 0 / 10 / 45 / 60 C, h 1 C: the zone changes (8 without
+     * chatter) and the limits seen in each band. */
+    {
+        long bad = 0;
+        uint32_t s = 4545;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_jeita_t c;
+            int base = (int16_t)PLCG() >> 1;
+            for (int k = 0; k < 4; k++)
+                base += PLCG() & 0xfff, c.th[k] = (frac16)base;
+            c.h = (frac16)(PLCG() & ((r & 1) ? 0x7fff : 0x1ff));
+            for (int k = 0; k < 5; k++)
+                c.i[k] = (frac16)PLCG(), c.v[k] = (frac16)PLCG();
+            c.z = (int16_t)(PLCG() % 5), c.vlim = 0;
+            for (int n = 0; n < 100; n++) {
+                int k3 = PLCG() & 3;
+                frac16 t = (frac16)((r & 2) ? PLCG() : c.th[k3] + (PLCG() & 0x7ff) - 1024);
+                int z = c.z;
+                while (z < 4 && t > c.th[z] + c.h)
+                    z++;
+                while (z > 0 && t < c.th[z - 1] - c.h)
+                    z--;
+                int y = mc_jeita(&c, t);
+                bad += y != c.i[z] || c.z != z || c.vlim != c.v[z];
+            }
+        }
+#undef PLCG
+        mc_jeita_t c = {{FRAC16(0), FRAC16(0.10), FRAC16(0.45), FRAC16(0.60)}, FRAC16(0.01),
+                        {0, FRAC16(0.25), FRAC16(0.5), FRAC16(0.5), 0},
+                        {0, FRAC16(4.2 / 5), FRAC16(4.2 / 5), FRAC16(4.1 / 5), 0}, 0, 0};
+        uint32_t q = 9;
+        int changes = 0, zprev = 0, seq[16], ns = 0;
+        for (int n = 0; n < 14000; n++) {
+            double T = n < 7000 ? -5 + 70.0 * n / 7000 : 65 - 70.0 * (n - 7000) / 7000;
+            q = q * 1103515245u + 12345u;
+            T += 0.4 * ((int)(q >> 16) / 32768.0 - 1);
+            mc_jeita(&c, FRAC16(T / 100));
+            if (c.z != zprev) {
+                changes++;
+                if (ns < 16)
+                    seq[ns++] = c.z;
+                zprev = c.z;
+            }
+        }
+        printf("%-14s %ld mismatches (300k random); -5 -> 65 -> -5 C with +-0.4 C noise: %d zone changes (", "jeita", bad, changes);
+        for (int k = 0; k < ns; k++)
+            printf("%d%s", seq[k], k < ns - 1 ? " " : "");
+        printf(")\n");
+        if (bad || changes != 8 || seq[0] != 1 || seq[3] != 4 || seq[7] != 0)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

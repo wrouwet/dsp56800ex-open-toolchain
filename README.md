@@ -158,6 +158,7 @@ Built and tested with the open toolchain
 | `mc_pi2` | two-degree-of-freedom PI (setpoint weighting): proportional on b r - y, integral on r - y, clamped integrator and output as mc_pi |
 | `mc_epulse` | energy meter pulse output (IEC 62053 LED / S0 pulses): signed energy sum with a no-load (anti-creep) threshold, one import or export pulse of tw calls per eq of energy |
 | `mc_gscan` | global MPPT scan for partially shaded strings: every tper calls the voltage is swept from vstart to vstop, the best point (the operating point included) handed back to the local tracker |
+| `mc_jeita` | JEITA charge profile: five temperature zones with their own charge current and voltage limits, the zone moving only h past a threshold |
 | `mc_sms` | slip-mode frequency shift anti-islanding: current-reference phase offset thm sin(pi/2 (f - fg) / (fm - fg)), clamped at fm |
 | `mc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
@@ -346,6 +347,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | pi2 | 563 | 86 |
 | epulse | 87 | 70 |
 | gscan | 184 | 69 |
+| jeita | 157 | 127 |
 | sms | 1028 | 204 |
 | vsg | 671 | 75 |
 | bldc | 76 | 57 |
@@ -502,6 +504,7 @@ host):
 | pi2 | exact against the definition (300k random); first-order plant, setpoint step: overshoot 19.0 / 13.7 / 5.5 % for b = 1 / 0.6 / 0.3, the same load-step IAE 3.46 for all three |
 | epulse | exact against the definition (300k random); 600 s at 4 kHz on v i: 58 import pulses for 58.59 pulse energies at phi 0, 29 for 29.29 at 60 degrees, 58 export for 58.60 at 180 degrees, none with no load; every pulse 200 calls wide |
 | gscan | exact against the definition (300k random); three modules with bypass diodes, one shaded to 40 %: P&O alone holds 0.673 on the local maximum, after the scan 0.992 (the global maximum 0.992); the scans cost 1.89 % of the energy |
+| jeita | exact against the definition (300k random); -5 -> 65 -> -5 C with +-0.4 C noise, h 1 C: exactly 8 zone changes (1 2 3 4 3 2 1 0), no chatter |
 | sms | x exact, dth within the sine bound (200k random inputs); island with a parallel RLC load at 50 Hz (thm 10 deg, fm 51.5 Hz): Qf 2.5 runs past 50.5 Hz after 7 cycles (settles at 51.79 Hz), Qf 5 stays at 50.008 Hz (inside the non-detection zone, as predicted by the slopes) |
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | bldc | simulated back EMFs with noise, constant speed then +50 %: every commutation after lock within 1.27 degrees of 30 + 60 k (one sample is 0.9 degrees), new step always right; forced commutation exactly every tmax without crossings |

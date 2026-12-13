@@ -8095,6 +8095,44 @@ gs_next:
         move.w  Y0,X:(R2+8)
         rts
 
+; frac16 mc_jeita_asm(mc_jeita_t *c, frac16 t)
+; mc_jeita_t, word offsets: 0 th[4], 4 h, 5 i[5], 10 v[5], 15 z, 16 vlim.
+; z indexes the tables through N; the thresholds +- h compare in 36 bits.
+mc_jeita_asm:
+        lsra    R2
+        move.w  X:(R2+15),X0            ; z
+        move.w  X:(R2+4),Y1             ; h
+        move.w  Y0,B                    ; t
+jt_up:
+        cmp.w   #4,X0
+        bge     jt_dn
+        moveu.w X0,N
+        move.w  X:(R2+N),A              ; th[z]
+        add     Y1,A
+        cmp     A,B
+        ble     jt_dn                   ; t <= th[z] + h
+        inc.w   X0
+        bra     jt_up
+jt_dn:
+        tst.w   X0
+        ble     jt_out
+        dec.w   X0
+        moveu.w X0,N
+        move.w  X:(R2+N),A              ; th[z - 1]
+        sub     Y1,A
+        cmp     A,B
+        blt     jt_dn                   ; t < th[z - 1] - h: down
+        inc.w   X0
+jt_out:
+        move.w  X0,X:(R2+15)
+        moveu.w X0,N
+        adda    #10,R2,R0
+        move.w  X:(R0+N),Y0             ; v[z]
+        move.w  Y0,X:(R2+16)
+        adda    #5,R2,R0
+        move.w  X:(R0+N),Y0             ; i[z]
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times

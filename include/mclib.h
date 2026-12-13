@@ -2274,6 +2274,24 @@ typedef struct {
 frac16 mc_dcir(mc_dcir_t *c, frac16 v, frac16 i);
 frac16 mc_dcir_asm(mc_dcir_t *c, frac16 v, frac16 i);
 
+/* JEITA charge profile (the temperature zones of TI's and Microchip's Li-ion
+ * chargers): cold, cool, normal, warm, hot (z 0 .. 4) split by th[0] <
+ * th[1] < th[2] < th[3]; each zone has a charge current limit i[z] and a
+ * voltage limit v[z] (0 in cold and hot: no charge). The zone moves only
+ * when t is h past a threshold:
+ *   while z < 4 and t > th[z] + h: z += 1;
+ *   while z > 0 and t < th[z - 1] - h: z -= 1;
+ *   vlim = v[z].  Returns i[z].
+ * h >= 0 (compared in 17 bits). Word offsets: 0 th[4], 4 h, 5 i[5],
+ * 10 v[5], 15 z, 16 vlim. */
+typedef struct {
+    frac16 th[4], h, i[5], v[5];
+    int16_t z;
+    frac16 vlim;
+} mc_jeita_t;
+frac16 mc_jeita(mc_jeita_t *c, frac16 t);
+frac16 mc_jeita_asm(mc_jeita_t *c, frac16 t);
+
 /* Energy meter pulse output (the LED / S0 pulses of IEC 62053 meters,
  * as in TI's and NXP's metering references): the active power p
  * (instantaneous v i or a filtered value, once per sample) is summed,

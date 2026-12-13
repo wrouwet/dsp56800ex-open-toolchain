@@ -3033,6 +3033,31 @@ int main(void)
     row("gscan", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_jeita_t jc, ja;
+            int16_t base = rnd() >> 1;
+            for (int16_t k = 0; k < 4; k++)
+                base += rnd() & 0xfff, jc.th[k] = base;
+            jc.h = (frac16)(rnd() & ((r & 1) ? 0x7fff : 0x1ff));
+            for (int16_t k = 0; k < 5; k++)
+                jc.i[k] = rnd(), jc.v[k] = rnd();
+            jc.z = (int16_t)((uint16_t)rnd() % 5), jc.vlim = 0;
+            ja = jc;
+            for (int16_t n = 0; n < 32; n++) {
+                int16_t k3 = rnd() & 3;
+                frac16 t = (r & 2) ? rnd() : (frac16)(jc.th[k3] + (rnd() & 0x7ff) - 1024);
+                cmp16(mc_jeita(&jc, t), ASM(mc_jeita)(&ja, t));
+                cmp16(jc.z, ja.z);
+                cmp16(jc.vlim, ja.vlim);
+            }
+        }
+        mc_jeita_t j1 = {{0, 3277, 14746, 19661}, 328, {0, 8192, 16384, 16384, 0}, {0, 27525, 27525, 26870, 0}, 0, 0}, j2 = j1;
+        TIME((j1.z = 0, sink = mc_jeita(&j1, 8000)), cc);
+        TIME((j2.z = 0, sink = ASM(mc_jeita)(&j2, 8000)), ca);
+    }
+    row("jeita", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;
