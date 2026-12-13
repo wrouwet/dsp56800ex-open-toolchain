@@ -9,6 +9,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -147,6 +148,18 @@ class TestAssembler(unittest.TestCase):
         # On the chip, OR.W X0,Y0 left the result in Y0: aaa = source.
         got = dsc_asm.encode("or.w X0,Y0", 0, literal, self.dec)
         self.assertEqual(got, [0x7AC9])
+
+    def test_label_defined_twice_is_an_error(self):
+        # The later definition used to win silently, so branches to the
+        # first one landed in other code.
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "dup.asm")
+            with open(src, "w") as f:
+                f.write("        .text\nf:\n        bra     x\nx:\n        rts\nx:\n        nop\n        rts\n")
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "dsc-as"), "-o",
+                                os.path.join(d, "dup.bin"), src], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("label x already defined at", r.stderr)
 
     def test_hello_asm_builds_to_baseline(self):
         ex = os.path.join(ROOT, "examples", "hello-asm")

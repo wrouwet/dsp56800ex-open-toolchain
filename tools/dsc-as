@@ -486,6 +486,16 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
         lookup = collections.ChainMap(symbols, symbols_prev)
         weak = set()                    # (file, name) declared .weak
         strong = set()                  # names with a normal definition
+        placed = {}                     # label -> where its strong definition is
+
+        def place(name, ln):
+            # A label defined twice (not .weak) is an error: the later one
+            # would silently win and branches would land in the wrong code.
+            if (ln.path, name) in weak:
+                return
+            if name in placed:
+                raise dsc_asm.AsmError(f"{ln.where()}: label {name} already defined at {placed[name]}")
+            placed[name] = ln.where()
 
         def define(name, value, path):
             # A .weak definition yields to a normal one, in either order.
@@ -566,6 +576,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
                         data.append(0)
                 m = re.match(r"^([A-Za-z_.][\w.]*):\s*(.*)$", text)
                 if m:
+                    place(m.group(1), ln)
                     symbols[m.group(1)] = xstart[section] + xoff[section] // 2
                     text = m.group(2).strip()
                     if not text:
@@ -609,6 +620,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10):
 
             m = re.match(r"^([A-Za-z_.][\w.]*):\s*(.*)$", text)
             if m:
+                place(m.group(1), ln)
                 define(m.group(1), pc, ln.path)
                 text = m.group(2).strip()
                 if not text:
