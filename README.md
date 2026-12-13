@@ -50,6 +50,22 @@ Prebuilt binaries: see the Releases page (Linux x86-64). From source:
 - `tests/ll/run_ll.py`: LLVM IR functions called from an assembly harness on
   the board.
 
+## Libraries
+
+`libs/` holds three DSP libraries, each function in C and in hand-written
+56800EX assembly, bit-exact with each other on the MC56F83000-EVK (see
+libs/README.md for the function lists, cycle counts and accuracy):
+
+- `libs/core` (`dsp_`, 57 functions): math, filters, PI/PID/PR and other
+  controllers, PLLs, ramps, transforms and modulation shared by both;
+- `libs/mclib` (`mc_`, 62): motor control: FOC pieces, observers, position
+  sensors, BLDC / stepper / SRM, field weakening, identification;
+- `libs/pclib` (`pc_`, 61): power conversion: PFC, DC-DC (LLC, DAB, PSFB,
+  ...), grid-tie and grid-forming inverters, MPPT, battery management.
+
+    cd libs && make host-test          # every function against double precision
+    cd libs/mclib && make board-test   # C vs asm on the board, cycles per call
+
 ## Documentation
 
 - [compiler/README.md](compiler/README.md): compiler status and design
