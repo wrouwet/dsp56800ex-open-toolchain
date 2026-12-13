@@ -2310,6 +2310,23 @@ typedef struct {
 frac16 mc_dcir(mc_dcir_t *c, frac16 v, frac16 i);
 frac16 mc_dcir_asm(mc_dcir_t *c, frac16 v, frac16 i);
 
+/* Supercapacitor state of energy and power capability (the usable-energy
+ * gauge of supercap backup and storage converters): the energy is C v^2
+ * / 2, usable down to vmin (the converter's lowest input), and the
+ * current limit caps the power at v imax:
+ *   v2  = sat16(sat32(2 v^2) >> 16),  e = sat16(v2 - vmin2),
+ *   soe = clamp(2 k e 2^sh, 0, 2^31 - 1) >> 16  (k 2^sh = 1 / (vmax^2 -
+ *         vmin^2) in the Q15 scale: 32767 = full),
+ *   plim = sat16(sat32(2 v imax) >> 16).  Returns soe.
+ * sh 0..3. Word offsets: 0 vmin2, 1 k, 2 sh, 3 imax, 4 plim. */
+typedef struct {
+    frac16 vmin2, k;
+    int16_t sh;
+    frac16 imax, plim;
+} mc_scap_t;
+frac16 mc_scap(mc_scap_t *c, frac16 v);
+frac16 mc_scap_asm(mc_scap_t *c, frac16 v);
+
 /* JEITA charge profile (the temperature zones of TI's and Microchip's Li-ion
  * chargers): cold, cool, normal, warm, hot (z 0 .. 4) split by th[0] <
  * th[1] < th[2] < th[3]; each zone has a charge current limit i[z] and a

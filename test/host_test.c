@@ -7407,6 +7407,45 @@ int main(void)
             tr[0] || !tr[2])
             fail = 1;
     }
+    /* scap: random inputs against the definition; then a 1 F bank (v / 60
+     * V: 48 V full, 12 V usable minimum, i / 50 A, imax 20 A) discharged at
+     * 400 W, 1 kHz calls: the gauge against the true usable energy
+     * fraction, and when the current limit starts to cut the power (v imax
+     * < 400 W, at 20 V). */
+    {
+        long bad = 0;
+        uint32_t s = 4848;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            mc_scap_t c = {(frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() & 3), (frac16)PLCG(), 0};
+            frac16 v = (frac16)PLCG();
+            if (r % 1000 == 7)
+                v = c.imax = -32768;
+            double v2 = floor(fmin(2147483647.0, 2.0 * v * v) / 65536), e = fmin(32767, fmax(-32768, v2 - c.vmin2));
+            double soe = floor(fmax(0, fmin(2147483647.0, 2.0 * c.k * e * (1 << c.sh))) / 65536);
+            double pl = floor(fmin(2147483647.0, fmax(-2147483648.0, 2.0 * v * c.imax)) / 65536);
+            int y = mc_scap(&c, v);
+            bad += y != soe || c.plim != pl;
+        }
+#undef PLCG
+        double vmx = 48.0 / 60, vmn = 12.0 / 60;
+        mc_scap_t c = {FRAC16(vmn * vmn), 0, 1, FRAC16(20.0 / 50), 0};
+        c.k = FRAC16(1 / (vmx * vmx - vmn * vmn) / 2);
+        double V = 48, werr = 0, vcut = 0;
+        for (int n = 0; n < 200000 && V > 12.5; n++) {
+            frac16 g = mc_scap(&c, FRAC16(V / 60));
+            double truth = (V * V - 144) / (48.0 * 48 - 144);
+            werr = fmax(werr, fabs(g / 32768.0 - truth));
+            double pav = c.plim / 32768.0 * 60 * 50, P = fmin(400, pav);
+            if (vcut == 0 && pav < 400)
+                vcut = V;
+            V -= P / V / 1.0 / 1000;               /* C dv/dt = -P / v */
+        }
+        printf("%-14s %ld mismatches (300k random); 1 F bank 48 -> 12 V at 400 W: gauge within %.4f of the usable energy, "
+               "power limited from %.2f V on (expected 20 V)\n", "scap", bad, werr, vcut);
+        if (bad || werr > 0.002 || fabs(vcut - 20) > 0.1)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

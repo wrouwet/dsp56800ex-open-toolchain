@@ -3192,6 +3192,22 @@ int main(void)
     row("vuf", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 512; r++) {
+            mc_scap_t kc = {rnd(), rnd(), (int16_t)(rnd() & 3), rnd(), 0}, ka;
+            frac16 v = rnd();
+            if (r == 7)
+                v = kc.imax = -32768;
+            ka = kc;
+            cmp16(mc_scap(&kc, v), ASM(mc_scap)(&ka, v));
+            cmp16(kc.plim, ka.plim);
+        }
+        mc_scap_t s1 = {1311, 17067, 1, 13107, 0}, s2 = s1;
+        TIME(sink = mc_scap(&s1, 20000), cc);
+        TIME(sink = ASM(mc_scap)(&s2, 20000), ca);
+    }
+    row("scap", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

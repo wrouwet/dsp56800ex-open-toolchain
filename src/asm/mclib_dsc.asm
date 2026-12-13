@@ -8437,6 +8437,36 @@ vu_c:
 vu_out:
         rts
 
+; frac16 mc_scap_asm(mc_scap_t *c, frac16 v)
+; mc_scap_t, word offsets: 0 vmin2, 1 k, 2 sh, 3 imax, 4 plim.
+mc_scap_asm:
+        lsra    R2
+        mpy     Y0,Y0,A
+        move.w  A,X0                    ; v2, saturated
+        move.w  X0,A
+        move.w  X:(R2),B                ; vmin2
+        sub     B,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R2+1),Y1             ; k
+        mpy     X0,Y1,A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asl     A
+        move.w  #32767,B
+        move.w  #$ffff,B0
+        cmp     B,A
+        tgt     B,A
+        clr     B
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,X0                   ; soe
+        move.w  X:(R2+3),Y1             ; imax
+        mpy     Y0,Y1,A
+        move.w  A,Y1                    ; plim, saturated
+        move.w  Y1,X:(R2+4)
+        move.w  X0,Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
