@@ -2705,6 +2705,36 @@ int main(void)
     row("cellbal", cc, ca, loop, bad - b0);
     b0 = bad;
     {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 lo = (frac16)(rnd() & 0x7fff), hi = (frac16)(rnd() & 0x7fff);
+            if (lo > hi) {
+                frac16 t = lo;
+                lo = hi, hi = t;
+            }
+            mc_hcc_t hc = {(frac16)(rnd() & 0x7fff), lo, hi, rnd(), (int16_t)((uint16_t)rnd() % 40 + 1), (int16_t)(rnd() & 31), 0,
+                           (int16_t)(rnd() & 31), (int16_t)(rnd() & 1)},
+                     ha;
+            if (r & 1)
+                hc.hb &= 0x3ff;
+            if ((r & 7) == 3)
+                hc.cnt = 32767, hc.ntgt = rnd();
+            hc.n = (int16_t)((uint16_t)rnd() % hc.nwin);
+            ha = hc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 ir = rnd(), i = (r & 2) ? rnd() : (frac16)(ir + (rnd() & 0x7ff) - 1024);
+                cmp16(mc_hcc(&hc, ir, i), ASM(mc_hcc)(&ha, ir, i));
+                cmp16(hc.hb, ha.hb);
+                cmp16(hc.n, ha.n);
+                cmp16(hc.cnt, ha.cnt);
+            }
+        }
+        mc_hcc_t h1 = {655, 66, 6554, 32767, 4000, 200, 3999, 180, 0}, h2 = h1;
+        TIME((h1.n = 3999, h1.s = 0, sink = mc_hcc(&h1, 9830, 8000)), cc);
+        TIME((h2.n = 3999, h2.s = 0, sink = ASM(mc_hcc)(&h2, 9830, 8000)), ca);
+    }
+    row("hcc", cc, ca, loop, bad - b0);
+    b0 = bad;
+    {
         mc_catch_t tc = {655, 3, 8, 0, 0, 0, 0, 0, 0}, ta = tc;
         for (int16_t i = 0; i < N; i++) {
             frac16 va = in3[i].a, vb = in3[i].b;

@@ -2165,6 +2165,25 @@ typedef struct {
 uint16_t mc_cellbal(mc_cellbal_t *c, const frac16 *v);
 uint16_t mc_cellbal_asm(mc_cellbal_t *c, const frac16 *v);
 
+/* Hysteresis (bang-bang) current control with a band that adapts to a
+ * target switching frequency (adaptive-band hysteresis control of VSI
+ * and active-filter legs, SRM and stepper chopping). One call per
+ * sample per leg, returns the switch state:
+ *   e = sat16(iref - i);  s 0 and e > hb: s = 1, cnt = min(cnt + 1,
+ *       32767) (turn-ons);  s 1 and e < -hb: s = 0;
+ *   n += 1; n >= nwin (end of a window): hb = clamp(floor((hb 2^16
+ *       + 2 k sat16(cnt - ntgt)) / 2^16), hmin, hmax)  (hmax first),
+ *       cnt = 0, n = 0.
+ * ntgt is the wanted number of switching periods per window; the band
+ * moves k d / 2^15 LSB per window (k 32767: d LSB). 0 <= n < nwin. Word
+ * offsets: 0 hb, 1 hmin, 2 hmax, 3 k, 4 nwin, 5 ntgt, 6 n, 7 cnt, 8 s. */
+typedef struct {
+    frac16 hb, hmin, hmax, k;
+    int16_t nwin, ntgt, n, cnt, s;
+} mc_hcc_t;
+int16_t mc_hcc(mc_hcc_t *c, frac16 iref, frac16 i);
+int16_t mc_hcc_asm(mc_hcc_t *c, frac16 iref, frac16 i);
+
 /* Current sharing for an interleaved converter with n = 2^ln phases
  * (ln 0..2; interleaved PFC and buck/boost stages, as in TI's interleaved
  * PFC): each phase's duty is the common duty d trimmed by its current

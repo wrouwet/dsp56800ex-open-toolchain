@@ -7281,6 +7281,61 @@ cb_done:
         move.w  X:(R2+5),Y0
         rts
 
+; int16_t mc_hcc_asm(mc_hcc_t *c, frac16 iref, frac16 i)
+; mc_hcc_t, word offsets: 0 hb, 1 hmin, 2 hmax, 3 k, 4 nwin, 5 ntgt,
+; 6 n, 7 cnt, 8 s. The band update and its clamp run in 36 bits.
+mc_hcc_asm:
+        lsra    R2
+        move.w  Y0,A
+        sub     Y1,A
+        move.w  A,X0                    ; e, saturated
+        move.w  X:(R2),B                ; hb
+        move.w  X:(R2+8),A              ; s
+        tst     A
+        bne     hcc_on
+        cmp.w   X0,B
+        bge     hcc_n                   ; e <= hb
+        move.w  #1,X:(R2+8)
+        move.w  X:(R2+7),Y0             ; cnt
+        cmp.w   #32767,Y0
+        beq     hcc_n
+        inc.w   Y0
+        move.w  Y0,X:(R2+7)
+        bra     hcc_n
+hcc_on:
+        neg     B                       ; -hb
+        cmp.w   X0,B
+        ble     hcc_n                   ; e >= -hb
+        move.w  #0,X:(R2+8)
+hcc_n:
+        move.w  X:(R2+6),Y0
+        inc.w   Y0                      ; n + 1
+        move.w  X:(R2+4),B              ; nwin
+        cmp.w   Y0,B
+        bgt     hcc_st
+        move.w  X:(R2+7),A              ; cnt
+        move.w  X:(R2+5),B              ; ntgt
+        sub     B,A
+        move.w  A,Y0                    ; cnt - ntgt, saturated
+        move.w  X:(R2+3),Y1             ; k
+        mpy     Y0,Y1,A
+        move.w  X:(R2),B
+        add     B,A                     ; hb 2^16 + 2 k d
+        move.w  X:(R2+2),B              ; hmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+1),B              ; hmin
+        cmp     B,A
+        tlt     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2)
+        clr.w   Y0
+        move.w  Y0,X:(R2+7)             ; cnt = 0, n = 0
+hcc_st:
+        move.w  Y0,X:(R2+6)
+        move.w  X:(R2+8),Y0
+        rts
+
 ; frac16 mc_lclad_asm(mc_lclad_t *a, frac16 uref, frac16 vc)
 ; mc_lclad_t, word offsets: 0 kc, 1 kd, 2 sh, 3 vprev, 4 icf (long).
 ; The Q12 products are the fractional products shifted left three times
@@ -7622,7 +7677,7 @@ mp_ab:
         clr.w   Y0
         clr.w   Y1
         tst.w   X0
-        beq     mp_ret
+        beq     mpc_ret
         cmp.w   #1,X0
         bne     mp_n4
         move.w  X:(R2+10),Y0
@@ -7638,19 +7693,19 @@ mp_n2:
         move.w  X:(R2+11),Y0
         move.w  X:(R2+12),Y1
         cmp.w   #2,X0
-        beq     mp_ret
+        beq     mpc_ret
         cmp.w   #6,X0
         beq     mp_negb
         move.w  Y0,A
         neg     A
         move.w  A1,Y0
         cmp.w   #3,X0
-        beq     mp_ret
+        beq     mpc_ret
 mp_negb:
         move.w  Y1,A
         neg     A
         move.w  A1,Y1
-mp_ret:
+mpc_ret:
         rts
 ; A = (x - floor(kr x / 2^15) - floor(kv e / 2^15)) 2^16, x in X0, e in
 ; Y1; uses Y0, B.

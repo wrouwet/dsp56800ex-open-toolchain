@@ -6161,6 +6161,69 @@ int main(void)
         if (bad || calls < 0 || spread > 0.010 + 0.0002 * 1.2 + 0.0002 || maxsel > 4 || adj || low)
             fail = 1;
     }
+    /* hcc: random inputs against the definition; then a half bridge
+     * into R-L with a 50 Hz back EMF, sampled at 200 kHz, iref 0.3 sin,
+     * target 10 kHz (ntgt 200 per 20 ms window), k 32767 (the band moves d LSB per window), band 0.002 .. 0.2
+     * starting at 0.02. Three plants: base (+-V / L = 0.01 per sample),
+     * twice the inductance, 1.5 times the bus voltage, and the same with a fixed band. After 0.9 s the
+     * switching frequency must be within 3 % of 10 kHz in each. */
+    {
+        long bad = 0;
+        uint32_t s = 1990;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int lo = PLCG() & 0x7fff, hi = PLCG() & 0x7fff;
+            if (lo > hi) {
+                int t = lo;
+                lo = hi, hi = t;
+            }
+            mc_hcc_t c = {(frac16)(PLCG() & 0x7fff), (frac16)lo, (frac16)hi, (frac16)PLCG(), (int16_t)(PLCG() % 40 + 1),
+                          (int16_t)(PLCG() & 31), 0, (int16_t)(PLCG() & 31), (int16_t)(PLCG() & 1)};
+            if (r & 1)
+                c.hb &= 0x3ff;
+            if ((r & 7) == 3)
+                c.cnt = 32767, c.ntgt = (int16_t)PLCG();
+            c.n = (int16_t)(PLCG() % c.nwin);
+            for (int n = 0; n < 100; n++) {
+                frac16 ir = (frac16)PLCG(), i = (frac16)((r & 2) ? PLCG() : ir + (PLCG() & 0x7ff) - 1024);
+                double e = fmin(32767, fmax(-32768, (double)ir - i));
+                int st = c.s, cnt = c.cnt, hb = c.hb, nn = c.n + 1;
+                if (!st) {
+                    if (e > hb)
+                        st = 1, cnt = cnt < 32767 ? cnt + 1 : 32767;
+                } else if (e < -hb)
+                    st = 0;
+                if (nn >= c.nwin) {
+                    double d = fmin(32767, fmax(-32768, (double)cnt - c.ntgt));
+                    double h = fmax(c.hmin * 65536.0, fmin(c.hmax * 65536.0, hb * 65536.0 + 2.0 * c.k * d));
+                    hb = (int)floor(h / 65536), cnt = 0, nn = 0;
+                }
+                int y = mc_hcc(&c, ir, i);
+                bad += y != st || c.s != st || c.cnt != cnt || c.hb != hb || c.n != nn;
+            }
+        }
+#undef PLCG
+        double fsw[6], band[6], rip[6];
+        for (int pl = 0; pl < 6; pl++) {
+            double a = pl % 3 == 1 ? 0.005 : pl % 3 == 2 ? 0.015 : 0.01, i = 0, emax = 0;
+            mc_hcc_t c = {FRAC16(0.02), FRAC16(0.002), FRAC16(0.2), pl < 3 ? 32767 : 0, 4000, 200, 0, 0, 0};
+            int on = 0;
+            for (int n = 0; n < 200000; n++) {
+                double t = n / 200000.0, ir = 0.3 * sin(2 * M_PI * 50 * t), bemf = 0.4 * sin(2 * M_PI * 50 * t + 0.2);
+                int prev = c.s, sw = mc_hcc(&c, FRAC16(ir), FRAC16(i));
+                on += n >= 180000 && sw && !prev;
+                if (n >= 180000)
+                    emax = fmax(emax, fabs(ir - i));
+                i += (sw ? a : -a) - a * bemf - 0.001 * i;   /* V = 1, e and R scaled to it */
+            }
+            fsw[pl] = on / 0.1, band[pl] = c.hb / 32768.0, rip[pl] = emax;
+        }
+        printf("%-14s %ld mismatches (300k random); half bridge at 200 kHz, target 10 kHz: %.0f / %.0f / %.0f Hz (base, 2 L, "
+               "1.5 V) with bands %.4f / %.4f / %.4f, worst error %.3f / %.3f / %.3f; fixed band 0.02: %.0f / %.0f / %.0f Hz\n", "hcc", bad, fsw[0], fsw[1], fsw[2],
+               band[0], band[1], band[2], rip[0], rip[1], rip[2], fsw[3], fsw[4], fsw[5]);
+        if (bad || fabs(fsw[0] - 10000) > 300 || fabs(fsw[1] - 10000) > 300 || fabs(fsw[2] - 10000) > 300)
+            fail = 1;
+    }
     /* ilbal: random inputs against the definition in double; then four
      * phases with gains 0.8, 0.9, 1.1, 1.2 (first-order current response
      * to the duty): the spread of the currents must shrink by

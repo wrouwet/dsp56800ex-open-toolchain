@@ -2,7 +2,8 @@
  * dead-time compensation, three-level neutral-point balancing, minimum
  * pulse elimination, single-shunt sensing, PWM frequency dithering,
  * Vienna rectifier modulation, PWM speed-command input, hybrid LED dimming,
- * sigma-delta duty dithering, triac phase-angle control (see mclib.h). */
+ * sigma-delta duty dithering, triac phase-angle control, adaptive-band
+ * hysteresis current control (see mclib.h). */
 #include "mc_internal.h"
 
 static frac16 neg_sum(frac16 x, frac16 y)
@@ -283,4 +284,30 @@ int16_t mc_triac(mc_triac_t *t, frac16 v)
     int32_t e = (int32_t)t->tfire + t->tg;
     t->g = cnt >= t->tfire && cnt < e && t->thalf > e;
     return t->g;
+}
+
+int16_t mc_hcc(mc_hcc_t *c, frac16 iref, frac16 i)
+{
+    int32_t e = (int32_t)iref - i;
+    e = e > 32767 ? 32767 : e < -32768 ? -32768 : e;
+    if (!c->s) {
+        if (e > c->hb) {
+            c->s = 1;
+            c->cnt = c->cnt < 32767 ? c->cnt + 1 : 32767;
+        }
+    } else if (e < -(int32_t)c->hb)
+        c->s = 0;
+    int16_t n = c->n + 1;
+    if (n >= c->nwin) {
+        int32_t d = (int32_t)c->cnt - c->ntgt;
+        d = d > 32767 ? 32767 : d < -32768 ? -32768 : d;
+        int64_t h = ((int64_t)c->hb << 16) + 2 * (int64_t)c->k * d, hi = (int64_t)c->hmax << 16, lo = (int64_t)c->hmin << 16;
+        h = h > hi ? hi : h;
+        h = h < lo ? lo : h;
+        c->hb = (frac16)(h >> 16);
+        c->cnt = 0;
+        n = 0;
+    }
+    c->n = n;
+    return c->s;
 }
