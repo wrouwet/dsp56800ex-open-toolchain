@@ -9,6 +9,11 @@
 #include <stdlib.h>
 #include "dsp.h"
 
+static int cmp_i16(const void *a, const void *b)
+{
+    return *(const int16_t *)a - *(const int16_t *)b;
+}
+
 static __attribute__((unused)) double q(int v) { return v / 32768.0; }
 static __attribute__((unused)) int fail;
 
@@ -2297,6 +2302,52 @@ int main(void)
             }
         }
         printf("%-14s exact (floor of the window mean), sh 0..15\n", "mavg");
+    }
+    /* median: random window lengths (1 .. 31, even ones too), inputs
+     * with long runs of equal values and the extremes, against a sort of
+     * the window each sample (srt must equal it); then a 0.5 sine with
+     * full-scale spikes (single ones every 37 samples, a pair every 101:
+     * at most two in a window), n 5: no spike gets through (output
+     * within 0.04 of the sine two samples back, the slope over the
+     * ranks two spikes shift the pick by). */
+    {
+        long bad = 0;
+        uint32_t s = 9917;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 400; r++) {
+            int16_t n = (int16_t)(1 + PLCG() % 31), buf[31], srt[31], ref[31];
+            int16_t v0 = (int16_t)PLCG();
+            for (int k = 0; k < n; k++)
+                buf[k] = srt[k] = v0;
+            dsp_median_t m = {buf, srt, n, (int16_t)(PLCG() % n)};
+            for (int k = 0; k < 800; k++) {
+                int q = PLCG();
+                frac16 x = (r & 3) == 1 ? (frac16)(q % 5 - 2) : (q & 31) == 3 ? -32768 : (q & 31) == 4 ? 32767
+                                                                                         : (frac16)PLCG();
+                int y = dsp_median(&m, x);
+                memcpy(ref, buf, n * sizeof ref[0]);
+                qsort(ref, n, sizeof ref[0], cmp_i16);
+                bad += y != ref[n >> 1] || memcmp(ref, srt, n * sizeof ref[0]) != 0;
+            }
+        }
+#undef PLCG
+        int16_t buf[5], srt[5];
+        for (int k = 0; k < 5; k++)
+            buf[k] = srt[k] = 0;
+        dsp_median_t m = {buf, srt, 5, 0};
+        double worst = 0;
+        for (int k = 0; k < 20000; k++) {
+            double v = 0.5 * sin(2 * M_PI * k / 200);
+            frac16 x = k % 37 == 0 || k % 101 < 2 ? (k & 1 ? 32767 : -32768) : FRAC16(v);
+            int y = dsp_median(&m, x);
+            if (k > 10)
+                worst = fmax(worst, fabs(y / 32768.0 - 0.5 * sin(2 * M_PI * (k - 2) / 200)));
+        }
+        printf("%-14s %ld mismatches (320k random, n 1 .. 31); sine with full-scale spikes and spike pairs, n 5: "
+               "worst error "
+               "%.4f\n", "median", bad, worst);
+        if (bad || worst > 0.04)
+            fail = 1;
     }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;

@@ -489,6 +489,25 @@ typedef struct {
 frac16 dsp_fir(dsp_fir_t *f, frac16 x);
 frac16 dsp_fir_asm(dsp_fir_t *f, frac16 x);
 
+/* Running median of the last n samples (spike rejection for ADC inputs:
+ * one bad conversion, a switching edge or an EMI burst shorter than n / 2
+ * samples is removed, where a low-pass would smear it). buf holds the
+ * samples in arrival order (circular, idx the oldest), srt the same
+ * values sorted; per call the oldest value leaves srt and x is inserted
+ * in its place, moving at most the entries between them:
+ *   old = buf[idx], buf[idx] = x, idx = (idx + 1) mod n,
+ *   srt: one entry equal to old replaced by x, kept ascending,
+ *   returns srt[n >> 1].
+ * n 1 .. 32767, odd for a true median. Start with buf and srt filled with
+ * one value (0, or the first sample). Word offsets: 0 buf (long), 2 srt
+ * (long), 4 n, 5 idx. */
+typedef struct {
+    frac16 *buf, *srt;
+    int16_t n, idx;
+} dsp_median_t;
+frac16 dsp_median(dsp_median_t *m, frac16 x);
+frac16 dsp_median_asm(dsp_median_t *m, frac16 x);
+
 /* Goertzel single-bin DFT (harmonic measurement, grid impedance and
  * frequency-response analysis; TI DigitalPower SFRA-style tools). Start
  * with s1 = s2 = 0, call dsp_goertzel per sample, dsp_goertzel_get after N:

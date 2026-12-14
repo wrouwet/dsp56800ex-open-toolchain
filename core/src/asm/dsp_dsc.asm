@@ -3108,3 +3108,81 @@ tj_stage:
         adda    #1,R0
         adda    #2,R1
         rts
+
+; frac16 dsp_median_asm(dsp_median_t *m, frac16 x)
+; dsp_median_t, word offsets: 0 buf (long), 2 srt (long), 4 n, 5 idx.
+; x in Y0 (and at bit 16 of A for the compares), old in Y1, i in X0;
+; R1 walks srt.
+dsp_median_asm:
+        lsra    R2
+        move.l  X:(R2),R0
+        lsra    R0                      ; buf
+        move.w  X:(R2+5),X0
+        move.w  X0,N                    ; idx
+        move.w  X:(R0+N),Y1             ; old
+        move.w  Y0,X:(R0+N)             ; buf[idx] = x
+        move.w  X:(R2+5),A
+        move.w  #1,B
+        add     B,A
+        move.w  X:(R2+4),B              ; n
+        cmp     B,A
+        blt     med_idx
+        clr     A
+med_idx:
+        move.w  A1,X:(R2+5)             ; idx + 1, mod n
+        move.l  X:(R2+2),R1
+        lsra    R1                      ; srt
+        move.w  #-1,X0
+med_find:
+        inc.w   X0
+        move.w  X:(R1)+,A
+        cmp     Y1,A
+        bne     med_find                ; X0 = i, R1 = &s[i + 1]
+        move.w  Y0,A                    ; x
+        move.w  Y1,B
+        cmp     B,A
+        ble     med_down
+        move.w  X:(R2+4),B
+        sub     X0,B
+        move.w  B,Y1
+        dec.w   Y1                      ; n - 1 - i
+med_up:
+        tst.w   Y1
+        beq     med_put1
+        move.w  X:(R1)+,B               ; s[i + 1]
+        cmp     A,B
+        bge     med_put2
+        move.w  B,X:(R1-2)              ; s[i] = s[i + 1], i + 1
+        dec.w   Y1
+        bra     med_up
+med_down:
+        move.w  X:(R1)-,B
+        move.w  X:(R1)-,B               ; R1 = &s[i - 1]
+med_dn:
+        tst.w   X0
+        beq     med_put0
+        move.w  X:(R1)-,B               ; s[i - 1]
+        cmp     A,B
+        ble     med_put3
+        move.w  B,X:(R1+2)              ; s[i] = s[i - 1], i - 1
+        dec.w   X0
+        bra     med_dn
+med_put0:
+        move.w  Y0,X:(R1+1)
+        bra     med_ret
+med_put1:
+        move.w  Y0,X:(R1-1)
+        bra     med_ret
+med_put2:
+        move.w  Y0,X:(R1-2)
+        bra     med_ret
+med_put3:
+        move.w  Y0,X:(R1+2)
+med_ret:
+        move.l  X:(R2+2),R1
+        lsra    R1
+        move.w  X:(R2+4),X0
+        lsr.w   X0
+        move.w  X0,N
+        move.w  X:(R1+N),Y0             ; srt[n >> 1]
+        rts
