@@ -162,3 +162,26 @@ float mc_smo_f32(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i)
     float eb = smo_axis(&o->iest.beta, &o->z.beta, &o->e.beta, o, v->beta, i->beta);
     return dsp_atan2_f32(-ea, eb);
 }
+
+float mc_fid_f32(mc_fid_f32_t *f, float w, float t)
+{
+    int16_t s = 0;
+    float p;
+    if (w > f->wmin) {
+        p = f->kb * w + f->tc;
+        s = 1;
+    } else if (w < -f->wmin) {
+        p = f->kb * w - f->tc;
+        s = -1;
+    } else
+        p = f->kb * w;
+    float e = t - p;
+    f->e = e;
+    if (s) {
+        float de = f->mc * e;
+        f->tc = s > 0 ? f->tc + de : f->tc - de;
+        float g = f->mk * e;
+        f->kb = g * w + f->kb;
+    }
+    return e;
+}

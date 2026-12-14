@@ -111,6 +111,42 @@ int main(void)
         printf("sfra gain within %.3f %%, phase within %.3f deg; phasor radius within %.2g\n", wg * 100, wp, rad);
     }
 
+    {
+        /* fid: t = 0.1 sign(w) + 0.3 w with 0.02 noise, speeds +-0.2 ..
+         * +-0.8 held 500 samples, 32 sweeps: tc within 2 %, kb within 1 %; the
+         * stiction band learns nothing */
+        mc_fid_f32_t f = {0, 0, 2.5e-4f, 1e-3f, 0.05f, 0};
+        static const float sp[8] = {0.2f, -0.6f, 0.8f, -0.4f, 0.4f, -0.8f, 0.6f, -0.2f};
+        for (int sw = 0; sw < 32; sw++)
+            for (int k = 0; k < 8; k++) {
+                float w = sp[(k + sw) & 7];
+                for (int n = 0; n < 500; n++)
+                    mc_fid_f32(&f, w, (float)(0.1 * (w > 0 ? 1 : -1) + 0.3 * w + 0.02 * (urand(0, 1) - 0.5)));
+            }
+        mc_fid_f32_t g = f;
+        for (int n = 0; n < 1000; n++)
+            mc_fid_f32(&g, (float)urand(-0.05, 0.05), (float)urand(-1, 1));
+        check("fid tc", f.tc, 0.1, 0.002);
+        check("fid kb", f.kb, 0.3, 0.003);
+        check("fid band", g.tc - f.tc + g.kb - f.kb, 0, 0);
+        printf("fid tc %.4f kb %.4f\n", f.tc, f.kb);
+        /* avp: vnom 1.0, rll 0.002 (V per A), k 0.1, window 0.9 .. 1.05,
+         * slew 1 mV per call: a load step to 40 A settles at 0.92, never
+         * moving more than the slew; -100 A stops at vmax */
+        pc_avp_f32_t a = {1.0f, 0.002f, 0.1f, 0.9f, 1.05f, 0.001f, 1.0f, 0.0f};
+        float prev = a.v, maxstep = 0;
+        for (int n = 0; n < 2000; n++) {
+            float v = pc_avp_f32(&a, 40.0f);
+            maxstep = fabsf(v - prev) > maxstep ? fabsf(v - prev) : maxstep;
+            prev = v;
+        }
+        check("avp settled", a.v, 0.92, 1e-6);
+        check("avp slew", maxstep, 0.001, 1e-6);
+        for (int n = 0; n < 2000; n++)
+            pc_avp_f32(&a, -100.0f);
+        check("avp vmax", a.v, 1.05, 1e-6);
+    }
+
     /* filters against double */
     float x[64], y[64], h[7] = {0.05f, -0.1f, 0.3f, 0.5f, 0.3f, -0.1f, 0.05f}, z[6] = {0};
     for (int i = 0; i < 64; i++)

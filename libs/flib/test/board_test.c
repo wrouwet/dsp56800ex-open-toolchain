@@ -444,6 +444,29 @@ int main(void)
         TIME(sink = pc_sfra_f32(&f, xa[i_], xb[i_]), t);
         row("sfra", t, t, loop, bad - b0);
     }
+    {
+        mc_fid_f32_t f = {0.05f, 0.2f, 0.01f, 0.02f, 0.1f, 0}, fa = f;
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            /* w spans the band and both signs */
+            cmpf(mc_fid_f32(&f, xa[i] * 0.5f, xb[i]), mc_fid_f32(&fa, xa[i] * 0.5f, xb[i]));
+            cmpf(f.tc, fa.tc);
+            cmpf(f.kb, fa.kb);
+        }
+        TIME(sink = mc_fid_f32(&f, xa[i_], xb[i_]), t);
+        row("fid", t, t, loop, bad - b0);
+    }
+    {
+        pc_avp_f32_t a = {1.0f, 0.1f, 0.2f, 0.85f, 1.1f, 0.01f, 1.0f, 0.0f}, aa = a;
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            float io = (i & 7) < 4 ? xa[i] * 2.0f : 3.0f;
+            cmpf(pc_avp_f32(&a, io), pc_avp_f32(&aa, io));
+            cmpf(a.il, aa.il);
+        }
+        TIME(sink = pc_avp_f32(&a, xa[i_]), t);
+        row("avp", t, t, loop, bad - b0);
+    }
 
     b0 = bad;
     for (int16_t n = 0; n <= N; n += 7)

@@ -201,6 +201,20 @@ typedef struct {
 float mc_smo_f32(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i);
 float mc_smo_f32_asm(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i);
 
+/* Friction identification (mclib's mc_fid in float): an LMS fit of the
+ * steady-speed torque t = tc sign(w) + kb w (Coulomb plus viscous):
+ *   p = kb w + tc (w > wmin), kb w - tc (w < -wmin), kb w (else),
+ *   e = t - p (also stored); outside the band: tc = tc + mc e (w > 0)
+ *   or tc - mc e (w < 0), kb = (mk e) w + kb. Returns e. Vary the speed
+ * over both signs: at one speed only tc + kb |w| is observable. C only
+ * (the compiler's EFPU code beats hand-written). */
+typedef struct {
+    float tc, kb;               /* the estimates */
+    float mc, mk, wmin;         /* step sizes, stiction band */
+    float e;
+} mc_fid_f32_t;
+float mc_fid_f32(mc_fid_f32_t *f, float w, float t);
+
 /* MTPA for an interior PMSM: id = k - sqrt(k^2 + iq^2), k = psi / (2 (Lq - Ld)). */
 float mc_mtpa_f32(float k, float iq);
 float mc_mtpa_f32_asm(float k, float iq);
@@ -280,5 +294,15 @@ typedef struct { float gain, phase; } pc_sfra_f32_res_t;
 void pc_sfra_f32_start(pc_sfra_f32_t *f, float w, float amp, int16_t nskip, int16_t n);
 float pc_sfra_f32(pc_sfra_f32_t *f, float x1, float x2);
 void pc_sfra_f32_get(const pc_sfra_f32_t *f, pc_sfra_f32_res_t *r);
+
+/* Adaptive voltage positioning (pclib's pc_avp in float): the output
+ * current low-passed, il = k (io - il) + il; t = clamp(vnom - rll il,
+ * vmin, vmax); v = v + clamp(t - v, -slew, slew); returns v. vmin <=
+ * vmax, slew > 0. C only (hand-written EFPU code is no shorter). */
+typedef struct {
+    float vnom, rll, k, vmin, vmax, slew;
+    float v, il;                /* state */
+} pc_avp_f32_t;
+float pc_avp_f32(pc_avp_f32_t *a, float io);
 
 #endif

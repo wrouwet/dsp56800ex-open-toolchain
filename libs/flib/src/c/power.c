@@ -124,3 +124,13 @@ void pc_sfra_f32_get(const pc_sfra_f32_t *f, pc_sfra_f32_res_t *r)
         ph = ph + 2.0f * F32_PI;
     r->phase = ph;
 }
+
+float pc_avp_f32(pc_avp_f32_t *a, float io)
+{
+    a->il = a->k * (io - a->il) + a->il;
+    float dr = a->rll * a->il;
+    float t = clamp_(a->vnom - dr, a->vmin, a->vmax);
+    float d = clamp_(t - a->v, -a->slew, a->slew);
+    a->v = a->v + d;
+    return a->v;
+}
