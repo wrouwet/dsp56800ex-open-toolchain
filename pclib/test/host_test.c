@@ -3657,6 +3657,105 @@ int main(void)
         if (bad || fabs(e - 0.8) > 0.01 || h.n != 39 || !small || hr.soh != 32767 || hr.n != 0)
             fail = 1;
     }
+    /* sfra: random states and inputs against the definition (dsp_sincos,
+     * dsp_sqrt and dsp_atan2's own results as references), sums at the
+     * saturation limits; then a first-order low-pass plant y = a y + (1 -
+     * a) u, a = 0.9, u = injection + 0.05 random, y read with +-0.02
+     * noise: x1 = u, x2 = y at 6 frequencies, 4 periods of settling and
+     * 8192 samples (whole periods) measured: gain within 1 % and phase
+     * within 1 degree of H. */
+    {
+        long bad = 0;
+        uint32_t s = 4441;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define R32() ((int32_t)((uint32_t)PLCG() << 16 ^ (uint32_t)PLCG() << 1 ^ (uint32_t)PLCG()))
+        for (int r = 0; r < 3000; r++) {
+            pc_sfra_t f = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 16),
+                           (int16_t)(PLCG() % 20), (int16_t)(PLCG() % 100), 0, (int16_t)((r & 15) == 7), {0, 0},
+                           R32(), R32(), R32(), R32()};
+            f.cnt = (int16_t)(PLCG() % 30);
+            if ((r & 7) == 3)
+                f.s1 = 2147483647 - (PLCG() & 0xffff), f.c2 = -2147483647 + (PLCG() & 0xffff);
+            for (int n = 0; n < 100; n++) {
+                frac16 x1 = (frac16)PLCG(), x2 = (frac16)PLCG();
+                if ((n & 15) == 5)
+                    x1 = x2 = -32768;
+                pc_sfra_t g = f;
+                int want = 0;
+                if (!g.done) {
+                    dsp_sincos(g.th, &g.sc);
+                    want = (int)floor((double)g.amp * g.sc.sin / 32768);
+                    if (g.cnt >= g.nskip) {
+#define ACC(a, x, w) a = (frac32)fmin(2147483647.0, fmax(-2147483648.0, (double)a + floor(2.0 * x * w / ldexp(1, g.sh))))
+                        ACC(g.s1, x1, g.sc.sin);
+                        ACC(g.c1, x1, g.sc.cos);
+                        ACC(g.s2, x2, g.sc.sin);
+                        ACC(g.c2, x2, g.sc.cos);
+#undef ACC
+                    }
+                    if (++g.cnt == g.nskip + g.n)
+                        g.done = 1;
+                    g.th = (frac16)(uint16_t)(g.th + g.dth);
+                }
+                int y = pc_sfra(&f, x1, x2);
+                bad += y != want || memcmp(&f, &g, sizeof f) != 0;
+            }
+            /* the result */
+            pc_sfra_res_t res;
+            if ((r & 31) == 9)
+                f.s1 = f.c1 = f.s2 = f.c2 = 0;
+            if ((r & 31) == 13)
+                f.s1 = -2147483647 - 1;
+            pc_sfra_get(&f, &res);
+            double v[4] = {f.s1, f.c1, f.s2, f.c2}, mx = 0;
+            for (int i = 0; i < 4; i++)
+                mx = fmax(mx, fabs(v[i]));
+            int k = 0;
+            if (mx == 0)
+                bad += res.m1 || res.m2 || res.ph || res.k;
+            else {
+                while (mx * ldexp(1, k) >= 1 << 30)
+                    k--;
+                while (mx * ldexp(1, k) < 1 << 29)
+                    k++;
+                int h[4];
+                for (int i = 0; i < 4; i++)
+                    h[i] = (int)floor(v[i] * ldexp(1, k) / 65536);
+                int m1 = dsp_sqrt(2 * (h[0] * h[0] + h[1] * h[1])), m2 = dsp_sqrt(2 * (h[2] * h[2] + h[3] * h[3]));
+                int ph = (int16_t)(uint16_t)(dsp_atan2((frac16)h[3], (frac16)h[2]) - dsp_atan2((frac16)h[1], (frac16)h[0]));
+                bad += res.m1 != m1 || res.m2 != m2 || res.ph != ph || res.k != k;
+            }
+        }
+#undef R32
+        double wg = 0, wp = 0;
+        for (int fi = 0; fi < 6; fi++) {
+            static const int dths[6] = {128, 256, 512, 1024, 2048, 4096};    /* fs / 512 .. fs / 16 */
+            int dth = dths[fi], per = 65536 / dth;
+            pc_sfra_t f = {0, (frac16)dth, FRAC16(0.2), 0, (int16_t)(4 * per), 8192, 0, 0, {0, 0},
+                           0, 0, 0, 0};
+            while ((1 << f.sh) < f.n)
+                f.sh++;
+            double yv = 0;
+            frac16 d = 0;
+            while (!f.done) {
+                double u = d / 32768.0 + 0.05 * (PLCG() / 32768.0 - 0.5);
+                yv = 0.9 * yv + 0.1 * u;
+                double yn = yv + 0.02 * (PLCG() / 32768.0 - 0.5);
+                d = pc_sfra(&f, FRAC16(u), FRAC16(yn));
+            }
+            pc_sfra_res_t res;
+            pc_sfra_get(&f, &res);
+            double complex z = cexp(I * M_PI * dth / 32768.0), H = 0.1 * z / (z - 0.9);
+            double g = (double)res.m2 / res.m1, ph = res.ph * 180.0 / 32768;
+            wg = fmax(wg, fabs(g / cabs(H) - 1));
+            wp = fmax(wp, fabs(ph - carg(H) * 180 / M_PI));
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random, 3000 results); first-order plant, 6 frequencies fs/512 .. fs/16 "
+               "with noise: gain within %.3f %%, phase within %.3f deg\n", "sfra", bad, wg * 100, wp);
+        if (bad || wg > 0.01 || wp > 1)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

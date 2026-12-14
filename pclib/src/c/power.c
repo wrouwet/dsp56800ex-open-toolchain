@@ -1,7 +1,8 @@
 /* pc_pmeas, pc_pmeas_get, pc_thd, pc_droop, pc_cccv, pc_prechg, pc_lclad, pc_soc,
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
- * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh
+ * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
+ * pc_sfra
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -646,4 +647,63 @@ frac16 pc_soh(pc_soh_t *h, frac16 i, int16_t rest, frac16 s)
     }
     h->q = 0;
     return h->soh;
+}
+
+static frac32 sfra_acc(frac32 acc, frac16 x, frac16 w, int16_t sh)
+{
+    int64_t v = (int64_t)acc + ((2 * (int64_t)x * w) >> sh);
+    return (frac32)(v > 2147483647 ? 2147483647 : v < -2147483647 - 1 ? -2147483647 - 1 : v);
+}
+
+frac16 pc_sfra(pc_sfra_t *s, frac16 x1, frac16 x2)
+{
+    if (s->done)
+        return 0;
+    dsp_sincos(s->th, &s->sc);
+    frac16 d = (frac16)(((int32_t)s->amp * s->sc.sin) >> 15);
+    if (s->cnt >= s->nskip) {
+        s->s1 = sfra_acc(s->s1, x1, s->sc.sin, s->sh);
+        s->c1 = sfra_acc(s->c1, x1, s->sc.cos, s->sh);
+        s->s2 = sfra_acc(s->s2, x2, s->sc.sin, s->sh);
+        s->c2 = sfra_acc(s->c2, x2, s->sc.cos, s->sh);
+    }
+    if (++s->cnt == s->nskip + s->n)
+        s->done = 1;
+    s->th = (frac16)(uint16_t)((uint16_t)s->th + (uint16_t)s->dth);
+    return d;
+}
+
+static frac16 sfra_hi(frac32 v, int16_t k)
+{
+    int32_t w = k >= 0 ? (int32_t)((uint32_t)v << k) : v >> -k;
+    return (frac16)(w >> 16);
+}
+
+void pc_sfra_get(const pc_sfra_t *s, pc_sfra_res_t *r)
+{
+    const frac32 v[4] = {s->s1, s->c1, s->s2, s->c2};
+    uint32_t m = 0;
+    for (int16_t i = 0; i < 4; i++) {
+        uint32_t a = v[i] < 0 ? 0u - (uint32_t)v[i] : (uint32_t)v[i];
+        if (a > m)
+            m = a;
+    }
+    int16_t k = 0;
+    if (m == 0) {
+        r->m1 = r->m2 = r->ph = r->k = 0;
+        return;
+    }
+    while (m >= (uint32_t)1 << 30) {
+        m >>= 1;
+        k--;
+    }
+    while (m < (uint32_t)1 << 29) {
+        m <<= 1;
+        k++;
+    }
+    frac16 hs1 = sfra_hi(v[0], k), hc1 = sfra_hi(v[1], k), hs2 = sfra_hi(v[2], k), hc2 = sfra_hi(v[3], k);
+    r->m1 = dsp_sqrt(2 * ((int32_t)hs1 * hs1 + (int32_t)hc1 * hc1));
+    r->m2 = dsp_sqrt(2 * ((int32_t)hs2 * hs2 + (int32_t)hc2 * hc2));
+    r->ph = (frac16)(uint16_t)((uint16_t)dsp_atan2(hc2, hs2) - (uint16_t)dsp_atan2(hc1, hs1));
+    r->k = k;
 }

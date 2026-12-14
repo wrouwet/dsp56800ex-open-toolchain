@@ -1586,6 +1586,61 @@ int main(void)
         TIME((h2.q = -20000000L, h2.s0 = 29491, sink = ASM(pc_soh)(&h2, 0, 1, 9830)), ca);
     }
     row("soh (window)", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_sfra_t fc = {rnd(), rnd(), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15), (int16_t)((uint16_t)rnd() % 20),
+                            (int16_t)((uint16_t)rnd() % 100), (int16_t)((uint16_t)rnd() % 30), (int16_t)((r & 15) == 7),
+                            {0, 0}, (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                            (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                            (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                            (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd())},
+                      fa;
+            if ((r & 7) == 3)
+                fc.s1 = 2147483647L - (rnd() & 0x7fff), fc.c2 = -2147483647L + (rnd() & 0x7fff);
+            fa = fc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 x1 = rnd(), x2 = rnd();
+                if ((n & 15) == 9)
+                    x1 = x2 = -32768;
+                cmp16(pc_sfra(&fc, x1, x2), ASM(pc_sfra)(&fa, x1, x2));
+                cmp16(fc.th, fa.th);
+                cmp16(fc.cnt, fa.cnt);
+                cmp16(fc.done, fa.done);
+                cmp16(fc.sc.sin, fa.sc.sin);
+                cmp16((frac16)fc.s1, (frac16)fa.s1);
+                cmp16((frac16)(fc.s1 >> 16), (frac16)(fa.s1 >> 16));
+                cmp16((frac16)fc.c1, (frac16)fa.c1);
+                cmp16((frac16)(fc.c1 >> 16), (frac16)(fa.c1 >> 16));
+                cmp16((frac16)fc.s2, (frac16)fa.s2);
+                cmp16((frac16)(fc.s2 >> 16), (frac16)(fa.s2 >> 16));
+                cmp16((frac16)fc.c2, (frac16)fa.c2);
+                cmp16((frac16)(fc.c2 >> 16), (frac16)(fa.c2 >> 16));
+            }
+            if ((r & 15) == 9)
+                fc.s1 = fc.c1 = fc.s2 = fc.c2 = 0;
+            if ((r & 15) == 13)
+                fc.s1 = -2147483647L - 1;
+            if ((r & 15) == 5)
+                fc.s1 >>= 20, fc.c1 >>= 22, fc.s2 >>= 21, fc.c2 >>= 25;
+            pc_sfra_res_t rc, ra;
+            pc_sfra_get(&fc, &rc);
+            ASM(pc_sfra_get)(&fc, &ra);
+            cmp16(rc.m1, ra.m1);
+            cmp16(rc.m2, ra.m2);
+            cmp16(rc.ph, ra.ph);
+            cmp16(rc.k, ra.k);
+        }
+        pc_sfra_t f1 = {0, 512, 6554, 13, 0, 8192, 0, 0, {0, 0}, 0, 0, 0, 0}, f2 = f1;
+        TIME(sink = pc_sfra(&f1, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(pc_sfra)(&f2, in3[i_].a, in3[i_].b), ca);
+        row("sfra", cc, ca, loop, bad - b0);
+        pc_sfra_res_t r1, r2;
+        TIME(pc_sfra_get(&f1, &r1), cc);
+        TIME(ASM(pc_sfra_get)(&f2, &r2), ca);
+    }
+    row("sfra_get", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
