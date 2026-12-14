@@ -610,6 +610,7 @@ DSCTargetLowering::getConstraintType(StringRef Constraint) const {
     case 'b':
     case 'y':
     case 'q':
+    case 'f':
       return C_RegisterClass;
     default:
       break;
@@ -639,9 +640,17 @@ DSCTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
       break;
     case 'q':
       return std::make_pair(0U, &DSC::AGULORegClass);
+    case 'f':
+      if (VT == MVT::f32 && isTypeLegal(MVT::f32))      // the EFPU
+        return std::make_pair(0U, &DSC::FPRRegClass);
+      break;
     default:
       break;
     }
+  // "{fpcsr}" (EFPU control/status): in no allocatable class, so the
+  // generic lookup would drop the clobber.
+  if (Constraint.equals_insensitive("{fpcsr}"))
+    return std::make_pair(unsigned(DSC::FPCSR), &DSC::FPCSRCRegClass);
   // Clobbers and explicit registers "{a}".."{d}": the accumulators' register
   // names are A10..D10, which the generic lookup would not find (and would
   // silently drop the clobber).

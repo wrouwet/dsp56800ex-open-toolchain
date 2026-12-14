@@ -420,6 +420,15 @@ makes f32 a legal type in the FPR class:
   and everything with double stay library calls.
 - Interrupt handlers also save the F registers they use; FPCSR is not
   saved.
+- FPCSR: EFPU arithmetic, conversions and compares use and define it
+  (rounding mode in, flags out); it is reserved, and inline asm can
+  clobber it ("fpcsr"). Inline asm takes floats in F registers with the
+  `f` constraint; clang knows f0-f7 and fpcsr as register names.
+  include/dsc_efpu.h wraps the FPCSR (rounding mode, sticky flags) and
+  the half-precision conversions (with a portable C version of the
+  latter for other targets; tests/c/t_half.c). SelectionDAG scheduling
+  doesn't order arithmetic against FPCSR writes by itself, so code that
+  switches rounding modes passes its results through EFPU_ORDER(x).
 - **dsc-as**: no EFPU instruction is moved into a delay slot (whether the
   coprocessor may run there isn't documented, and the filler doesn't
   track F registers: a store of F0 hopped over the FSPLD that set it

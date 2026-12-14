@@ -14,7 +14,8 @@ using namespace clang::targets;
 
 static const char *const GCCRegNames[] = {
     "x0", "y0", "y1", "y",  "a",  "b",  "c",  "d", "a1", "b1",
-    "c1", "d1", "r0", "r1", "r2", "r3", "r4", "r5", "n", "sp"};
+    "c1", "d1", "r0", "r1", "r2", "r3", "r4", "r5", "n", "sp",
+    "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "fpcsr"};   // EFPU (56800EF)
 
 ArrayRef<const char *> DSCTargetInfo::getGCCRegNames() const {
   return llvm::ArrayRef(GCCRegNames);

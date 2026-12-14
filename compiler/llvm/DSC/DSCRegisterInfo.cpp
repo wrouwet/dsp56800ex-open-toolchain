@@ -51,6 +51,7 @@ BitVector DSCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   Reserved.set(DSC::SP);
   Reserved.set(DSC::SR);
+  Reserved.set(DSC::FPCSR);
   Reserved.set(DSC::PC);
   if (MF.getSubtarget().getFrameLowering()->hasFP(MF))
     Reserved.set(DSC::R5);                      // frame pointer

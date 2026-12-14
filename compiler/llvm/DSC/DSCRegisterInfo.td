@@ -114,6 +114,12 @@ def ACCY : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10, D10, Y)>;
 // Single-precision values (allocated only with -mcpu=56800ef).
 def FPR : RegisterClass<"DSC", [f32], 32, (sequence "F%u", 0, 7)>;
 
+// FPCSR, for inline asm clobbers (include/dsc_efpu.h).
+def FPCSRC : RegisterClass<"DSC", [i32], 32, (add FPCSR)> {
+  let CopyCost = -1;
+  let isAllocatable = 0;
+}
+
 def CCR : RegisterClass<"DSC", [i16], 16, (add SR)> {
   let CopyCost = -1;
   let isAllocatable = 0;

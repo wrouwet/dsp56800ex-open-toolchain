@@ -931,7 +931,10 @@ def fnabs : PatFrag<(ops node:$a), (fneg (fabs node:$a))>;
 def fmul_oneuse : PatFrag<(ops node:$a, node:$b), (fmul node:$a, node:$b),
                           [{ return N->hasOneUse(); }]>;
 
-let hasSideEffects = 0 in {
+// Arithmetic, conversions and compares read the rounding mode in FPCSR and
+// set its flags: an FPCSR write (inline asm, include/dsc_efpu.h) orders
+// them.
+let hasSideEffects = 0, Uses = [FPCSR], Defs = [FPCSR] in {
 let isCommutable = 1 in {
 def FADD : EFBin<"fsadd", fadd>;
 def FMUL : EFBin<"fsmul", fmul>;
@@ -980,7 +983,7 @@ def : Pat<(f32 (uint_to_fp (i32 ACCY:$x))), (FCFUI (FPLD ACCY:$x))>;
 def : Pat<(i32 (fp_to_sint FPR:$f)), (FPST (FCTSIZ FPR:$f))>;
 def : Pat<(i32 (fp_to_uint FPR:$f)), (FPST (FCTUIZ FPR:$f))>;
 
-let Defs = [SR] in {
+let Defs = [SR, FPCSR], Uses = [FPCSR] in {
 def FCMPEQ : DSCInst<(outs), (ins FPR:$a, FPR:$b), "fscmpeq\t$a,$b",
                      [(DSCfcmpeq FPR:$a, FPR:$b)]>;
 def FCMPGT : DSCInst<(outs), (ins FPR:$a, FPR:$b), "fscmpgt\t$a,$b",

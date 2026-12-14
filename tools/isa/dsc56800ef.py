@@ -85,8 +85,10 @@ def _freg(s):
 
 def _ireg(s):
     r = s.strip().upper()
+    if r in ("A", "B", "C", "D"):               # the whole accumulator: its 32 bits
+        r += "10"
     if r not in _INT_NUM:
-        raise EFError(f"expected A10, B10, C10, D10 or Y, got {s!r}")
+        raise EFError(f"expected A10, B10, C10, D10 (or A..D) or Y, got {s!r}")
     return _INT_NUM[r]
 
 

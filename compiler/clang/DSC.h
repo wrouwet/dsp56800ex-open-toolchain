@@ -94,6 +94,7 @@ public:
     case 'b':                           // A or B (parallel-move MAC forms)
     case 'y':                           // the 32-bit Y
     case 'q':                           // R0-R3 (parallel-move addressing)
+    case 'f':                           // F0-F7 (56800EF floating point)
       Info.setAllowsRegister();
       return true;
     }
