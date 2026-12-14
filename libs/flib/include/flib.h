@@ -174,6 +174,7 @@ typedef struct {
     f32_dq_t i, u, iest, e;
 } mc_bemf_f32_t;
 float mc_bemf_f32(mc_bemf_f32_t *o);
+float mc_bemf_f32_asm(mc_bemf_f32_t *o);
 
 /* Sliding-mode observer in the stationary frame (sensorless FOC): a
  * current model driven by the applied voltage and a switching term,
@@ -239,5 +240,6 @@ typedef struct {
     float pprev, vprev;         /* state */
 } pc_mppt_f32_t;
 float pc_mppt_po_f32(pc_mppt_f32_t *m, float v, float i);
+float pc_mppt_po_f32_asm(pc_mppt_f32_t *m, float v, float i);
 
 #endif

@@ -62,7 +62,7 @@ The EX column is measured on the board (soft float, C only).
 | `mc_ramp_f32` | rate limiter | 45 |  | 926 |
 | `mc_pll_f32` | angle-tracking PLL | 244 | 216 | 69170 |
 | `mc_foc_f32` | FOC current step (Clarke, Park, 2 PI, circle limit, inverse Park, SVM) | 414 |  | 125636 |
-| `mc_bemf_f32` | back-EMF observer in the estimated dq frame, angle error | 366 |  | 121302 |
+| `mc_bemf_f32` | back-EMF observer in the estimated dq frame, angle error | 365 | 292 | 120877 |
 | `mc_smo_f32` | sliding-mode observer, rotor angle | 389 |  | 148796 |
 | `mc_mtpa_f32` | MTPA for an interior PMSM | 75 | 42 | 13596 |
 | `mc_fw_f32` | field weakening by the voltage loop | 106 | 85 | 18265 |
@@ -70,7 +70,12 @@ The EX column is measured on the board (soft float, C only).
 | `pc_3p3z_f32` | 3-pole 3-zero compensator | 94 | 88 | 26575 |
 | `pc_rms_f32` | running RMS | 75 | 52 | 13581 |
 | `pc_pfc_iref_f32` | PFC current reference | 60 |  | 28957 |
-| `pc_mppt_po_f32` | MPPT, perturb and observe | 95 |  | 5085 |
+| `pc_mppt_po_f32` | MPPT, perturb and observe | 96 | 82 | 5109 |
+
+Without an asm entry: sqrt is one FSSQRT already; the ramp, the PFC
+reference and the FOC step compile to EFPU code that hand-writing
+doesn't beat (the FOC step is built from the other kernels); the
+sliding-mode observer has no asm yet.
 
 ## Building and testing
 

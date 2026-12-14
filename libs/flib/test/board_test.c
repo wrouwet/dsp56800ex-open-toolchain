@@ -335,16 +335,22 @@ int main(void)
     }
     {
         mc_bemf_f32_t o = {{0.5f, 0.05f, -2, 2, 0}, {0.5f, 0.05f, -2, 2, 0}, 0.98f, 0.05f, 0.02f,
-                           {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+                           {0, 0}, {0, 0}, {0, 0}, {0, 0}},
+                      oa = o;
         b0 = bad;
         for (int16_t i = 0; i < N; i++) {
-            o.i.d = xa[i] * 0.1f, o.i.q = xb[i] * 0.1f, o.u = dq[i];
+            o.i.d = oa.i.d = xa[i] * 0.1f, o.i.q = oa.i.q = xb[i] * 0.1f, o.u = oa.u = dq[i];
             float a = mc_bemf_f32(&o);
-            cmpf(a, a);
-            cmpf(o.iest.d, o.iest.d);
+            cmpf(a, ASM(mc_bemf_f32)(&oa));
+            cmpf(o.iest.d, oa.iest.d);
+            cmpf(o.iest.q, oa.iest.q);
+            cmpf(o.e.d, oa.e.d);
+            cmpf(o.pid.i, oa.pid.i);
+            cmpf(o.piq.i, oa.piq.i);
         }
         TIME(sink = mc_bemf_f32(&o), t);
-        row("bemf obs", t, t, loop, bad - b0);
+        TIME(sink = ASM(mc_bemf_f32)(&oa), ta);
+        row("bemf obs", t, ta, loop, bad - b0);
     }
     b0 = bad;
     for (int16_t i = 0; i < N; i++)
@@ -362,14 +368,18 @@ int main(void)
         row("fw", t, ta, loop, bad - b0);
     }
     {
-        pc_mppt_f32_t m = {20.0f, 0.1f, 5.0f, 40.0f, 0, 0};
+        pc_mppt_f32_t m = {20.0f, 0.1f, 5.0f, 40.0f, 0, 0}, ma = m;
         b0 = bad;
         for (int16_t i = 0; i < N; i++) {
-            float v = pc_mppt_po_f32(&m, xc[i] * 0.4f, xa[i] + 4.0f);
-            cmpf(v, v);
+            /* every 4th voltage repeats the last one (dv = 0) */
+            float vin = (i & 3) == 2 ? m.vprev : xc[i] * 0.4f;
+            float v = pc_mppt_po_f32(&m, vin, xa[i] + 4.0f);
+            cmpf(v, ASM(pc_mppt_po_f32)(&ma, vin, xa[i] + 4.0f));
+            cmpf(m.pprev, ma.pprev);
         }
         TIME(sink = pc_mppt_po_f32(&m, xc[i_], xa[i_]), t);
-        row("mppt p&o", t, t, loop, bad - b0);
+        TIME(sink = ASM(pc_mppt_po_f32)(&ma, xc[i_], xa[i_]), ta);
+        row("mppt p&o", t, ta, loop, bad - b0);
     }
 
     b0 = bad;
