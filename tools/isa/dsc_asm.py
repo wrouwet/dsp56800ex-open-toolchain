@@ -7,6 +7,8 @@ the same entry.
 """
 import re
 
+import dsc56800ef
+
 import dsc56800ex as isa
 from dsc56800ex import (T_SSS32, T_DD32, T_SS32, T_GG32, T_qqq_IMPY, T_qqq_IMAC,
                         T_qqq_IMPYUU_FF, T_CCC, T_CCCC, T_DD, T_DDDDD, T_EEE, T_F, T_FF, T_FFF, T_GGG,
@@ -239,6 +241,14 @@ def encode(text, addr, evaluate, decoder, prefer=None):
 
 def _encode_uncached(text, addr, evaluate, decoder, prefer):
     text = text.strip()
+    mn = text.split(None, 1)[0] if text else ""
+    if dsc56800ef.is_efpu(mn):
+        if getattr(decoder, "cpu", "56800ex") != "56800ef":
+            raise AsmError(f"{mn}: an EFPU instruction (DSP56800EF): needs --cpu=56800ef")
+        try:
+            return dsc56800ef.encode(text, evaluate)
+        except dsc56800ef.EFError as err:
+            raise AsmError(str(err))
     plain = re.sub(r"\+0\)", ")", text)
     if plain != text:
         # X:(Rn+0): prefer the plain X:(Rn) form where one exists.

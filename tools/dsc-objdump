@@ -24,13 +24,15 @@ def main():
     ap.add_argument("--start", type=lambda s: int(s, 0))
     ap.add_argument("--end", type=lambda s: int(s, 0))
     ap.add_argument("--stats", action="store_true", help="only print coverage")
+    ap.add_argument("--cpu", choices=dsc56800ex.CPUS, default="56800ex",
+                    help="56800ef also decodes the EFPU instructions")
     a = ap.parse_args()
 
     data = open(a.image, "rb").read()
     words = list(struct.unpack(f"<{len(data) // 2}H", data))
     start = a.start if a.start is not None else a.base
     end = a.end if a.end is not None else a.base + len(words)
-    dec = dsc56800ex.Decoder()
+    dec = dsc56800ex.Decoder(cpu=a.cpu)
 
     pc, unknown, mnems = start, 0, collections.Counter()
     while pc < end:

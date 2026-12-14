@@ -9,6 +9,10 @@ import json
 import os
 import re
 
+import dsc56800ef
+
+CPUS = ("56800ex", "56800ef")
+
 PREFIX = "11100AAA0A11AAAA"   # extension word that carries address bits 23:16
 _RES = None                   # reserved encoding
 
@@ -268,7 +272,10 @@ class Insn:
 
 
 class Decoder:
-    def __init__(self, table=None):
+    def __init__(self, table=None, cpu="56800ex"):
+        if cpu not in CPUS:
+            raise ValueError(f"cpu must be one of {', '.join(CPUS)}")
+        self.cpu = cpu                  # 56800ef: the EFPU instructions too
         if table is None:
             table = os.path.join(os.path.dirname(__file__), "..", "..", "isa", "opcodes.json")
         self.entries = [Entry(r) for r in json.load(open(table))]
@@ -287,6 +294,10 @@ class Decoder:
 
     def decode(self, addr, words):
         """Decode the instruction at addr; words is a list starting there."""
+        if self.cpu == "56800ef":
+            hit = dsc56800ef.decode(words)
+            if hit:
+                return Insn(addr, hit[1], words[:2], hit[0])
         for e in self.entries:
             if not e.matches(words):
                 continue

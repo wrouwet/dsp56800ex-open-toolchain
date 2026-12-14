@@ -193,6 +193,66 @@ class TestAssembler(unittest.TestCase):
         self.assertEqual(open(out, "rb").read(),
                          open(os.path.join(GOLDEN, "hello-asm.bin"), "rb").read())
 
+class TestEFPU(unittest.TestCase):
+    """DSP56800EF EFPU instructions (tools/isa/dsc56800ef.py): every form
+    encodes, decodes back to the same text, and no two share an encoding;
+    they need --cpu=56800ef."""
+
+    def test_roundtrip_all_forms(self):
+        import itertools
+        import dsc56800ef as ef
+        ev = lambda x: int(x, 0)
+        forms = []
+        for m, form, _ in ef.REG_OPS:
+            for a, b, d in itertools.product(range(8), repeat=3):
+                forms.append({"abd": f"{m} F{a},F{b},F{d}", "ad": f"{m} F{a},F{d}",
+                              "bd": f"{m} F{b},F{d}", "ab": f"{m} F{a},F{b}"}[form])
+        for r in ("A10", "B10", "C10", "D10", "Y"):
+            for f in range(8):
+                forms += [f"fspld {r},F{f}", f"fspst F{f},{r}"]
+            forms += [f"fssld {r},FPCSR", f"fssst FPCSR,{r}"]
+        for mn in ("fsmld.l", "fsmld.w"):
+            for rg in ef.BASE_REGS:
+                for md in ("+", "-", ""):
+                    forms += [f"{mn} X:({rg}){md},F{f}" for f in range(8)]
+        for mn in ("fsmld.l", "fsmld.w", "fsmst.l", "fsmst.w"):
+            for rg in ef.BASE_REGS:
+                for off in (0, 2, -2, 32767, -32768):
+                    ea = f"X:({rg}{'+' if off >= 0 else '-'}{abs(off)})"
+                    forms += [f"{mn} {ea},F{f}" if "ld" in mn else f"{mn} F{f},{ea}" for f in range(8)]
+        seen = {}
+        for t in set(forms):
+            w = ef.encode(t, ev)
+            self.assertEqual(ef.decode(w)[0], t, t)
+            self.assertNotIn(tuple(w), seen, t)
+            seen[tuple(w)] = t
+
+    def test_known_encodings(self):
+        # Table 5-8 / Appendix C: fsadd F2,F0,F3 = 0x438F_0 Fd=3 Fb=0 Fa=2 op=000000;
+        # fspld Y,F1: hhh = 111 makes the upper word 0x438F too (op 0x22 tells it apart).
+        import dsc56800ef as ef
+        ev = lambda x: int(x, 0)
+        self.assertEqual(ef.encode("fsadd F2,F0,F3", ev), [0x438F, 0x3080])
+        self.assertEqual(ef.encode("fspld Y,F1", ev), [0x438F, 0x1022])
+        self.assertEqual(ef.decode([0x438F, 0x1022])[0], "fspld Y,F1")
+        self.assertEqual(ef.encode("fssld A10,FPCSR", ev), [0x4388, 0x2025])
+
+    def test_needs_cpu(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "f.asm")
+            with open(src, "w") as f:
+                f.write("        .text\n        fsadd   F0,F1,F2\n        rts\n")
+            dsc_as = os.path.join(ROOT, "tools", "dsc-as")
+            r = subprocess.run([sys.executable, dsc_as, "-o", os.path.join(d, "a.bin"), src],
+                               capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("needs --cpu=56800ef", r.stderr)
+            r = subprocess.run([sys.executable, dsc_as, "--cpu=56800ef", "-o", os.path.join(d, "a.bin"), src],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(struct.unpack("<3H", open(os.path.join(d, "a.bin"), "rb").read()),
+                             (0x438F, 0x2200, 0xE708))     # Fd=2 Fb=1 Fa=0, then rts
+
 
 if __name__ == "__main__":
     unittest.main()

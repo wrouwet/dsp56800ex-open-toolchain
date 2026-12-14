@@ -2,7 +2,11 @@
 """Assembler for the DSP56800EX core (absolute, program memory only for now).
 
 Usage: dsc-as [-o OUT.bin] [-l OUT.lst] [-D NAME=VALUE]... [--no-hazard-nops]
-              [--ram FILE]... SOURCE...
+              [--cpu 56800ex|56800ef] [--ram FILE]... SOURCE...
+
+--cpu 56800ef accepts the DSP56800EF's EFPU instructions (fsadd, fsmld.l,
+...; tools/isa/dsc56800ef.py) and defines __DSC56800EF__ = 1; with the
+default 56800ex they are an error.
 
 dsc-as inserts NOPs between instructions the
 pipeline doesn't interlock in hardware (tools/isa/hazards.py); the listing
@@ -308,7 +312,7 @@ def fill_delay_slots(lines, policy="speed"):
     make up exactly .ds_slots words)."""
     global _DS_DEC
     if _DS_DEC is None:
-        _DS_DEC = isa.Decoder()
+        _DS_DEC = isa.Decoder(cpu=CPU)
     out = [Line(ln.path, ln.lineno, ln.text) for ln in lines]
     def code(ln):
         return _strip_comment(ln.text).strip()
@@ -479,6 +483,8 @@ def do_loop_wraps(lines):
     return wraps
 
 
+CPU = "56800ex"                         # --cpu: 56800ef adds the EFPU instructions
+
 # Program RAM: the X RAM seen from P space (P:$60000 = X:$0000).
 P_RAM = 0x60000
 
@@ -486,7 +492,7 @@ P_RAM = 0x60000
 def assemble(lines, defines, hazard_nops=True, xbase=0x10, ram=frozenset()):
     """ram: paths whose .text runs from program RAM (copied there by crt0
     from __ramtext_load in flash to X:__ramtext_x)."""
-    dec = isa.Decoder()
+    dec = isa.Decoder(cpu=CPU)
     wraps = do_loop_wraps(lines) if hazard_nops else {}
     sizes = {}
     symbols = {}
@@ -913,12 +919,16 @@ def main():
                     help="RTS -> RTSD with filled delay slots in .s files: wherever a "
                          "word can move (speed), only where no NOP pads (size), never")
     ap.add_argument("--no-delay-slots", action="store_true", help="same as --delay-slots=off")
+    ap.add_argument("--cpu", choices=isa.CPUS, default="56800ex",
+                    help="core: 56800ex (default), or 56800ef (adds the EFPU instructions)")
     ap.add_argument("--ram", action="append", default=[], metavar="FILE",
                     help="run FILE's code from program RAM (crt0 copies it there)")
     ap.add_argument("--xdata", type=lambda v: int(v, 0), default=0x10,
                     help="X word address of the data sections (default 0x10)")
     a = ap.parse_args()
-    defines = {}
+    global CPU
+    CPU = a.cpu
+    defines = {"__DSC56800EF__": 1} if a.cpu == "56800ef" else {}
     for d in a.defines:
         k, _, v = d.partition("=")
         defines[k] = int(v or "1", 0)
