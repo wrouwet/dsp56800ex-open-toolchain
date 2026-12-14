@@ -44,6 +44,7 @@ assembly versions) together with the core library's, and add
     make                    # the three board test images
     make -C mclib board-test   # on an MC56F83000-EVK: C vs asm, checksum, cycles
     make -C mclib sim-test     # the same on the simulator (no board; cycles estimated)
+    make -C mclib CPU=56800ef sim-test   # compiled for the DSP56800EF (integer code, EF compiler)
     make -C flib sim-test      # the DSP56800EF float library (simulator only: no EF board)
 
 Outside the toolchain tree, pass `TOOLCHAIN=` (the toolchain checkout).
