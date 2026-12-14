@@ -373,3 +373,5 @@ to `/ 8`, then:
   result with the host's gcc (needs the board).
 - `docs/compiler-notes.md`: data model and calling convention, for mixing C
   and assembly.
+- The DSP56800EF (floating-point core): build with `-mcpu=56800ef` and run
+  on `tools/dsc-sim --cpu=56800ef` (README, "DSP56800EF").
