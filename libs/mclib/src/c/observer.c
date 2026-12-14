@@ -1,6 +1,6 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
- * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune (see mclib.h). */
+ * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -444,4 +444,19 @@ int16_t mc_ctune(const mc_ctune_t *t, dsp_pi_t *pi)
     pi->ki = (frac16)ki;
     pi->sh = sh;
     return ret;
+}
+
+frac16 mc_fid(mc_fid_t *f, frac16 w, frac16 t)
+{
+    int16_t s = w > f->wmin ? 1 : w < -f->wmin ? -1 : 0;
+    frac16 tc = (frac16)(f->tcl >> 16), kb = (frac16)(f->kbl >> 16);
+    frac16 p = sat16((int32_t)tc * s + (((int32_t)kb * w) >> 15));
+    frac16 e = sat16((int32_t)t - p);
+    f->e = e;
+    if (s) {
+        int32_t de = ((int32_t)e * 65536) >> f->shc;
+        f->tcl = sat32l((int64_t)f->tcl + (s > 0 ? de : -(int64_t)de));
+        f->kbl = sat32l((int64_t)f->kbl + ((2 * (int64_t)e * w) >> f->shb));
+    }
+    return e;
 }
