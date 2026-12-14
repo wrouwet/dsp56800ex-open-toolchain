@@ -481,6 +481,94 @@ SDValue DSCTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
                      Glue);
 }
 
+// A float constant, before or after LowerOperation's ConstantFP (a
+// bitcast of its bit pattern).
+static bool getFPConst(SDValue V, APFloat &F) {
+  if (auto *C = dyn_cast<ConstantFPSDNode>(V)) {
+    F = C->getValueAPF();
+    return true;
+  }
+  if (V.getOpcode() == ISD::BITCAST && V.getValueType() == MVT::f32)
+    if (auto *C = dyn_cast<ConstantSDNode>(V.getOperand(0))) {
+      F = APFloat(APFloat::IEEEsingle(), APInt(32, C->getZExtValue()));
+      return true;
+    }
+  return false;
+}
+
+static bool isNonZeroFPConst(SDValue V) {
+  APFloat F(0.0f);
+  return getFPConst(V, F) && !F.isZero() && !F.isNaN();
+}
+
+// Clamps against constants as FSMAX / FSMIN instead of a compare and an
+// integer select: x < c ? c : x is max(x, c), x > c ? c : x min(x, c)
+// (and the forms with the other arm or operand order), and the nested
+// x > c ? c : max(x, d) with d <= c is min(max(x, d), c) (likewise for
+// max of a min). The same bits as the select: with c and d not +-0,
+// equal values have equal bit patterns, so ties don't matter; EFPU
+// arithmetic produces no NaNs (an x holding a NaN pattern gives c).
+static SDValue lowerFPClamp(SDValue LHS, SDValue RHS, SDValue TrueV,
+                            SDValue FalseV, ISD::CondCode CC, const SDLoc &DL,
+                            SelectionDAG &DAG) {
+  if (!isNonZeroFPConst(RHS)) {
+    if (!isNonZeroFPConst(LHS))
+      return SDValue();
+    std::swap(LHS, RHS);                        // x OP c
+    CC = ISD::getSetCCSwappedOperands(CC);
+  }
+  bool Less;
+  switch (CC) {
+  case ISD::SETOLT: case ISD::SETOLE: case ISD::SETULT: case ISD::SETULE:
+  case ISD::SETLT: case ISD::SETLE:
+    Less = true;
+    break;
+  case ISD::SETOGT: case ISD::SETOGE: case ISD::SETUGT: case ISD::SETUGE:
+  case ISD::SETGT: case ISD::SETGE:
+    Less = false;
+    break;
+  default:
+    return SDValue();
+  }
+  // x < c ? c : x is the larger, x < c ? x : c the smaller.
+  if (TrueV == RHS && FalseV == LHS)
+    return DAG.getNode(Less ? ISD::FMAXNUM : ISD::FMINNUM, DL, MVT::f32, LHS,
+                       RHS);
+  if (TrueV == LHS && FalseV == RHS)
+    return DAG.getNode(Less ? ISD::FMINNUM : ISD::FMAXNUM, DL, MVT::f32, LHS,
+                       RHS);
+  // x > c ? c : max(x, d), d <= c: min(max(x, d), c); x < c ? c : min(x, d),
+  // d >= c: max(min(x, d), c).
+  unsigned Inner = Less ? ISD::FMINNUM : ISD::FMAXNUM;
+  // The legalizer reaches the outer select first: lower the inner one here
+  // (getNode gives the same node when the legalizer gets to it).
+  if (FalseV.getOpcode() == ISD::SELECT_CC && FalseV.getValueType() == MVT::f32 &&
+      FalseV.getOperand(0).getValueType() == MVT::f32)
+    if (SDValue M = lowerFPClamp(
+            FalseV.getOperand(0), FalseV.getOperand(1), FalseV.getOperand(2),
+            FalseV.getOperand(3),
+            cast<CondCodeSDNode>(FalseV.getOperand(4))->get(), DL, DAG))
+      FalseV = M;
+  if (TrueV != RHS || FalseV.getOpcode() != Inner)
+    return SDValue();
+  SDValue D;
+  if (FalseV.getOperand(0) == LHS)
+    D = FalseV.getOperand(1);
+  else if (FalseV.getOperand(1) == LHS)
+    D = FalseV.getOperand(0);
+  else
+    return SDValue();
+  APFloat C(0.0f), DV(0.0f);
+  if (!isNonZeroFPConst(D) || !getFPConst(RHS, C) || !getFPConst(D, DV))
+    return SDValue();
+  APFloat::cmpResult R = DV.compare(C);
+  if (R != APFloat::cmpEqual &&
+      R != (Less ? APFloat::cmpGreaterThan : APFloat::cmpLessThan))
+    return SDValue();
+  return DAG.getNode(Less ? ISD::FMAXNUM : ISD::FMINNUM, DL, MVT::f32, FalseV,
+                     RHS);
+}
+
 SDValue DSCTargetLowering::LowerSELECT_CC(SDValue Op,
                                           SelectionDAG &DAG) const {
   SDValue LHS = Op.getOperand(0);
@@ -489,6 +577,9 @@ SDValue DSCTargetLowering::LowerSELECT_CC(SDValue Op,
   SDValue FalseV = Op.getOperand(3);
   ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(4))->get();
   SDLoc DL(Op);
+  if (Op.getValueType() == MVT::f32 && LHS.getValueType() == MVT::f32)
+    if (SDValue M = lowerFPClamp(LHS, RHS, TrueV, FalseV, CC, DL, DAG))
+      return M;
 
   SDValue TargetCC;
   SDValue Glue = emitCMP(LHS, RHS, TargetCC, CC, DL, DAG);

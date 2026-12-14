@@ -253,10 +253,11 @@ simulator columns with each other, not with the board:
 | fmatmul (6 x 6, per MAC) | 749 | 338 | 6.2 |
 | fnewton (4 divisions, per sqrt) | 5603 | 2489 | 78 |
 | fsin (degree 9, per sin) | 3756 | 1738 | 27 |
-| fctrl (per step) | 3569 | 1615 | 84 |
+| fctrl (per step) | 3569 | 1615 | 49 |
 
 The integer side is the same core, so the EX and EF simulator columns
 agree there. On the same timing model the EFPU runs these float kernels
-20 to 65 times faster than soft float. On EF silicon the absolute
+30 to 65 times faster than soft float (the control step's clamps are
+FSMAX / FSMIN, docs/compiler-notes.md). On EF silicon the absolute
 figures will be higher than the model's: for the integer benchmarks the
 board measured 1.0 to 1.6 times the model's cycles.

@@ -38,6 +38,22 @@ class TestEFPUCodegen(unittest.TestCase):
         ops = compile_c("int f(float a, float b) { float d = a - b; return d > 0.0f; }")
         self.assertIn("fssub", ops)
 
+    def test_clamp(self):
+        # clamps against constants other than +-0 become FSMAX / FSMIN,
+        # nested ones too (min of a max with a smaller bound)
+        ops = compile_c("float f(float x) { return x > 0.9f ? 0.9f : x < -0.9f ? -0.9f : x; }")
+        self.assertIn("fsmax", ops)
+        self.assertIn("fsmin", ops)
+        self.assertNotIn("fscmpgt", ops)
+        ops = compile_c("float f(float x) { return 2.0f < x ? x : 2.0f; }")
+        self.assertIn("fsmax", ops)
+        # against 0 the select stays: max(-0, +0) may give the other zero
+        ops = compile_c("float f(float x) { return x < 0.0f ? 0.0f : x; }")
+        self.assertNotIn("fsmax", ops)
+        # bounds the wrong way round are not a clamp
+        ops = compile_c("float f(float x) { return x > -0.5f ? -0.5f : x < 0.5f ? 0.5f : x; }")
+        self.assertNotIn("fsmin", ops)
+
     def test_multiply_add(self):
         self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
         self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))

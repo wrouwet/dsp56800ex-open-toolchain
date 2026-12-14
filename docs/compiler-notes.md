@@ -406,7 +406,15 @@ makes f32 a legal type in the FPR class:
   equal for EQ, Z = not greater for GT, N = less for LT), then the usual
   branch or Tcc on EQ/NE/LT/GE. Ordered and unordered predicates are the
   same: EFPU results are never NaN, and NaN patterns compare as numbers.
-  A float select is a select of the bit patterns.
+  A float select is a select of the bit patterns, except clamps against
+  a constant other than +-0 (`x > c ? c : x`, and a nested
+  `x > hi ? hi : x < lo ? lo : x` with lo <= hi), which become FSMIN /
+  FSMAX: equal nonzero values have equal bits, so the result is the
+  select's (tests/c/t_fclamp.c); only an x holding a NaN bit pattern,
+  which EFPU arithmetic never produces, gives the constant where the
+  select would compare it as a number. Against 0 the select stays,
+  since FSMAX may return the other zero. bench/float's control step (three
+  clamps) went from 84 to 49 simulated cycles.
 - **Multiply-add**: `a * b + c` (fmul then fadd, or llvm.fmuladd, which
   the backend splits) becomes FSMADD when the product has no other use;
   FSMADD rounds the product and then the sum, exactly the two C
