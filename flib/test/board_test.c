@@ -415,6 +415,35 @@ int main(void)
         TIME(sink = ASM(pc_mppt_po_f32)(&ma, xc[i_], xa[i_]), ta);
         row("mppt p&o", t, ta, loop, bad - b0);
     }
+    {
+        /* 3 points (start, settling, accumulating, done), then the result */
+        static const float ws[3] = {0.0490874f, 0.392699f, 1.9635f};
+        b0 = bad;
+        for (int16_t k = 0; k < 3; k++) {
+            pc_sfra_f32_t f, fa;
+            pc_sfra_f32_start(&f, ws[k], 0.2f, 5, N - 8);
+            fa = f;
+            for (int16_t i = 0; i < N; i++) {
+                cmpf(pc_sfra_f32(&f, xa[i], xb[i]), pc_sfra_f32(&fa, xa[i], xb[i]));
+                cmpf(f.c, fa.c);
+                cmpf(f.s, fa.s);
+                cmpf(f.s1, fa.s1);
+                cmpf(f.c2, fa.c2);
+                if (f.done != fa.done || f.cnt != fa.cnt)
+                    bad++;
+            }
+            cmpf(f.c1, fa.c1);
+            cmpf(f.s2, fa.s2);
+            pc_sfra_f32_res_t r;
+            pc_sfra_f32_get(&f, &r);
+            cmpf(r.gain, r.gain);
+            cmpf(r.phase, r.phase);
+        }
+        pc_sfra_f32_t f;
+        pc_sfra_f32_start(&f, 0.1f, 0.2f, 0, 30000);
+        TIME(sink = pc_sfra_f32(&f, xa[i_], xb[i_]), t);
+        row("sfra", t, t, loop, bad - b0);
+    }
 
     b0 = bad;
     for (int16_t n = 0; n <= N; n += 7)

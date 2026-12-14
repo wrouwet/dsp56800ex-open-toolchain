@@ -65,3 +65,62 @@ float pc_mppt_po_f32(pc_mppt_f32_t *m, float v, float i)
     m->vref = clamp_(m->vref, m->vmin, m->vmax);
     return m->vref;
 }
+
+void pc_sfra_f32_start(pc_sfra_f32_t *f, float w, float amp, int16_t nskip, int16_t n)
+{
+    f32_sincos_t sc;
+    dsp_sincos_f32(w, &sc);
+    f->c = 1.0f;
+    f->s = 0.0f;
+    f->dc = sc.cos;
+    f->ds = sc.sin;
+    f->amp = amp;
+    f->s1 = f->c1 = f->s2 = f->c2 = 0.0f;
+    f->nskip = nskip;
+    f->n = n;
+    f->cnt = f->done = 0;
+}
+
+float pc_sfra_f32(pc_sfra_f32_t *f, float x1, float x2)
+{
+    if (f->done)
+        return 0.0f;
+    float c = f->c, s = f->s;
+    float d = f->amp * s;
+    if (f->cnt >= f->nskip) {
+        f->s1 = x1 * s + f->s1;
+        f->c1 = x1 * c + f->c1;
+        f->s2 = x2 * s + f->s2;
+        f->c2 = x2 * c + f->c2;
+    }
+    if (++f->cnt == f->nskip + f->n)
+        f->done = 1;
+    float sds = s * f->ds;
+    float cn = c * f->dc - sds;
+    float cds = c * f->ds;
+    float sn = s * f->dc + cds;
+    float cc = cn * cn;
+    float r = sn * sn + cc;
+    float hr = 0.5f * r;
+    float g = 1.5f - hr;
+    f->c = cn * g;
+    f->s = sn * g;
+    return d;
+}
+
+void pc_sfra_f32_get(const pc_sfra_f32_t *f, pc_sfra_f32_res_t *r)
+{
+    float m1 = dsp_sqrt_f32(f->s1 * f->s1 + f->c1 * f->c1);
+    float m2 = dsp_sqrt_f32(f->s2 * f->s2 + f->c2 * f->c2);
+    if (m1 == 0.0f) {
+        r->gain = r->phase = 0.0f;
+        return;
+    }
+    r->gain = m2 / m1;
+    float ph = dsp_atan2_f32(f->c2, f->s2) - dsp_atan2_f32(f->c1, f->s1);
+    if (ph > F32_PI)
+        ph = ph - 2.0f * F32_PI;
+    else if (ph < -F32_PI)
+        ph = ph + 2.0f * F32_PI;
+    r->phase = ph;
+}
