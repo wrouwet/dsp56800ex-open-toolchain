@@ -346,3 +346,60 @@ pc_2p2z_f32_asm:
         fsmst.l F2,X:(R2+18)            ; u1 = u
         fspst   F2,A10
         rts
+
+; float dsp_pid_f32_asm(dsp_pid_f32_t *p, float e)
+; p: kp (0), ki (2), kd (4), c (6), lo (8), hi (10), i (12), d (14), e1 (16)
+dsp_pid_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; e
+        fsmld.l X:(R2+2),F1             ; ki
+        fsmld.l X:(R2+12),F2            ; i
+        fsmadd  F1,F0,F2                ; i = ki e + i
+        fsmld.l X:(R2+8),F3             ; lo
+        fsmld.l X:(R2+10),F4            ; hi
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+12)
+        fsmld.l X:(R2+16),F1            ; e1
+        fssub   F0,F1,F1                ; dd = e - e1
+        fsmst.l F0,X:(R2+16)
+        fsmld.l X:(R2+6),F5             ; c
+        fsmld.l X:(R2+14),F6            ; d
+        fsmul   F5,F6,F6                ; d = c d
+        fsmld.l X:(R2+4),F5             ; kd
+        fsmadd  F5,F1,F6                ; d = kd dd + d
+        fsmst.l F6,X:(R2+14)
+        fsmld.l X:(R2+0),F5             ; kp
+        fsmadd  F5,F0,F2                ; u = kp e + i
+        fsadd   F2,F6,F2                ; u = u + d
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fspst   F2,A10
+        rts
+
+; float mc_mtpa_f32_asm(float k, float iq)
+mc_mtpa_f32_asm:
+        fspld   A10,F0                  ; k
+        fspld   B10,F1                  ; iq
+        fsmul   F0,F0,F2                ; t = k k
+        fsmadd  F1,F1,F2                ; t = iq iq + t (>= +0)
+        fssqrt  F2,F2
+        fssub   F0,F2,F0                ; k - sqrt t
+        fspst   F0,A10
+        rts
+
+; float mc_fw_f32_asm(mc_fw_f32_t *f, const f32_dq_t *u)
+; f: pi (words 0-9), ulim (10). Ends in mc_pi_f32_asm(&f->pi, ulim - |u|).
+mc_fw_f32_asm:
+        lsra    R3
+        fsmld.l X:(R3+0),F0             ; u.d
+        fsmld.l X:(R3+2),F1             ; u.q
+        fsmul   F0,F0,F2
+        fsmadd  F1,F1,F2                ; |u|^2
+        fssqrt  F2,F2
+        tfra    R2,R0
+        lsra    R0
+        fsmld.l X:(R0+10),F3            ; ulim
+        fssub   F3,F2,F3
+        fspst   F3,A10                  ; e
+        bra     mc_pi_f32_asm

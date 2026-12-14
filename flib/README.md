@@ -48,6 +48,7 @@ The EX column is measured on the board (soft float, C only).
 | `dsp_fir_f32` | FIR, 9 taps (per sample) | 277 | 101 | 34154 |
 | `dsp_biquad_f32` | biquad cascade, TDF-II, 2 sections (per sample) | 171 | 85 | 37577 |
 | `dsp_lpf1_f32` | first-order low-pass | 37 | 38 | 4507 |
+| `dsp_pid_f32` | PID, filtered derivative, clamped integrator | 90 | 69 | 16246 |
 | `dsp_sincos_f32` | sin and cos, error < 3e-7 | 145 | 142 | 52756 |
 | `dsp_atan2_f32` | atan2, error < 3e-7 | 223 | | 70612 |
 | `dsp_sqrt_f32` | square root (FSSQRT) | 42 | | 5880 |
@@ -59,10 +60,14 @@ The EX column is measured on the board (soft float, C only).
 | `mc_ramp_f32` | rate limiter | 49 | | 946 |
 | `mc_pll_f32` | angle-tracking PLL | 268 | | 69239 |
 | `mc_foc_f32` | FOC current step (Clarke, Park, 2 PI, circle limit, inverse Park, SVM) | 451 | | 126003 |
+| `mc_bemf_f32` | back-EMF observer in the estimated dq frame, angle error | 424 | | 120855 |
+| `mc_mtpa_f32` | MTPA for an interior PMSM | 78 | 45 | 13446 |
+| `mc_fw_f32` | field weakening by the voltage loop | 125 | 88 | 18135 |
 | `pc_2p2z_f32` | 2-pole 2-zero compensator | 100 | 73 | 18980 |
 | `pc_3p3z_f32` | 3-pole 3-zero compensator | 128 | | 26624 |
 | `pc_rms_f32` | running RMS | 78 | | 13604 |
 | `pc_pfc_iref_f32` | PFC current reference | 69 | | 28906 |
+| `pc_mppt_po_f32` | MPPT, perturb and observe | 108 | | 5109 |
 
 ## Building and testing
 
