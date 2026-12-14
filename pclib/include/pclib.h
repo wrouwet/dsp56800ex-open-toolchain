@@ -1289,4 +1289,34 @@ typedef struct {
 frac16 pc_dcinj(pc_dcinj_t *d, frac16 x);
 frac16 pc_dcinj_asm(pc_dcinj_t *d, frac16 x);
 
+/* Battery state of health by capacity (the capacity-fade estimate of BMS
+ * references: charge counted between two rest points whose SoC comes from
+ * the OCV, e.g. pc_soc's table). Per call with the current i (> 0
+ * charges), rest = 1 when the cell is at rest and s is its OCV SoC
+ * (Q15, 0 .. 32767):
+ *   q += i  (32 bits, wraps);  rest == 0: return soh,
+ *   first rest point (valid == 0): s0 = s, valid = 1, q = 0, return soh,
+ *   ds = s - s0;  |ds| < dsmin: return soh (keep counting),
+ *   s0 = s,  qh = sat16(q >> sh),  est = dsp_div(qh, ds)  (an output),
+ *   est > 0: soh += (est - soh) >> kf,  n = min(n + 1, 32767),
+ *   q = 0;  returns soh.
+ * est is the measured capacity over the nominal 2^sh 2^15 counts of i
+ * (saturated at 1.0); a window whose charge disagrees with the SoC change
+ * (est <= 0) is dropped. dsmin >= 1, sh and kf 0 .. 15; start with soh
+ * 32767 and q = valid = n = 0. Word offsets: 0 q (long), 2 sh, 3 dsmin,
+ * 4 kf, 5 s0, 6 valid, 7 soh, 8 n, 9 est. */
+typedef struct {
+    int32_t q;
+    int16_t sh;
+    frac16 dsmin;
+    int16_t kf;
+    frac16 s0;
+    int16_t valid;
+    frac16 soh;
+    int16_t n;
+    frac16 est;
+} pc_soh_t;
+frac16 pc_soh(pc_soh_t *h, frac16 i, int16_t rest, frac16 s);
+frac16 pc_soh_asm(pc_soh_t *h, frac16 i, int16_t rest, frac16 s);
+
 #endif

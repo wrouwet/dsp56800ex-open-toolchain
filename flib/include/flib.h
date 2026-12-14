@@ -188,6 +188,7 @@ typedef struct {
     f32_2ph_t iest, z, e;       /* state, zero to start */
 } mc_smo_f32_t;
 float mc_smo_f32(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i);
+float mc_smo_f32_asm(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i);
 
 /* MTPA for an interior PMSM: id = k - sqrt(k^2 + iq^2), k = psi / (2 (Lq - Ld)). */
 float mc_mtpa_f32(float k, float iq);

@@ -3422,3 +3422,69 @@ dcj_chk:
 dcj_out:
         move.w  X:(R2+3),Y0             ; u >> 16
         rts
+
+; frac16 pc_soh_asm(pc_soh_t *h, frac16 i, int16_t rest, frac16 s)
+; pc_soh_t, word offsets: 0 q (long), 2 sh, 3 dsmin, 4 kf, 5 s0, 6 valid,
+; 7 soh, 8 n, 9 est. N keeps s across dsp_div_asm (which keeps R2).
+pc_soh_asm:
+        lsra    R2
+        move.w  A1,N                    ; s
+        move.l  X:(R2),A
+        move.w  Y0,B
+        asr16   B,B                     ; i at bit 0
+        add     B,A
+        move.l  A10,X:(R2)              ; q += i (wraps)
+        tst.w   Y1
+        beq     soh_ret                 ; not at rest
+        move.w  X:(R2+6),Y0
+        tst.w   Y0
+        bne     soh_have
+        move.w  N,X:(R2+5)              ; first rest point: s0 = s
+        move.w  #1,X:(R2+6)
+        bra     soh_clr
+soh_have:
+        move.w  N,A
+        move.w  X:(R2+5),B
+        sub     B,A                     ; ds 2^16
+        move.w  A1,Y1                   ; ds
+        abs     A
+        move.w  X:(R2+3),B              ; dsmin
+        cmp     B,A
+        blt     soh_ret                 ; too small: keep counting
+        move.w  N,X:(R2+5)              ; s0 = s
+        move.l  X:(R2),A
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     A                       ; q >> sh, at bit 0
+        clr     B
+        move.w  #32767,B0
+        cmp     B,A
+        tgt     B,A
+        move.w  #-1,B
+        move.w  #$8000,B0               ; -32768
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,Y0                   ; qh
+        jsr     dsp_div_asm             ; est = qh / ds
+        move.w  Y0,X:(R2+9)
+        tst.w   Y0
+        ble     soh_clr                 ; inconsistent window: dropped
+        move.w  X:(R2+7),B              ; soh 2^16
+        move.w  Y0,A
+        sub     B,A                     ; (est - soh) 2^16
+        move.w  X:(R2+4),X0             ; kf
+        rep     X0
+        asr     A
+        add     B,A
+        move.w  A1,X:(R2+7)             ; soh += (est - soh) >> kf
+        move.w  X:(R2+8),Y0
+        cmp.w   #32767,Y0
+        bge     soh_clr
+        inc.w   Y0
+        move.w  Y0,X:(R2+8)             ; n
+soh_clr:
+        clr     A
+        move.l  A10,X:(R2)              ; q = 0
+soh_ret:
+        move.w  X:(R2+7),Y0
+        rts

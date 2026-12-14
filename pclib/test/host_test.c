@@ -3578,6 +3578,85 @@ int main(void)
         if (bad || trips[0] || fin > 2 || when < 0 || tper[1] != 10 || tper[2] != 10)
             fail = 1;
     }
+    /* soh: random inputs and states against the definition (dsp_div's
+     * own result as the reference for the division); then a cell with
+     * 80 % of the nominal capacity, cycled between about 90 and 30 % SoC
+     * with rests whose OCV SoC has +-1 % noise: soh within 1 % of 0.8
+     * after 20 cycles; windows with too little SoC change keep counting;
+     * a reversed current sensor (est <= 0) leaves soh alone. */
+    {
+        long bad = 0;
+        uint32_t s = 6230;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            pc_soh_t h = {(int32_t)((uint32_t)PLCG() << 16 | PLCG()) >> (PLCG() & 15), (int16_t)(PLCG() & 15),
+                          (frac16)(PLCG() % 4000 + 1), (int16_t)(PLCG() & 15), (frac16)(PLCG() & 0x7fff),
+                          (int16_t)(PLCG() & 1), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 20), 0};
+            if ((r & 7) == 3)
+                h.n = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 i = (frac16)((r & 2) ? PLCG() : (int16_t)PLCG() >> 6);
+                int rest = (PLCG() & 3) == 0;
+                frac16 sv = (frac16)(PLCG() & 0x7fff);
+                if ((n & 31) == 17)
+                    i = -32768;
+                double q = (int32_t)((uint32_t)h.q + (uint32_t)(int32_t)i);
+                int s0 = h.s0, valid = h.valid, soh = h.soh, nn = h.n, est = h.est;
+                if (rest) {
+                    if (!valid)
+                        s0 = sv, valid = 1, q = 0;
+                    else if (abs(sv - s0) >= h.dsmin) {
+                        s0 = sv;
+                        double qh = fmin(32767, fmax(-32768, floor(q / ldexp(1, h.sh))));
+                        est = dsp_div((frac16)qh, (frac16)(sv - h.s0));
+                        if (est > 0) {
+                            soh = soh + (int)floor((est - soh) / ldexp(1, h.kf));
+                            nn = nn < 32767 ? nn + 1 : 32767;
+                        }
+                        q = 0;
+                    }
+                }
+                int y = pc_soh(&h, i, (int16_t)rest, sv);
+                bad += y != soh || h.soh != soh || h.q != q || h.s0 != s0 || h.valid != valid || h.n != nn ||
+                       h.est != est;
+            }
+        }
+#undef PLCG
+        /* nominal capacity 2^10 2^15 counts of i; true 0.8 of it */
+        double soc = 0.9, cap = 0.8 * 32768.0 * 1024;
+        uint32_t q = 77;
+        pc_soh_t h = {0, 10, FRAC16(0.2), 2, 0, 0, 32767, 0, 0}, hr = h;
+        int small = 0;
+        for (int cyc = 0; cyc < 20; cyc++) {
+            for (int ph = 0; ph < 2; ph++) {
+                frac16 i = ph ? 8192 : -8192;
+                double target = ph ? 0.9 : 0.3;
+                while (ph ? soc < target : soc > target) {
+                    soc += i / cap;
+                    pc_soh(&h, i, 0, 0);
+                    pc_soh(&hr, (frac16)-i, 0, 0);
+                }
+                for (int k = 0; k < 3; k++) {
+                    q = q * 1103515245u + 12345u;
+                    frac16 so = FRAC16(soc + 0.01 * ((int)(q >> 16) / 32768.0 - 1));
+                    pc_soh(&h, 0, 1, so);
+                    pc_soh(&hr, 0, 1, so);
+                }
+            }
+        }
+        /* an 8 % SoC step (below dsmin 0.2) keeps counting */
+        pc_soh_t w = {0, 10, FRAC16(0.2), 0, FRAC16(0.5), 1, 32767, 0, 0};
+        for (int k = 0; k < 256; k++)
+            pc_soh(&w, -8192, 0, 0);
+        pc_soh(&w, 0, 1, FRAC16(0.5 - 256 * 8192 / cap));
+        small = w.n == 0 && w.q == -256 * 8192;
+        double e = h.soh / 32768.0;
+        printf("%-14s %ld mismatches (300k random); 80 %% cell, 20 cycles 90 <-> 30 %% with 1 %% OCV noise: soh %.4f "
+               "after %d windows; small window kept counting: %s; reversed sensor: soh %d, %d windows\n", "soh", bad, e,
+               h.n, small ? "yes" : "no", hr.soh, hr.n);
+        if (bad || fabs(e - 0.8) > 0.01 || h.n != 39 || !small || hr.soh != 32767 || hr.n != 0)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

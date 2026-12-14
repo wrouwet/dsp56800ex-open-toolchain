@@ -407,15 +407,20 @@ int main(void)
         row("lms (8 taps)", t, ta, loop, bad - b0);
     }
     {
-        mc_smo_f32_t o = {0.05f, 0.002f, 0.5f, 0.05f, 0.1f, {0, 0}, {0, 0}, {0, 0}};
+        mc_smo_f32_t o = {0.05f, 0.002f, 0.5f, 0.05f, 0.1f, {0, 0}, {0, 0}, {0, 0}}, oa = o;
         b0 = bad;
         for (int16_t i = 0; i < N; i++) {
             f32_2ph_t cur = {xa[i] * 0.1f, xb[i] * 0.1f};
             float a = mc_smo_f32(&o, &v2[i], &cur);
-            cmpf(a, a);
+            cmpf(a, ASM(mc_smo_f32)(&oa, &v2[i], &cur));
+            cmpf(o.iest.alpha, oa.iest.alpha);
+            cmpf(o.iest.beta, oa.iest.beta);
+            cmpf(o.z.beta, oa.z.beta);
+            cmpf(o.e.alpha, oa.e.alpha);
         }
         TIME(sink = mc_smo_f32(&o, &v2[i_], &v2[(i_ + 1) & (N - 1)]), t);
-        row("smo", t, t, loop, bad - b0);
+        TIME(sink = ASM(mc_smo_f32)(&oa, &v2[i_], &v2[(i_ + 1) & (N - 1)]), ta);
+        row("smo", t, ta, loop, bad - b0);
     }
 
     printf("total mismatches %ld\n", (long)bad);

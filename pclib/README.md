@@ -1,6 +1,6 @@
 # dsp56800ex power control library (pclib)
 
-Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, supercapacitors), metering, LED dimming, wireless power and contactor coils.
+Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, supercapacitors), metering, LED dimming, wireless power and contactor coils.
 
 Every function exists as portable C and as hand-written 56800EX assembly
 (the `_asm` variant), and the two give the same bits. It builds on the core library ([../core](../core)), which it links.
@@ -74,6 +74,7 @@ mathematics.
 | `pc_vsg` | virtual synchronous generator (grid forming): swing equation with virtual inertia and damping for frequency and angle, Q-V droop for the voltage amplitude |
 | `pc_prechg` | DC-bus precharge: relay closes once the bus is above a level and has stopped rising, closing delay, fault on timeout, recharge after a sag |
 | `pc_dcinj` | DC injection control for grid-tied inverters (IEEE 1547, VDE-AR-N 4105, G99): the output current's mean over each grid period, an integrator giving a clamped voltage offset that cancels it, latched trip after ntrip periods above the limit |
+| `pc_soh` | battery state of health by capacity: charge counted between two rest points against their OCV SoC change (dsp_div), low-passed, windows with too small a change keep counting, inconsistent ones dropped |
 
 Formats are in [../core/include/dsp.h](../core/include/dsp.h): frac16 is
 Q15, frac32 Q31; products are exact and sums saturate like the 56800EX's
@@ -153,6 +154,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | prechg | 65 | 79 |
 | dcinj | 72 | 56 |
 | dcinj (period end) | 423 | 121 |
+| soh | 52 | 39 |
+| soh (window end) | 644 | 340 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -225,6 +228,7 @@ the host):
 | vsg | exact against the definition (200k random inputs and states); on a stiff grid through a reactance (p = 0.9 sin delta, 10 kHz): a pref step 0 -> 0.5 settles on 0.5 within 0.7 LSB with 12.8 % overshoot, the first frequency step is the inertia term exactly; with the grid 0.1 Hz high p settles 1 LSB from the droop line; e = e0 + kq qref |
 | prechg | exact against the definition (300k random inputs and states, counter at 32767); bus charged through a resistor (tau 50 calls, 7 LSB noise): relay closes once after 150 calls with a 0.038 step on 0.8; a bus load holding it below vok ends in the fault state after tmax; a supply dip opens the relay and charges again |
 | dcinj | exact against the definition (300k random inputs and states, counter at 32767); 64 samples per period with 1 % DC plus 2 x the correction voltage, ki 0.125: below 0.05 % after 12 periods, 1 LSB after 200, no trip at a 0.5 % limit over 10 periods; umax too small for the offset, or ki 0: trip after exactly 10 periods |
+| soh | exact against the definition (300k random inputs and states, counter at 32767); a cell with 80 % of the nominal capacity cycled 20 times between 90 and 30 % SoC, OCV SoC with +-1 % noise: soh 0.806 after 39 windows; an 8 % SoC change (below dsmin) keeps counting; a reversed current sensor leaves soh at 1.0 |
 
 ## Building and testing
 
