@@ -63,6 +63,7 @@ mathematics.
 | `dsp_notch` | notch-filter coefficients for `dsp_df22` |
 | `dsp_anf` | adaptive notch filter (servo resonance suppression, frequency tracking; Nehorai constrained-pole form): a = -2 cos w0 adapted by a gradient step on the notch output |
 | `dsp_fir` | FIR filter (GDFLIB_FilterFIR): doubled delay line so the taps never wrap, one MAC per tap with two parallel reads, rounded output |
+| `dsp_median` | running median of the last n samples (spike rejection for ADC inputs): the oldest value leaves a sorted copy of the window and the new one is inserted in its place |
 | `dsp_goertzel`, `dsp_goertzel_get` | Goertzel single-bin DFT (harmonics, grid impedance, frequency response), Q31 states and coefficients |
 | `dsp_sinc` | sinc3 decimation filter for a sigma-delta modulator's bit stream (isolated current and voltage sensing without a hardware filter), 16 bits per call, OSR 16..128 |
 
@@ -132,6 +133,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | notch (design) | 324 | 218 |
 | anf | 683 | 83 |
 | fir (16 taps) | 967 | 84 |
+| median (5 samples) | 257 | 144 |
+| median (15 samples) | 439 | 249 |
 | goertzel (per sample) | 252 | 41 |
 | sinc (16 bits, new output every call) | 892 | 252 |
 
@@ -187,6 +190,7 @@ the host):
 | notch | coefficients within 3.21 LSB (the cosine's error); w0 0.1, r 0.95: gain 0.0011 at w0, 1.05 at 0.5 |
 | anf | exact against the definition (300k random inputs and states); tone 0.5 at 0.05 cycles per sample with +-0.03 noise, rho 0.95, mu 2000, from a = 0: a within 0.087 % of -2 cos w0 after 20000 samples, within 0.003 % 4000 samples after a step to 0.08, tone left in the output 0.07 % |
 | fir | exact against a plain ring buffer (400 random filters of 1..16 taps, 500 samples each); 31-tap windowed-sinc lowpass: -0.013 dB at 0.02 fs, -64.3 dB at 0.3 fs |
+| median | exact against a sort of the window every sample (400 random windows of 1..31 samples, 800 samples each, runs of equal values and the extremes); a 0.5 sine with full-scale single spikes and spike pairs, 5 samples: no spike passes (error 0.031, the sine's slope over the two ranks a pair shifts the pick) |
 | goertzel | within 0.48 LSB of the exact DFT (N = 200, bin 3, with a harmonic, offset and noise); amplitude 0.69993 for 0.7, phase within 0.0006 rad. A Q15 coefficient was 0.017 rad off (the resonance moves with the rounding of cos w), hence Q31 |
 | sinc | exact against the direct convolution with the sinc^3 impulse response (10324 outputs, ndec 1..8, random streams of three densities and all ones through the integrators' wrap); sine of 0.7 through a second-order sigma-delta modulator at OSR 64: error 3.5 LSB rms, 19.3 LSB max (includes the 2.8 LSB droop of sinc^3 at fs / 200) |
 | spll1 | static phase error 0.02-0.03 degrees; locks to a 52 Hz input from 50 Hz nominal within 0.20 degrees, w within 0.8 LSB, also after a 60 degree phase jump; 0.24 degrees with 5 % third harmonic |

@@ -1,5 +1,5 @@
 /* dsp_df22, dsp_df23, dsp_notch, dsp_goertzel, dsp_goertzel_get, dsp_sinc,
- * dsp_fir, dsp_anf (see dsp.h). */
+ * dsp_fir, dsp_anf, dsp_median (see dsp.h). */
 #include "dsp_internal.h"
 
 static frac16 finish(int64_t s, frac16 upper, frac16 lower)
@@ -119,4 +119,29 @@ frac16 dsp_anf(dsp_anf_t *f, frac16 x)
     f->a = A > INT32_MAX ? INT32_MAX : A < INT32_MIN ? INT32_MIN : (frac32)A;
     f->x2 = f->x1, f->x1 = x, f->y2 = f->y1, f->y1 = y;
     return y;
+}
+
+frac16 dsp_median(dsp_median_t *m, frac16 x)
+{
+    frac16 *s = m->srt;
+    int16_t n = m->n, i = 0;
+    frac16 old = m->buf[m->idx];
+    m->buf[m->idx] = x;
+    if (++m->idx == n)
+        m->idx = 0;
+    while (s[i] != old)
+        i++;
+    if (x > old) {
+        while (i < n - 1 && s[i + 1] < x) {
+            s[i] = s[i + 1];
+            i++;
+        }
+    } else {
+        while (i > 0 && s[i - 1] > x) {
+            s[i] = s[i - 1];
+            i--;
+        }
+    }
+    s[i] = x;
+    return s[n >> 1];
 }

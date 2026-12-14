@@ -1193,6 +1193,41 @@ int main(void)
         TIME(ASM(dsp_svm_dpwm)(&in2[i_], m, &o3a), ca);
         row(names[m], cc, ca, loop, bad - b0);
     }
+
+    b0 = bad;
+    {
+        static frac16 bc[15], sc_[15], ba[15], sa[15];
+        for (int16_t r = 0; r < 24; r++) {
+            int16_t n = (int16_t)(1 + (uint16_t)rnd() % 15);
+            frac16 v0 = rnd();
+            for (int16_t k = 0; k < n; k++)
+                bc[k] = sc_[k] = ba[k] = sa[k] = v0;
+            int16_t idx = (int16_t)((uint16_t)rnd() % (uint16_t)n);
+            dsp_median_t mc = {bc, sc_, n, idx}, ma = {ba, sa, n, idx};
+            for (int16_t k = 0; k < 64; k++) {
+                frac16 q = rnd(), x = (r & 3) == 1 ? (frac16)((uint16_t)q % 5 - 2)
+                                     : (q & 31) == 3 ? -32768 : (q & 31) == 4 ? 32767 : rnd();
+                cmp16(dsp_median(&mc, x), ASM(dsp_median)(&ma, x));
+                cmp16(mc.idx, ma.idx);
+            }
+            for (int16_t k = 0; k < n; k++) {
+                cmp16(sc_[k], sa[k]);
+                cmp16(bc[k], ba[k]);
+            }
+        }
+        for (int16_t k = 0; k < 5; k++)
+            bc[k] = sc_[k] = ba[k] = sa[k] = 0;
+        dsp_median_t mc = {bc, sc_, 5, 0}, ma = {ba, sa, 5, 0};
+        TIME(sink = dsp_median(&mc, in3[i_].a), cc);
+        TIME(sink = ASM(dsp_median)(&ma, in3[i_].a), ca);
+        row("median (5)", cc, ca, loop, bad - b0);
+        for (int16_t k = 0; k < 15; k++)
+            bc[k] = sc_[k] = ba[k] = sa[k] = 0;
+        dsp_median_t mc2 = {bc, sc_, 15, 0}, ma2 = {ba, sa, 15, 0};
+        TIME(sink = dsp_median(&mc2, in3[i_].a), cc);
+        TIME(sink = ASM(dsp_median)(&ma2, in3[i_].a), ca);
+    }
+    row("median (15)", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
