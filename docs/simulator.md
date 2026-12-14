@@ -39,9 +39,18 @@ Rules worth knowing when adding instructions:
   friends) clear FF0 and use the low 4 bits of the count.
 - MPY32/MAC32 parallel moves are long moves.
 
+Timing: an estimate behind the board's cycle-counter registers (so
+test programs that time themselves print simulated cycles): one cycle per
+program word, the EFPU latencies of the DSP56800EF manual, approximate
+costs for jumps, calls, returns and taken branches. Checked against the
+board on the core library's 45 assembly kernels, it gives a median 0.79
+of the measured cycles (10-90%: 0.60-0.89): some EX instructions take more
+than a cycle per word. Read simulated cycle counts as low by about a
+fifth.
+
 Not modelled: interrupts and peripherals (the peripheral space is plain
-memory, except the clock and UART status registers, which read "ready"),
-pipeline timing and cycle counts, modulo addressing (M01 must stay
+memory, except the clock and UART status registers, which read "ready",
+and the cycle counter), pipeline timing, modulo addressing (M01 must stay
 $FFFF), the CORDIC unit.
 
 ## The EFPU model
