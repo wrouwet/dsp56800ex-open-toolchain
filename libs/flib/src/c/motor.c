@@ -110,3 +110,33 @@ void mc_foc_f32(mc_foc_f32_t *f, const f32_3ph_t *iabc, float theta, f32_3ph_t *
     mc_park_inv_f32(&f->v, &sc, &vab);
     mc_svm_f32(&vab, duty);
 }
+
+float mc_bemf_f32(mc_bemf_f32_t *o)
+{
+    o->e.d = mc_pi_f32(&o->pid, o->iest.d - o->i.d);
+    o->e.q = mc_pi_f32(&o->piq, o->iest.q - o->i.q);
+    float d = o->ki * o->iest.d;
+    d = o->ku * (o->u.d - o->e.d) + d;
+    d = o->w * o->iest.q + d;
+    float q = o->ki * o->iest.q;
+    q = o->ku * (o->u.q - o->e.q) + q;
+    q = q - o->w * o->iest.d;
+    o->iest.d = d;
+    o->iest.q = q;
+    return dsp_atan2_f32(-o->e.d, o->e.q);
+}
+
+float mc_mtpa_f32(float k, float iq)
+{
+    float t = k * k;
+    t = iq * iq + t;
+    return k - dsp_sqrt_f32(t);
+}
+
+float mc_fw_f32(mc_fw_f32_t *f, const f32_dq_t *u)
+{
+    float m = u->d * u->d;
+    m = u->q * u->q + m;
+    m = dsp_sqrt_f32(m);
+    return mc_pi_f32(&f->pi, f->ulim - m);
+}

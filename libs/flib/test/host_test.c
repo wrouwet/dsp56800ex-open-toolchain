@@ -132,6 +132,81 @@ int main(void)
     check("rms", pc_rms_f32(&ms, 0.01f, 0), sqrt(2.0), 0.05);
     check("pfc", pc_pfc_iref_f32(0.5f, 100, 230, 50), 0.5 * 100 / (230.0 * 230.0), 1e-9);
 
+    /* PID against the same equations in double (no clamping reached) */
+    {
+        dsp_pid_f32_t p = {0.8f, 0.05f, 0.3f, 0.6f, -100, 100, 0, 0, 0};
+        double i = 0, d = 0, e1 = 0;
+        for (int k = 0; k < 500; k++) {
+            float e = (float)urand(-1, 1);
+            double ii = 0.05 * (double)e + i, dd = 0.3 * ((double)e - e1) + 0.6 * d;
+            i = ii, d = dd, e1 = e;
+            check("pid", dsp_pid_f32(&p, e), 0.8 * e + ii + dd, 1e-5);
+        }
+        dsp_pid_f32_t q = {10, 1, 0, 0, -1, 1, 0, 0, 0};
+        for (int k = 0; k < 10; k++)
+            dsp_pid_f32(&q, 5);
+        check("pid windup", q.i, 1, 0);
+        check("pid clamp", dsp_pid_f32(&q, 5), 1, 0);
+    }
+
+    /* BEMF observer: a motor with the same discrete current model and a
+     * back-EMF of magnitude 0.3 at 0.25 rad from the estimated q axis
+     * (rotor behind the estimate): the returned angle settles at -0.25. */
+    {
+        mc_bemf_f32_t o = {{0.5f, 0.05f, -2, 2, 0}, {0.5f, 0.05f, -2, 2, 0}, 0.98f, 0.05f, 0.02f,
+                           {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+        double id = 0, iq = 0, delta = 0.25, E = 0.3, ang = 0;
+        for (int k = 0; k < 4000; k++) {
+            double ed = E * sin(delta), eq = E * cos(delta);
+            double ud = 0.1, uq = 0.4;
+            o.i.d = (float)id, o.i.q = (float)iq, o.u.d = (float)ud, o.u.q = (float)uq;
+            ang = mc_bemf_f32(&o);
+            double nd = 0.98 * id + 0.05 * (ud - ed) + 0.02 * iq;
+            double nq = 0.98 * iq + 0.05 * (uq - eq) - 0.02 * id;
+            id = nd, iq = nq;
+        }
+        check("bemf angle", ang, -delta, 1e-4);
+        check("bemf |e|", sqrt(o.e.d * (double)o.e.d + o.e.q * (double)o.e.q), E, 1e-4);
+    }
+
+    for (int k = 0; k < 1000; k++) {
+        float kk = (float)urand(0.1, 2), iq = (float)urand(-2, 2);
+        check("mtpa", mc_mtpa_f32(kk, iq), kk - sqrt((double)kk * kk + (double)iq * iq), 3e-7 * 4);
+    }
+
+    /* field weakening: |u| above ulim drives id_ref down to id_min, below
+     * it back up to 0 */
+    {
+        mc_fw_f32_t f = {{0.0f, 0.01f, -0.6f, 0.0f, 0.0f}, 0.55f};
+        f32_dq_t hi = {0.3f, 0.5f}, lo = {0.1f, 0.2f};
+        float id = 0;
+        for (int k = 0; k < 2000; k++)
+            id = mc_fw_f32(&f, &hi);
+        check("fw down", id, -0.6f, 0);
+        for (int k = 0; k < 2000; k++)
+            id = mc_fw_f32(&f, &lo);
+        check("fw up", id, 0, 0);
+    }
+
+    /* P&O on a single-diode PV curve: after settling, vref stays within
+     * two steps of the maximum power point */
+    {
+        pc_mppt_f32_t m = {20.0f, 0.1f, 5.0f, 40.0f, 0, 0};
+        double vmp = 0, pmax = 0;
+        for (double v = 0; v < 40; v += 0.001) {
+            double i = 8 - 1e-9 * (exp(v / 1.6) - 1);
+            if (v * i > pmax) pmax = v * i, vmp = v;
+        }
+        float v = 20;
+        double worst = 0;
+        for (int k = 0; k < 600; k++) {
+            double i = 8 - 1e-9 * (exp(v / 1.6) - 1);
+            v = pc_mppt_po_f32(&m, v, (float)i);
+            if (k > 300) worst = fmax(worst, fabs(v - vmp));
+        }
+        check("mppt", worst, 0, 0.25);
+    }
+
     printf("sincos worst %.3g, atan2 worst %.3g\n", worst_sin, worst_atan);
     printf("%s (%d failures)\n", fails ? "FAIL" : "all ok", fails);
     return fails != 0;

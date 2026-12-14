@@ -55,6 +55,19 @@ void dsp_biquad_f32_asm(dsp_biquad_f32_t *s, const float *in, float *out, int16_
 float dsp_lpf1_f32(float *y, float k, float x);
 float dsp_lpf1_f32_asm(float *y, float k, float x);
 
+/* PID, parallel form, with a filtered derivative and the integrator
+ * clamped (anti-windup):
+ *   i = clamp(ki e + i, lo, hi)
+ *   d = kd (e - e1) + c d          (c = exp(-Ts / Tf), 0 = no filter)
+ *   u = clamp(kp e + i + d, lo, hi) */
+typedef struct {
+    float kp, ki, kd, c;
+    float lo, hi;
+    float i, d, e1;     /* state, zero to start */
+} dsp_pid_f32_t;
+float dsp_pid_f32(dsp_pid_f32_t *p, float e);
+float dsp_pid_f32_asm(dsp_pid_f32_t *p, float e);
+
 /* ---- math ---- */
 /* sin and cos of an angle in radians, -pi .. pi: folded to -pi/2 .. pi/2,
  * then odd / even polynomials (Taylor to x^11 / x^12). Error below 3e-7. */
@@ -125,6 +138,36 @@ typedef struct {
 } mc_foc_f32_t;
 void mc_foc_f32(mc_foc_f32_t *f, const f32_3ph_t *iabc, float theta, f32_3ph_t *duty);
 
+/* Back-EMF observer in the estimated dq frame (as mclib's mc_bemfdq):
+ * a current model runs beside the motor and PI controllers on the
+ * current error give the back-EMF:
+ *   e.d = PI_d(iest.d - i.d),  e.q = PI_q(iest.q - i.q)
+ *   iest.d = ki iest.d + ku (u.d - e.d) + w iest.q
+ *   iest.q = ki iest.q + ku (u.q - e.q) - w iest.d
+ * with ki = 1 - R Ts / L, ku = Ts / L, w the electrical speed in rad per
+ * sample (Ld = Lq). Returns the angle error atan2(-e.d, e.q): how far the
+ * estimated frame is ahead of the rotor, negated. Set w, i and u (the
+ * voltage applied in this period) before each call. */
+typedef struct {
+    mc_pi_f32_t pid, piq;
+    float ki, ku, w;
+    f32_dq_t i, u, iest, e;
+} mc_bemf_f32_t;
+float mc_bemf_f32(mc_bemf_f32_t *o);
+
+/* MTPA for an interior PMSM: id = k - sqrt(k^2 + iq^2), k = psi / (2 (Lq - Ld)). */
+float mc_mtpa_f32(float k, float iq);
+float mc_mtpa_f32_asm(float k, float iq);
+
+/* Field weakening by the voltage loop: id_ref = PI(ulim - |u|), with the
+ * PI's limits [id_min, 0] (id_ref stays 0 while |u| < ulim). */
+typedef struct {
+    mc_pi_f32_t pi;
+    float ulim;
+} mc_fw_f32_t;
+float mc_fw_f32(mc_fw_f32_t *f, const f32_dq_t *u);
+float mc_fw_f32_asm(mc_fw_f32_t *f, const f32_dq_t *u);
+
 /* ---- power conversion ---- */
 /* Two-pole two-zero compensator (digital power), direct form:
  *   u = b0 e + b1 e1 + b2 e2 - a1 u1 - a2 u2, clamped to lo .. hi
@@ -151,5 +194,15 @@ float pc_rms_f32(float *ms, float k, float x);
 /* Power factor correction current reference: iref = vpi * vin / vrms^2
  * (vpi the voltage loop's output), 0 when vrms is below vmin. */
 float pc_pfc_iref_f32(float vpi, float vin, float vrms, float vmin);
+
+/* MPPT, perturb and observe: p = v i; if the power changed, step vref
+ * the same way as the last voltage change when the power rose, the other
+ * way when it fell (a voltage that didn't move counts as falling); vref
+ * clamped to vmin .. vmax. */
+typedef struct {
+    float vref, step, vmin, vmax;
+    float pprev, vprev;         /* state */
+} pc_mppt_f32_t;
+float pc_mppt_po_f32(pc_mppt_f32_t *m, float v, float i);
 
 #endif

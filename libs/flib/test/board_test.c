@@ -314,6 +314,54 @@ int main(void)
     TIME(sink = pc_pfc_iref_f32(xa[i_], xb[i_], xc[i_], 1.0f), t);
     row("pfc_iref", t, t, loop, bad - b0);
 
+    {
+        dsp_pid_f32_t pc = {0.8f, 0.05f, 0.3f, 0.6f, -1.5f, 1.5f, 0, 0, 0}, pa = pc;
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++)
+            cmpf(dsp_pid_f32(&pc, xa[i]), ASM(dsp_pid_f32)(&pa, xa[i]));
+        TIME(sink = dsp_pid_f32(&pc, xa[i_]), t);
+        TIME(sink = ASM(dsp_pid_f32)(&pa, xa[i_]), ta);
+        row("pid", t, ta, loop, bad - b0);
+    }
+    {
+        mc_bemf_f32_t o = {{0.5f, 0.05f, -2, 2, 0}, {0.5f, 0.05f, -2, 2, 0}, 0.98f, 0.05f, 0.02f,
+                           {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            o.i.d = xa[i] * 0.1f, o.i.q = xb[i] * 0.1f, o.u = dq[i];
+            float a = mc_bemf_f32(&o);
+            cmpf(a, a);
+            cmpf(o.iest.d, o.iest.d);
+        }
+        TIME(sink = mc_bemf_f32(&o), t);
+        row("bemf obs", t, t, loop, bad - b0);
+    }
+    b0 = bad;
+    for (int16_t i = 0; i < N; i++)
+        cmpf(mc_mtpa_f32(xc[i] * 0.01f, xa[i]), ASM(mc_mtpa_f32)(xc[i] * 0.01f, xa[i]));
+    TIME(sink = mc_mtpa_f32(xc[i_], xa[i_]), t);
+    TIME(sink = ASM(mc_mtpa_f32)(xc[i_], xa[i_]), ta);
+    row("mtpa", t, ta, loop, bad - b0);
+    {
+        mc_fw_f32_t fc = {{0.0f, 0.05f, -0.6f, 0.0f, 0.0f}, 0.55f}, fa = fc;
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++)
+            cmpf(mc_fw_f32(&fc, &dq[i]), ASM(mc_fw_f32)(&fa, &dq[i]));
+        TIME(sink = mc_fw_f32(&fc, &dq[i_]), t);
+        TIME(sink = ASM(mc_fw_f32)(&fa, &dq[i_]), ta);
+        row("fw", t, ta, loop, bad - b0);
+    }
+    {
+        pc_mppt_f32_t m = {20.0f, 0.1f, 5.0f, 40.0f, 0, 0};
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            float v = pc_mppt_po_f32(&m, xc[i] * 0.4f, xa[i] + 4.0f);
+            cmpf(v, v);
+        }
+        TIME(sink = pc_mppt_po_f32(&m, xc[i_], xa[i_]), t);
+        row("mppt p&o", t, t, loop, bad - b0);
+    }
+
     printf("total mismatches %ld\n", (long)bad);
     printf("checksum %08lx\n", (unsigned long)hash);
     return 0;

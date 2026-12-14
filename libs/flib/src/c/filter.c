@@ -1,5 +1,5 @@
 /* flib vectors and filters (see flib.h). */
-#include "flib.h"
+#include "flib_internal.h"
 
 float dsp_dot_f32(const float *x, const float *y, int16_t n)
 {
@@ -51,4 +51,19 @@ float dsp_lpf1_f32(float *y, float k, float x)
     float d = x - *y;
     *y = k * d + *y;
     return *y;
+}
+
+float dsp_pid_f32(dsp_pid_f32_t *p, float e)
+{
+    float i = p->ki * e + p->i;
+    i = clamp_(i, p->lo, p->hi);
+    p->i = i;
+    float dd = e - p->e1;
+    p->e1 = e;
+    float d = p->c * p->d;
+    d = p->kd * dd + d;
+    p->d = d;
+    float u = p->kp * e + i;
+    u = u + d;
+    return clamp_(u, p->lo, p->hi);
 }

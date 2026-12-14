@@ -51,3 +51,17 @@ float pc_pfc_iref_f32(float vpi, float vin, float vrms, float vmin)
     float r2 = vrms * vrms;
     return p / r2;
 }
+
+float pc_mppt_po_f32(pc_mppt_f32_t *m, float v, float i)
+{
+    float p = v * i;
+    float dp = p - m->pprev, dv = v - m->vprev;
+    m->pprev = p;
+    m->vprev = v;
+    if (dp != 0.0f) {
+        int16_t up = (dp > 0.0f) == (dv > 0.0f);
+        m->vref = up ? m->vref + m->step : m->vref - m->step;
+    }
+    m->vref = clamp_(m->vref, m->vmin, m->vmax);
+    return m->vref;
+}
