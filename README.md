@@ -57,7 +57,7 @@ Prebuilt binaries: see the Releases page (Linux x86-64). From source:
 56800EX assembly, bit-exact with each other on the MC56F83000-EVK (see
 libs/README.md for the function lists, cycle counts and accuracy):
 
-- `libs/core` (`dsp_`, 57 functions): math, filters, PI/PID/PR and other
+- `libs/core` (`dsp_`, 58 functions): math, filters, PI/PID/PR and other
   controllers, PLLs, ramps, transforms and modulation shared by both;
 - `libs/mclib` (`mc_`, 66): motor control: FOC pieces, observers, position
   sensors, BLDC / stepper / SRM, field weakening, identification;
