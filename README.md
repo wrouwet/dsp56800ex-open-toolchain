@@ -59,7 +59,7 @@ libs/README.md for the function lists, cycle counts and accuracy):
 
 - `libs/core` (`dsp_`, 57 functions): math, filters, PI/PID/PR and other
   controllers, PLLs, ramps, transforms and modulation shared by both;
-- `libs/mclib` (`mc_`, 65): motor control: FOC pieces, observers, position
+- `libs/mclib` (`mc_`, 66): motor control: FOC pieces, observers, position
   sensors, BLDC / stepper / SRM, field weakening, identification;
 - `libs/pclib` (`pc_`, 66): power conversion: PFC, DC-DC (LLC, DAB, PSFB,
   ...), grid-tie and grid-forming inverters, MPPT, battery management,
