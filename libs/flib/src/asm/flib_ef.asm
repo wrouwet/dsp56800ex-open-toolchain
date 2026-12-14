@@ -526,3 +526,205 @@ pc_rms_f32_asm:
         fssqrt  F2,F2
         fspst   F2,A10
         rts
+
+; void mc_pll_f32_asm(mc_pll_f32_t *p, const f32_2ph_t *v)
+; p: pi (kp 0, ki 2, lo 4, hi 6, i 8), theta (10), w (12)
+mc_pll_f32_asm:
+        lsra    R2
+        lsra    R3
+        fsmld.l X:(R2+10),F0            ; theta
+        jsr     .pll_sincos             ; F2 sin, F3 cos
+        fsmld.l X:(R3+2),F4             ; beta
+        fsmul   F4,F3,F5                ; err = beta cos
+        fsmld.l X:(R3),F4               ; alpha
+        fsmul   F4,F2,F6
+        fssub   F5,F6,F0                ; err = err - alpha sin
+        fsmld.l X:(R2+2),F1             ; ki
+        fsmld.l X:(R2+8),F2             ; i
+        fsmadd  F1,F0,F2                ; i = ki e + i
+        fsmld.l X:(R2+4),F3             ; lo
+        fsmld.l X:(R2+6),F4             ; hi
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+8)
+        fsmld.l X:(R2),F1               ; kp
+        fsmadd  F1,F0,F2                ; w = kp e + i
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+12)
+        fsmld.l X:(R2+10),F0
+        fsadd   F0,F2,F0                ; th = theta + w
+        move.l  #$40490fdb,B
+        fspld   B10,F1                  ; pi
+        fscmpgt F0,F1
+        beq     .pll_neg                ; th <= pi
+        move.l  #$40c90fdb,B
+        fspld   B10,F1
+        fssub   F0,F1,F0                ; th - 2 pi
+        bra     .pll_st
+.pll_neg:
+        fsneg   F1,F1
+        fscmplt F0,F1
+        bge     .pll_st                 ; th >= -pi
+        move.l  #$40c90fdb,B
+        fspld   B10,F1
+        fsadd   F0,F1,F0                ; th + 2 pi
+.pll_st:
+        fsmst.l F0,X:(R2+10)
+        rts
+
+; x in F0 -> sin in F2, cos in F3 (dsp_sincos_f32_asm without the
+; stores); F1, F4, F5, F7, B are clobbered
+.pll_sincos:
+        move.l  #$3f800000,B
+        fspld   B10,F7                  ; cs = 1
+        move.l  #$3fc90fdb,B
+        fspld   B10,F1                  ; pi/2
+        fscmpgt F0,F1
+        beq     .ps_notpos              ; x <= pi/2
+        move.l  #$40490fdb,B
+        fspld   B10,F1
+        fssub   F1,F0,F0                ; x = pi - x
+        fsneg   F7,F7                   ; cs = -1
+        bra     .ps_poly
+.ps_notpos:
+        fsneg   F1,F1                   ; -pi/2
+        fscmplt F0,F1
+        bge     .ps_poly                ; x >= -pi/2
+        move.l  #$c0490fdb,B
+        fspld   B10,F1
+        fssub   F1,F0,F0                ; x = -pi - x
+        fsneg   F7,F7
+.ps_poly:
+        fsmul   F0,F0,F1                ; x2
+        ; s = ((((S11 x2 + S9) x2 + S7) x2 + S5) x2 + S3) x2; s = s x + x
+        move.l  #$b2d7322b,B
+        fspld   B10,F3                  ; S11
+        move.l  #$3638ef1d,B
+        fspld   B10,F2                  ; S9
+        fsmadd  F3,F1,F2
+        move.l  #$b9500d01,B
+        fspld   B10,F3                  ; S7
+        fsmadd  F2,F1,F3
+        move.l  #$3c088889,B
+        fspld   B10,F2                  ; S5
+        fsmadd  F3,F1,F2
+        move.l  #$be2aaaab,B
+        fspld   B10,F3                  ; S3
+        fsmadd  F2,F1,F3
+        fsmul   F3,F1,F3
+        fsfld   F0,F2
+        fsmadd  F3,F0,F2                ; sin
+        ; c = (((((C12 x2 + C10) x2 + C8) x2 + C6) x2 + C4) x2 + C2) x2 + 1
+        move.l  #$310f76c8,B
+        fspld   B10,F5                  ; C12
+        move.l  #$b493f27e,B
+        fspld   B10,F4                  ; C10
+        fsmadd  F5,F1,F4
+        move.l  #$37d00d01,B
+        fspld   B10,F5                  ; C8
+        fsmadd  F4,F1,F5
+        move.l  #$bab60b61,B
+        fspld   B10,F4                  ; C6
+        fsmadd  F5,F1,F4
+        move.l  #$3d2aaaab,B
+        fspld   B10,F5                  ; C4
+        fsmadd  F4,F1,F5
+        move.l  #$bf000000,B
+        fspld   B10,F4                  ; C2
+        fsmadd  F5,F1,F4
+        move.l  #$3f800000,B
+        fspld   B10,F5
+        fsmadd  F4,F1,F5                ; c
+        fsmul   F5,F7,F3                ; cos = c cs
+        rts
+
+; float dsp_atan2_f32_asm(float y, float x)
+; the fold and series of src/c/math.c; the series as fused multiply-adds
+; with the constants negated where C subtracts (the same rounding)
+dsp_atan2_f32_asm:
+        fspld   A10,F0                  ; y
+        fspld   B10,F1                  ; x
+        clr     A
+        fspld   A10,F7                  ; 0
+        fsfld   F0,F2
+        fscmplt F0,F7
+        bge     .at_ay
+        fsneg   F0,F2                   ; ay = -y
+.at_ay:
+        fsfld   F1,F3
+        fscmplt F1,F7
+        bge     .at_ax
+        fsneg   F1,F3                   ; ax = -x
+.at_ax:
+        fscmpeq F3,F7
+        bne     .at_go
+        fscmpeq F2,F7
+        bne     .at_go
+        rts                             ; atan2(0, 0) = 0 (A is 0)
+.at_go:
+        move.w  #0,Y1                   ; swap
+        fscmpgt F2,F3
+        beq     .at_noswap              ; ay <= ax
+        move.w  #1,Y1
+        fsdiv   F3,F2,F4                ; z = ax / ay
+        bra     .at_z
+.at_noswap:
+        fsdiv   F2,F3,F4                ; z = ay / ax
+.at_z:
+        fsfld   F7,F6                   ; base = 0
+        move.l  #$3ed413cd,A
+        fspld   A10,F5                  ; tan(pi/8)
+        fscmpgt F4,F5
+        beq     .at_poly
+        move.l  #$3f800000,A
+        fspld   A10,F5                  ; 1
+        fssub   F4,F5,F2                ; z - 1
+        fsadd   F4,F5,F3                ; z + 1
+        fsdiv   F2,F3,F4
+        move.l  #$3f490fdb,A
+        fspld   A10,F6                  ; base = pi/4
+.at_poly:
+        fsmul   F4,F4,F5                ; z2
+        move.l  #$bd888889,A
+        fspld   A10,F2                  ; -1/15
+        move.l  #$3d9d89d9,A
+        fspld   A10,F3                  ; 1/13
+        fsmadd  F2,F5,F3
+        move.l  #$bdba2e8c,A
+        fspld   A10,F2                  ; -1/11
+        fsmadd  F3,F5,F2
+        move.l  #$3de38e39,A
+        fspld   A10,F3                  ; 1/9
+        fsmadd  F2,F5,F3
+        move.l  #$be124925,A
+        fspld   A10,F2                  ; -1/7
+        fsmadd  F3,F5,F2
+        move.l  #$3e4ccccd,A
+        fspld   A10,F3                  ; 1/5
+        fsmadd  F2,F5,F3
+        move.l  #$beaaaaab,A
+        fspld   A10,F2                  ; -1/3
+        fsmadd  F3,F5,F2
+        fsmul   F2,F5,F2                ; p = p z2
+        fsfld   F4,F3
+        fsmadd  F2,F4,F3                ; a = p z + z
+        fsadd   F6,F3,F3                ; a = base + a
+        tst.w   Y1
+        beq     .at_x
+        move.l  #$3fc90fdb,A
+        fspld   A10,F2
+        fssub   F2,F3,F3                ; a = pi/2 - a
+.at_x:
+        fscmplt F1,F7
+        bge     .at_y
+        move.l  #$40490fdb,A
+        fspld   A10,F2
+        fssub   F2,F3,F3                ; a = pi - a
+.at_y:
+        fscmplt F0,F7
+        bge     .at_ret
+        fsneg   F3,F3
+.at_ret:
+        fspst   F3,A10
+        rts

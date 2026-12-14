@@ -168,9 +168,18 @@ int main(void)
 
     b0 = bad;
     for (int16_t i = 0; i < N; i++)
-        cmpf(dsp_atan2_f32(xa[i], xb[i]), dsp_atan2_f32(xa[i], xb[i]));
+        cmpf(dsp_atan2_f32(xa[i], xb[i]), ASM(dsp_atan2_f32)(xa[i], xb[i]));
+    {
+        /* zeros, axes, the diagonal and the tan(pi/8) fold */
+        static const float sp[][2] = {{0.0f, 0.0f}, {-0.0f, 0.0f}, {0.0f, -1.0f}, {-0.0f, -1.0f}, {1.0f, 0.0f},
+                                      {-1.0f, -0.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {0.414213562f, 1.0f},
+                                      {-2.0f, 0.828427125f}, {1e-30f, -1e30f}};
+        for (int16_t i = 0; i < (int16_t)(sizeof sp / sizeof sp[0]); i++)
+            cmpf(dsp_atan2_f32(sp[i][0], sp[i][1]), ASM(dsp_atan2_f32)(sp[i][0], sp[i][1]));
+    }
     TIME(sink = dsp_atan2_f32(xa[i_], xb[i_]), t);
-    row("atan2", t, t, loop, bad - b0);
+    TIME(sink = ASM(dsp_atan2_f32)(xa[i_], xb[i_]), ta);
+    row("atan2", t, ta, loop, bad - b0);
 
     b0 = bad;
     for (int16_t i = 0; i < N; i++)
@@ -251,16 +260,19 @@ int main(void)
         row("ramp", t, t, loop, bad - b0);
     }
     {
-        mc_pll_f32_t p = {{0.2f, 0.01f, -0.5f, 0.5f, 0.0f}, 0.0f, 0.0f};
+        mc_pll_f32_t p = {{0.2f, 0.01f, -0.5f, 0.5f, 0.0f}, 0.0f, 0.0f}, pa = p;
         b0 = bad;
         for (int16_t i = 0; i < N; i++) {
             f32_2ph_t v = {sc[i].cos, sc[i].sin};
             mc_pll_f32(&p, &v);
-            cmpf(p.theta, p.theta);
-            cmpf(p.w, p.w);
+            ASM(mc_pll_f32)(&pa, &v);
+            cmpf(p.theta, pa.theta);
+            cmpf(p.w, pa.w);
+            cmpf(p.pi.i, pa.pi.i);
         }
         TIME(mc_pll_f32(&p, &v2[i_]), t);
-        row("pll", t, t, loop, bad - b0);
+        TIME(ASM(mc_pll_f32)(&pa, &v2[i_]), ta);
+        row("pll", t, ta, loop, bad - b0);
     }
     {
         mc_foc_f32_t f = {{0.8f, 0.05f, -0.5f, 0.5f, 0.0f}, {0.8f, 0.05f, -0.5f, 0.5f, 0.0f},
