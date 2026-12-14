@@ -8,9 +8,12 @@ the way NXP's RTCESL splits its libraries:
 | [core](core) | `dsp_` | shared math, transforms, modulation, filters, controllers, ramps, PLLs |
 | [mclib](mclib) | `mc_` | motor control: sensing, observers, sensors, start-up, field weakening, identification, drives |
 | [pclib](pclib) | `pc_` | power control: PFC, DC-DC, inverters and grid, protection, MPPT, batteries, metering |
+| [flib](flib) | `dsp_`/`mc_`/`pc_` + `_f32` | single precision for the DSP56800EF (floating-point unit): filters, math, FOC, compensators |
 
 Every function exists as portable C and as hand-written 56800EX assembly
-(the `_asm` variant), and the two give the same bits. mclib and pclib link
+(the `_asm` variant), and the two give the same bits. flib, the
+floating-point library, is for the DSP56800EF and its assembly uses the
+EF's floating-point unit (see [flib/README.md](flib/README.md)). mclib and pclib link
 the core library. Each library has its own header, sources, tests and
 README with the function list, the cycle counts measured on an
 MC56F83789 and the accuracy against double precision. The set follows what
@@ -40,15 +43,17 @@ assembly versions) together with the core library's, and add
     make host-test          # all three libraries against double precision
     make                    # the three board test images
     make -C mclib board-test   # on an MC56F83000-EVK: C vs asm, checksum, cycles
-    make -C mclib sim-test     # the same on the simulator (no board, no cycles)
+    make -C mclib sim-test     # the same on the simulator (no board; cycles estimated)
+    make -C flib sim-test      # the DSP56800EF float library (simulator only: no EF board)
 
 Outside the toolchain tree, pass `TOOLCHAIN=` (the toolchain checkout).
 
 ## Layout
 
-    core/ mclib/ pclib/    the libraries (include/, src/c/, src/asm/, test/, README.md)
+    core/ mclib/ pclib/ flib/   the libraries (include/, src/c/, src/asm/, test/, README.md)
     board/                 board support for the board tests (clock, UART, cycle counter)
     tools/board_run.py     flash a test image, run it, read the log, compare
+    tools/sim_run.py       the same on the toolchain's instruction-set simulator
     docs/survey.md         what the vendor libraries provide
 
 ## License

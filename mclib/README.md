@@ -230,7 +230,7 @@ elsewhere, pass `TOOLCHAIN=` (the toolchain checkout).
     make host-test                  # every function against double precision
     make                            # build/board_test.bin
     make board-test                 # on an MC56F83000-EVK: C vs asm, checksum, cycles
-    make sim-test                   # the same on the instruction-set simulator, no cycles
+    make sim-test                   # the same on the instruction-set simulator (cycles estimated)
 
 `make board-test` flashes `build/board_test.bin` with the toolchain's
 `dsc-probe`, runs it, reads the console log over the probe and compares the

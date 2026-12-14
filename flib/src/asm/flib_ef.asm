@@ -1,0 +1,348 @@
+; flib in DSP56800EF assembly (EFPU): bit-exact with src/c, which does the
+; same operations in the same order (see include/flib.h). Assemble with
+; dsc-as --cpu=56800ef.
+;
+; Calling convention of the LLVM toolchain: pointers in R2, R3, then A10
+; (byte addresses: lsra makes word addresses); float arguments in A10,
+; B10 (as 32-bit patterns), a 16-bit count in Y0; a float result in A10.
+; C10, D10, R4, R5 are callee-saved; F0-F7 are all free.
+;
+; EFPU stores only have the X:(Rn+offset) form; loads also (Rn)+, (Rn)-.
+;
+; FSMADD Fa,Fb,Fd is Fd = Fa * Fb + Fd with the product rounded first,
+; which is what C's a * b + c compiles to. c - a * b is a product and a
+; subtraction here (FSNMSUB would give -0 where C gives +0).
+
+        .text
+
+; float dsp_dot_f32_asm(const float *x, const float *y, int16_t n)
+dsp_dot_f32_asm:
+        move.l  #0,A
+        fspld   A10,F0                  ; s = 0
+        tst.w   Y0
+        ble     .dot_done
+        lsra    R2
+        lsra    R3
+        do      Y0,.dot_end
+        fsmld.l X:(R2)+,F1
+        fsmld.l X:(R3)+,F2
+        fsmadd  F1,F2,F0                ; s = x * y + s
+.dot_end:
+.dot_done:
+        fspst   F0,A10
+        rts
+
+; void dsp_fir_f32_asm(dsp_fir_f32_t *f, const float *in, float *out, int16_t n)
+; f: h (words 0-1), z (2-3), taps (4)
+dsp_fir_f32_asm:
+        tst.w   Y0
+        ble     .fir_done
+        lsra    R2
+        lsra    R3
+        move.l  A10,N
+        lsra    N                       ; out
+        move.w  X:(R2+4),Y1
+        dec.w   Y1                      ; m = taps - 1
+        do      Y0,.fir_end
+        move.l  X:(R2),R0
+        lsra    R0                      ; h
+        move.l  X:(R2+2),R1
+        lsra    R1                      ; z
+        fsmld.l X:(R3)+,F1              ; x
+        fsmld.l X:(R0)+,F2
+        fsmul   F2,F1,F0                ; s = h0 * x
+        tst.w   Y1
+        beq     .fir_store
+        do      Y1,.fir_mac
+        fsmld.l X:(R0)+,F2
+        fsmld.l X:(R1)+,F3
+        fsmadd  F2,F3,F0                ; s = h[j+1] * z[j] + s
+.fir_mac:
+        ; R1 = &z[m]: shift z[m-1..1] = z[m-2..0], then z[0] = x
+        adda    #-2,R1,R1               ; &z[m-1]
+        move.w  Y1,X0
+        dec.w   X0
+        tst.w   X0
+        beq     .fir_z0
+        do      X0,.fir_shift
+        move.l  X:(R1-2),A
+        move.l  A10,X:(R1)-
+.fir_shift:
+.fir_z0:
+        fsmst.l F1,X:(R1+0)
+.fir_store:
+        fsmst.l F0,X:(N+0)
+        adda    #2,N
+.fir_end:
+.fir_done:
+        rts
+
+; void dsp_biquad_f32_asm(dsp_biquad_f32_t *s, const float *in, float *out, int16_t n)
+; s: coef (words 0-1), state (2-3), sections (4)
+dsp_biquad_f32_asm:
+        tst.w   Y0
+        ble     .bq_done
+        lsra    R2
+        lsra    R3
+        move.l  A10,N
+        lsra    N                       ; out
+        move.w  X:(R2+4),Y1             ; sections
+        do      Y0,.bq_end
+        move.l  X:(R2),R0
+        lsra    R0                      ; coef
+        move.l  X:(R2+2),R1
+        lsra    R1                      ; state
+        fsmld.l X:(R3)+,F1              ; x
+        do      Y1,.bq_sec
+        fsmld.l X:(R0)+,F2              ; b0
+        fsmld.l X:(R1),F3               ; z1
+        fsmadd  F2,F1,F3                ; y = b0 x + z1
+        fsmld.l X:(R0)+,F2              ; b1
+        fsmld.l X:(R1+2),F4             ; z2
+        fsmadd  F2,F1,F4                ; b1 x + z2
+        fsmld.l X:(R0)+,F5              ; b2
+        fsmld.l X:(R0)+,F2              ; a1
+        fsmul   F2,F3,F6
+        fssub   F4,F6,F4                ; z1 = b1 x + z2 - a1 y
+        fsmst.l F4,X:(R1+0)
+        adda    #2,R1
+        fsmul   F5,F1,F4                ; b2 x
+        fsmld.l X:(R0)+,F2              ; a2
+        fsmul   F2,F3,F6
+        fssub   F4,F6,F4                ; z2 = b2 x - a2 y
+        fsmst.l F4,X:(R1+0)
+        adda    #2,R1
+        fsfld   F3,F1                   ; x = y
+.bq_sec:
+        fsmst.l F1,X:(N+0)
+        adda    #2,N
+.bq_end:
+.bq_done:
+        rts
+
+; float dsp_lpf1_f32_asm(float *y, float k, float x)
+dsp_lpf1_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; k
+        fspld   B10,F1                  ; x
+        fsmld.l X:(R2),F2               ; y
+        fssub   F1,F2,F1                ; d = x - y
+        fsmadd  F0,F1,F2                ; y = k d + y
+        fsmst.l F2,X:(R2+0)
+        fspst   F2,A10
+        rts
+
+; void dsp_sincos_f32_asm(float theta, f32_sincos_t *out)
+; fold to -pi/2 .. pi/2, then the Taylor polynomials of src/c/math.c
+dsp_sincos_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; x = theta
+        move.l  #$3f800000,B
+        fspld   B10,F7                  ; cs = 1
+        move.l  #$3fc90fdb,B
+        fspld   B10,F1                  ; pi/2
+        fscmpgt F0,F1
+        beq     .sc_notpos              ; x <= pi/2
+        move.l  #$40490fdb,B
+        fspld   B10,F1
+        fssub   F1,F0,F0                ; x = pi - x
+        fsneg   F7,F7                   ; cs = -1
+        bra     .sc_poly
+.sc_notpos:
+        fsneg   F1,F1                   ; -pi/2
+        fscmplt F0,F1
+        bge     .sc_poly                ; x >= -pi/2
+        move.l  #$c0490fdb,B
+        fspld   B10,F1
+        fssub   F1,F0,F0                ; x = -pi - x
+        fsneg   F7,F7
+.sc_poly:
+        fsmul   F0,F0,F1                ; x2
+        ; s = ((((S11 x2 + S9) x2 + S7) x2 + S5) x2 + S3) x2; s = s x + x
+        move.l  #$b2d7322b,B
+        fspld   B10,F3                  ; S11
+        move.l  #$3638ef1d,B
+        fspld   B10,F2                  ; S9
+        fsmadd  F3,F1,F2
+        move.l  #$b9500d01,B
+        fspld   B10,F3                  ; S7
+        fsmadd  F2,F1,F3
+        move.l  #$3c088889,B
+        fspld   B10,F2                  ; S5
+        fsmadd  F3,F1,F2
+        move.l  #$be2aaaab,B
+        fspld   B10,F3                  ; S3
+        fsmadd  F2,F1,F3
+        fsmul   F3,F1,F3
+        fsfld   F0,F2
+        fsmadd  F3,F0,F2                ; sin
+        fsmst.l F2,X:(R2+0)
+        ; c = (((((C12 x2 + C10) x2 + C8) x2 + C6) x2 + C4) x2 + C2) x2 + 1
+        move.l  #$310f76c8,B
+        fspld   B10,F3                  ; C12
+        move.l  #$b493f27e,B
+        fspld   B10,F2                  ; C10
+        fsmadd  F3,F1,F2
+        move.l  #$37d00d01,B
+        fspld   B10,F3                  ; C8
+        fsmadd  F2,F1,F3
+        move.l  #$bab60b61,B
+        fspld   B10,F2                  ; C6
+        fsmadd  F3,F1,F2
+        move.l  #$3d2aaaab,B
+        fspld   B10,F3                  ; C4
+        fsmadd  F2,F1,F3
+        move.l  #$bf000000,B
+        fspld   B10,F2                  ; C2
+        fsmadd  F3,F1,F2
+        move.l  #$3f800000,B
+        fspld   B10,F3
+        fsmadd  F2,F1,F3                ; c
+        fsmul   F3,F7,F3                ; cos = c cs
+        fsmst.l F3,X:(R2+2)
+        rts
+
+; void mc_clarke_f32_asm(const f32_3ph_t *in, f32_2ph_t *out)
+mc_clarke_f32_asm:
+        lsra    R2
+        lsra    R3
+        fsmld.l X:(R2),F0               ; a
+        fsmld.l X:(R2+2),F1             ; b
+        fsadd   F1,F1,F1                ; t = b + b
+        fsadd   F0,F1,F1                ; t = a + t
+        move.l  #$3f13cd3a,A
+        fspld   A10,F2                  ; 1/sqrt 3
+        fsmul   F1,F2,F1
+        fsmst.l F0,X:(R3+0)
+        fsmst.l F1,X:(R3+2)
+        rts
+
+; void mc_park_f32_asm(const f32_2ph_t *in, const f32_sincos_t *sc, f32_dq_t *out)
+mc_park_f32_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R0
+        lsra    R0
+        fsmld.l X:(R2),F0               ; alpha
+        fsmld.l X:(R2+2),F1             ; beta
+        fsmld.l X:(R3),F2               ; sin
+        fsmld.l X:(R3+2),F3             ; cos
+        fsmul   F0,F3,F4                ; d = alpha cos
+        fsmadd  F1,F2,F4                ; d = beta sin + d
+        fsmul   F1,F3,F5                ; q = beta cos
+        fsmul   F0,F2,F6
+        fssub   F5,F6,F5                ; q = q - alpha sin
+        fsmst.l F4,X:(R0+0)
+        fsmst.l F5,X:(R0+2)
+        rts
+
+; void mc_park_inv_f32_asm(const f32_dq_t *in, const f32_sincos_t *sc, f32_2ph_t *out)
+mc_park_inv_f32_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R0
+        lsra    R0
+        fsmld.l X:(R2),F0               ; d
+        fsmld.l X:(R2+2),F1             ; q
+        fsmld.l X:(R3),F2               ; sin
+        fsmld.l X:(R3+2),F3             ; cos
+        fsmul   F0,F3,F4                ; a = d cos
+        fsmul   F1,F2,F6
+        fssub   F4,F6,F4                ; a = a - q sin
+        fsmul   F0,F2,F5                ; b = d sin
+        fsmadd  F1,F3,F5                ; b = q cos + b
+        fsmst.l F4,X:(R0+0)
+        fsmst.l F5,X:(R0+2)
+        rts
+
+; void mc_svm_f32_asm(const f32_2ph_t *v, f32_3ph_t *duty)
+mc_svm_f32_asm:
+        lsra    R2
+        lsra    R3
+        fsmld.l X:(R2),F0               ; va = alpha
+        move.l  #$bf000000,A
+        fspld   A10,F7                  ; -0.5
+        fsmul   F7,F0,F1                ; h = -0.5 va
+        fsmld.l X:(R2+2),F2             ; beta
+        move.l  #$3f5db3d7,A
+        fspld   A10,F3                  ; sqrt3 / 2
+        fsmul   F3,F2,F3                ; s
+        fsadd   F1,F3,F2                ; vb = h + s
+        fssub   F1,F3,F1                ; vc = h - s
+        fsmax   F0,F2,F3
+        fsmax   F3,F1,F3                ; mx
+        fsmin   F0,F2,F4
+        fsmin   F4,F1,F4                ; mn
+        fsadd   F3,F4,F3                ; off = mx + mn
+        fsneg   F7,F6                   ; 0.5
+        fsmul   F3,F6,F3
+        fssub   F6,F3,F3                ; off = 0.5 - off 0.5
+        move.l  #0,A
+        fspld   A10,F5                  ; 0
+        move.l  #$3f800000,A
+        fspld   A10,F4                  ; 1
+        fsadd   F0,F3,F0
+        fsmax   F0,F5,F0
+        fsmin   F0,F4,F0
+        fsmst.l F0,X:(R3+0)
+        fsadd   F2,F3,F2
+        fsmax   F2,F5,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R3+2)
+        fsadd   F1,F3,F1
+        fsmax   F1,F5,F1
+        fsmin   F1,F4,F1
+        fsmst.l F1,X:(R3+4)
+        rts
+
+; float mc_pi_f32_asm(mc_pi_f32_t *c, float e)
+; c: kp (0), ki (2), lo (4), hi (6), i (8)
+mc_pi_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; e
+        fsmld.l X:(R2+2),F1             ; ki
+        fsmld.l X:(R2+8),F2             ; i
+        fsmadd  F1,F0,F2                ; i = ki e + i
+        fsmld.l X:(R2+4),F3             ; lo
+        fsmld.l X:(R2+6),F4             ; hi
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+8)
+        fsmld.l X:(R2),F1               ; kp
+        fsmadd  F1,F0,F2                ; u = kp e + i
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fspst   F2,A10
+        rts
+
+; float pc_2p2z_f32_asm(pc_2p2z_f32_t *c, float e)
+; c: b0 b1 b2 a1 a2 (0..8), lo (10), hi (12), e1 (14), e2 (16), u1 (18), u2 (20)
+pc_2p2z_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; e
+        fsmld.l X:(R2),F1
+        fsmul   F1,F0,F2                ; u = b0 e
+        fsmld.l X:(R2+2),F1
+        fsmld.l X:(R2+14),F3            ; e1
+        fsmadd  F1,F3,F2                ; u = b1 e1 + u
+        fsmld.l X:(R2+4),F1
+        fsmld.l X:(R2+16),F4            ; e2
+        fsmadd  F1,F4,F2                ; u = b2 e2 + u
+        fsmld.l X:(R2+6),F1
+        fsmld.l X:(R2+18),F5            ; u1
+        fsmul   F1,F5,F6
+        fssub   F2,F6,F2                ; u = u - a1 u1
+        fsmld.l X:(R2+8),F1
+        fsmld.l X:(R2+20),F6            ; u2
+        fsmul   F1,F6,F6
+        fssub   F2,F6,F2                ; u = u - a2 u2
+        fsmld.l X:(R2+10),F1
+        fsmax   F2,F1,F2
+        fsmld.l X:(R2+12),F1
+        fsmin   F2,F1,F2                ; clamp
+        fsmst.l F3,X:(R2+16)            ; e2 = e1
+        fsmst.l F0,X:(R2+14)            ; e1 = e
+        fsmst.l F5,X:(R2+20)            ; u2 = u1
+        fsmst.l F2,X:(R2+18)            ; u1 = u
+        fspst   F2,A10
+        rts
