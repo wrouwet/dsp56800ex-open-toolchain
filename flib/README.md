@@ -37,7 +37,9 @@ with its C bit for bit.
 Cycles per call (call and return included). EF numbers come from the
 simulator's timing model, which is an estimate: one cycle per instruction
 word, the EFPU latencies from the core manual, approximate costs for
-branches and calls. There is no DSP56800EF hardware here to measure on.
+branches and calls. There is no DSP56800EF hardware here to measure on;
+on the EX, the same model gives about 0.8 of the measured cycles for the
+core library's assembly, so read the EF columns as low by about a fifth.
 The EX column is measured on the board (soft float, C only).
 
 | Function | What | EF C | EF asm | EX C (soft float) |
