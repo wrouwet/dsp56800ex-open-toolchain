@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Benchmarks on the MC56F83789: build, flash, run, report.
 
-Usage: bench/run.py [timer] [coremark] [dsp] [--opt=-O2]
+Usage: bench/run.py [timer] [coremark] [dhrystone] [dsp] [float] [--opt=-O2]
+                    [--sim] [--cpu=56800ex|56800ef]
+
+--sim runs the programs on the instruction-set simulator (tools/dsc-sim)
+instead of the board: cycle counts come from its timing model, which are
+estimates (docs/simulator.md). --cpu=56800ef builds for the DSP56800EF
+(the floating-point unit) and implies --sim: there is no EF board.
 
 Each program calls board_init() (100 MHz core, cycle counter), prints its
 results with printf() and returns from main(), where crt0 halts the core.
@@ -34,6 +40,9 @@ DHRYSTONE_REV = "0ddff53"
 DHRY_RUNS = 30000           # Number_Of_Runs is an int: at most 32767 here
 CORE_HZ = 100_000_000
 RUNTIME = ["libgcc", "string", "printf"]
+SIM = False                             # --sim: the simulator instead of the board
+CPU = "56800ex"                         # --cpu
+SIM_CYCLES = 2_000_000_000              # give up after this many simulated cycles
 REG_OB0CR = 52                          # EOnCE breakpoint unit control (tools/dsc-gdb)
 # compiler-rt helpers (64-bit division for printf, soft float); dsc-as takes
 # only the ones a program references.
@@ -84,6 +93,8 @@ def build(name, sources, opt, defines=(), includes=(), extra=()):
     os.makedirs(BUILD, exist_ok=True)
     flags = opt.split()
     cflags = ["--target=dsc", "-ffreestanding", "-I" + HERE, "-I" + os.path.join(TOP, "include")]
+    if CPU != "56800ex":
+        cflags.append("-mcpu=" + CPU)
     cflags += ["-I" + i for i in includes] + ["-D" + d for d in defines]
     program, libs = [], []
     for src in sources + [os.path.join(TOP, "runtime", r + ".c") for r in RUNTIME]:
@@ -95,7 +106,7 @@ def build(name, sources, opt, defines=(), includes=(), extra=()):
     image = os.path.join(BUILD, name + ".bin")
     lst = os.path.join(BUILD, name + ".lst")
     ds = "--delay-slots=size" if "-Os" in flags or "-Oz" in flags else "--delay-slots=speed"
-    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), ds, "-o", image, "-l", lst,
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), ds, "--cpu=" + CPU, "-o", image, "-l", lst,
         os.path.join(TOP, "runtime", "crt0.asm")] + program +
        [x for l in libs + builtins_asm() for x in ("-L", l)])
     syms = {}
@@ -117,9 +128,33 @@ def code_words(syms):
 PEEK = {}   # longs named in run(..., peek=) as read after the last run
 
 
+def run_sim(image, syms, peek=()):
+    """run() on the simulator: from reset to crt0's DEBUGHLT."""
+    sys.path.insert(0, os.path.join(TOP, "tools", "isa"))
+    import struct
+    import sim56800
+    data = open(image, "rb").read()
+    c = sim56800.CPU(list(struct.unpack(f"<{len(data) // 2}H", data)), cpu=CPU)
+    t0 = time.monotonic()
+    try:
+        c.run(max_steps=SIM_CYCLES)
+        raise RuntimeError(f"no halt after {c.steps} instructions (P:{c.pc:06x})")
+    except sim56800.Halt:
+        pass
+    n = c.xr(syms["bench_log_len"])
+    raw = [c.xr(syms["bench_log"] + i) for i in range((n + 1) // 2)]
+    data = b"".join(w.to_bytes(2, "little") for w in raw)[:n]
+    PEEK.clear()
+    for name in peek:
+        PEEK[name] = c.xr(syms[name]) | c.xr(syms[name] + 1) << 16
+    return data.decode("latin-1").replace("\r", ""), time.monotonic() - t0
+
+
 def run(probe_mod, image, syms, timeout, peek=()):
     """Flash, run from reset until the core halts. Returns (log, host seconds);
     the 32-bit variables named in peek are read into PEEK after the halt."""
+    if SIM:
+        return run_sim(image, syms, peek)
     p = probe_mod.Probe()
     try:
         p.init()
@@ -164,6 +199,9 @@ def bench_timer(probe_mod, opt):
     two runs that spin 1 s and 6 s by the counter; the difference of the
     host's reset-to-halt times cancels the boot ROM's delay after reset
     (about 5 s, docs/probe-protocol.md)."""
+    if SIM:
+        print("timer: needs the board (the simulator's counter is its own timing model)")
+        return []
     host = {}
     for secs in (1, 6):
         image, syms = build(f"timer{secs}", [os.path.join(HERE, "timer", "timer_check.c"),
@@ -186,9 +224,11 @@ def bench_coremark(probe_mod, opt, full=False):
             ("core_list_join.c", "core_main.c", "core_matrix.c", "core_state.c", "core_util.c")]
     srcs += [os.path.join(HERE, "coremark", "core_portme.c"), os.path.join(HERE, "board.c")]
     flags = opt
+    # the simulator runs some 1M instructions a second: 10 iterations
+    iters = 10 if SIM else 300
     image, syms = build("coremark", srcs, opt,
                         defines=[f'FLAGS_STR="{flags}"', "PERFORMANCE_RUN=1"] +
-                        ([] if full else ["ITERATIONS=300"]),
+                        ([] if full else [f"ITERATIONS={iters}"]),
                         includes=[os.path.join(HERE, "coremark"), COREMARK])
     log, secs = run(probe_mod, image, syms, 120)
     print(log.rstrip())
@@ -251,14 +291,16 @@ def bench_dhrystone(probe_mod, opt):
     return [("Dhrystone", f"{dmips_mhz:.3f} DMIPS/MHz ({cyc / runs:.0f} cycles/run, {status})")]
 
 
-def bench_dsp(probe_mod, opt):
-    """DSP kernels; their checksums must match a host (gcc) build."""
-    src = os.path.join(HERE, "dsp", "dsp.c")
-    image, syms = build("dsp", [src, os.path.join(HERE, "board.c")], opt)
+def bench_dsp(probe_mod, opt, name="dsp"):
+    """DSP kernels (or with name "float" the single-precision ones); their
+    checksums must match a host (gcc) build."""
+    src = os.path.join(HERE, name, name + ".c")
+    image, syms = build(name, [src, os.path.join(HERE, "board.c")], opt)
     log, secs = run(probe_mod, image, syms, 60)
     print(log.rstrip())
-    exe = os.path.join(BUILD, "dsp.host")
-    sh(["gcc", "-O2", "-I" + HERE, src, os.path.join(HERE, "dsp", "host_board.c"), "-o", exe])
+    exe = os.path.join(BUILD, name + ".host")
+    sh(["gcc", "-O2", "-ffp-contract=off", "-I" + HERE, src, os.path.join(HERE, "dsp", "host_board.c"),
+        "-o", exe])
     want = dict(re.findall(r"^(\S+) .* hash (\w+)$", sh([exe]), re.M))
     got = dict(re.findall(r"^(\S+) .* hash (\w+)$", log, re.M))
     bad = [k for k in want if got.get(k) != want[k]]
@@ -276,18 +318,26 @@ def main():
     ap.add_argument("--opt", default="-O2")
     ap.add_argument("--full", action="store_true",
                     help="CoreMark: calibrate to 10 s (the reporting rules) instead of 300 iterations")
+    ap.add_argument("--sim", action="store_true", help="run on the instruction-set simulator")
+    ap.add_argument("--cpu", default="56800ex", choices=["56800ex", "56800ef"])
     a = ap.parse_args()
-    probe_mod = load_probe()
+    global SIM, CPU
+    CPU = a.cpu
+    SIM = a.sim or CPU == "56800ef"
+    probe_mod = None if SIM else load_probe()
     summary = []
     for w in a.which:
         if w == "coremark":
             rows = bench_coremark(probe_mod, a.opt, a.full)
         else:
             rows = {"timer": bench_timer, "dsp": bench_dsp,
+                    "float": lambda p, o: bench_dsp(p, o, "float"),
                     "dhrystone": bench_dhrystone}[w](probe_mod, a.opt)
         summary += rows or []
     if len(a.which) > 1 and summary:
-        print(f"\nSummary ({a.opt}, 100 MHz, code from flash):")
+        where = (f"{CPU} on the simulator (timing model: estimates)" if SIM
+                 else "100 MHz, code from flash")
+        print(f"\nSummary ({a.opt}, {where}):")
         for name, value in summary:
             print(f"  {name:<10} {value}")
 

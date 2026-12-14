@@ -6,6 +6,7 @@
     bench/run.py coremark --full     # CoreMark's own >10 s calibrated run
     bench/run.py dhrystone           # Dhrystone 2.1
     bench/run.py dsp coremark --opt=-Os  # other flags (note the =)
+    bench/run.py float               # single-precision kernels (see below)
 
 When several benchmarks run, `run.py` ends with a summary of all of them
 (cycles per tap/MAC/sample for the DSP kernels, CoreMark/MHz, DMIPS/MHz).
@@ -213,3 +214,49 @@ cycles per output, including saving a borrowed pointer register). Still open:
 - **Code from RAM:** straight-line code from flash takes about 1.5 cycles
   per word.
 
+## Float kernels and the DSP56800EF
+
+`float/float.c`: single-precision kernels in plain C (dot product, FIR,
+biquad cascade, matrix multiply, Newton square root with divisions, a sine
+polynomial, a control step with int/float conversions). The checksum of
+the outputs' bit patterns must match a host build (gcc
+`-ffp-contract=off`): soft float, the EFPU and SSE all round each operation
+like IEEE single precision.
+
+    bench/run.py float                       # the EX board: soft float
+    bench/run.py coremark dhrystone dsp float --cpu=56800ef   # the EF, simulated
+    bench/run.py coremark dhrystone dsp float --sim           # the EX, simulated
+
+`--sim` runs on the instruction-set simulator, `--cpu=56800ef` builds with
+`-mcpu=56800ef` and implies it (there is no EF board). CoreMark then runs
+10 iterations (the simulator manages about a million instructions a
+second); its CRCs are still checked.
+
+Results, -O2, cycles per unit. The board column is measured; the two
+simulator columns use the simulator's timing model, which is too
+optimistic: it doesn't model the flash wait states (code runs from flash
+here at about 1.5 cycles per instruction word) and gets soft float's
+calls and branches at less than half their cost. Compare the two
+simulator columns with each other, not with the board:
+
+| | EX board | EX simulated | EF simulated |
+|---|---:|---:|---:|
+| CoreMark/MHz | 1.030 | 1.683 | 1.683 |
+| Dhrystone DMIPS/MHz | 0.363 | 0.586 | 0.586 |
+| fir (Q15, per tap) | 2.16 | 1.88 | 1.88 |
+| dot (Q15, per MAC) | 1.14 | 1.11 | 1.11 |
+| biquad (Q31, per sample) | 103.84 | 68.57 | 68.57 |
+| fft64 (per butterfly) | 128.72 | 87.81 | 87.81 |
+| fdot (per MAC) | 809 | 362 | 6.5 |
+| ffir (per tap) | 782 | 354 | 6.0 |
+| fbiquad (2 sections, per sample) | 6083 | 2737 | 60 |
+| fmatmul (6 x 6, per MAC) | 749 | 338 | 6.2 |
+| fnewton (4 divisions, per sqrt) | 5603 | 2489 | 78 |
+| fsin (degree 9, per sin) | 3756 | 1738 | 27 |
+| fctrl (per step) | 3569 | 1615 | 84 |
+
+The integer side is the same core, so the EX and EF simulator columns
+agree there. On the same timing model the EFPU runs these float kernels
+20 to 65 times faster than soft float. On EF silicon the absolute
+figures will be higher than the model's: for the integer benchmarks the
+board measured 1.0 to 1.6 times the model's cycles.
