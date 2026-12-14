@@ -390,9 +390,12 @@ makes f32 a legal type in the FPR class:
   DSCCallingConv.td, so EF code calls EX libraries and the soft-float
   helpers and vice versa. FSPLD / FSPST move between accumulators (or Y)
   and F registers.
-- **Loads and stores** are promoted to i32 (MOVE.L, then FSPLD). The EFPU
-  memory forms (FSMLD.L / FSMST.L) are only used for F-register spills,
-  through X:(SP-k) at the slot's low word, which is even.
+- **Loads and stores** use FSMLD.L / FSMST.L through a register
+  (X:(Rn+d), and X:(Rn)+ for loads in loops, formed by DSCAGUOpt; there is
+  no post-increment store) and in the frame (X:(SP-k) at the slot's low
+  word, which is even: the X:(Rn+xxxx) form names a long by its low word,
+  unlike MOVE.L X:(SP-k)). Absolute addresses (globals) and X:(Rn+N) have
+  no EFPU form and go through an accumulator (MOVE.L, FSPLD / FSPST).
 - **Constants**: the bit pattern into an accumulator, then FSPLD.
 - **Compares**: FSCMPEQ / FSCMPGT / FSCMPLT set the CCR's N and Z (Z =
   equal for EQ, Z = not greater for GT, N = less for LT), then the usual

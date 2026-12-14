@@ -340,6 +340,7 @@ bool DSCAGUOpt::postIncrement(MachineFunction &MF) {
       switch (Opc) {
       case DSC::LD16ri: NewOpc = DSC::LD16pi; Step = 1; break;
       case DSC::LD32ri: NewOpc = DSC::LD32pi; Step = 2; break;
+      case DSC::LDFri: NewOpc = DSC::LDFpi; Step = 2; break;
       case DSC::ST16ri: NewOpc = DSC::ST16pi; Step = 1; break;
       case DSC::ST32ri: NewOpc = DSC::ST32pi; Step = 2; break;
       case DSC::LDS8ri: NewOpc = DSC::LDS8pi; Step = 1; break;

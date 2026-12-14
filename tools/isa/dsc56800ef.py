@@ -153,7 +153,10 @@ def encode(text, evaluate):
         if len(ops) != 2:
             raise EFError(f"{mn}: 2 operands")
         a = _freg(ops[0])
-        r, off = _offset(ops[1].replace(" ", ""), evaluate)
+        mem = ops[1].replace(" ", "")
+        if re.fullmatch(r"X:\(\w+\)", mem, re.I):     # stores have no (Rn) form: (Rn+0)
+            mem = mem[:-1] + "+0)"
+        r, off = _offset(mem, evaluate)
         return [(0x4880 if mn.endswith(".l") else 0x4980) | a << 3 | r, off & 0xFFFF]
     raise EFError(f"not an EFPU instruction: {mn}")
 

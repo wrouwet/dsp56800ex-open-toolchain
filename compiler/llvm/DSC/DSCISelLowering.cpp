@@ -110,11 +110,9 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   setMaxAtomicSizeInBitsSupported(0);
 
   if (STI.hasEFPU()) {
-    // Loads and stores as i32, moved with FSPLD / FSPST.
-    setOperationAction(ISD::LOAD, MVT::f32, Promote);
-    AddPromotedToType(ISD::LOAD, MVT::f32, MVT::i32);
-    setOperationAction(ISD::STORE, MVT::f32, Promote);
-    AddPromotedToType(ISD::STORE, MVT::f32, MVT::i32);
+    // Loads and stores are legal: FSMLD.L / FSMST.L through a register or
+    // the frame, the integer path for absolute and X:(Rn+N) addresses
+    // (DSCInstrInfo.td).
     setOperationAction(ISD::ConstantFP, MVT::f32, Custom);
     setOperationAction(ISD::BR_CC, MVT::f32, Custom);
     setOperationAction(ISD::SELECT_CC, MVT::f32, Custom);

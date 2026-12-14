@@ -984,9 +984,30 @@ def FCMPLT : DSCInst<(outs), (ins FPR:$a, FPR:$b), "fscmplt\t$a,$b",
                      [(DSCfcmplt FPR:$a, FPR:$b)]>;
 }
 
-// Spills: X:(SP-k) at the slot's low word, which is even (FSMST.L and
-// FSMLD.L use the X:(Rn+xxxx) form).
-let mayStore = 1 in
-def STFfi : DSCInst<(outs), (ins FPR:$src, memsp:$a), "fsmst.l\t$src,$a", []>;
-let mayLoad = 1 in
-def LDFfi : DSCInst<(outs FPR:$dst), (ins memsp:$a), "fsmld.l\t$a,$dst", []>;
+// Memory: FSMLD.L / FSMST.L with X:(Rn+d) (a word offset; the address
+// must be even, as floats are long-aligned) and X:(SP-k) at the slot's low
+// word (not LongFrame: the X:(Rn+xxxx) form names a long by its low, even
+// word). No absolute or X:(Rn+N) forms: those go through an accumulator.
+// The spill instructions are STFfi / LDFfi.
+let mayStore = 1 in {
+def STFfi : DSCInst<(outs), (ins FPR:$src, memsp:$a), "fsmst.l\t$src,$a",
+                    [(store FPR:$src, AddrFI:$a)]>;
+def STFri : DSCInst<(outs), (ins FPR:$src, memri:$a), "fsmst.l\t$src,$a",
+                    [(store FPR:$src, AddrW:$a)]>;
+}
+let mayLoad = 1 in {
+def LDFfi : DSCInst<(outs FPR:$dst), (ins memsp:$a), "fsmld.l\t$a,$dst",
+                    [(set FPR:$dst, (load AddrFI:$a))]>;
+def LDFri : DSCInst<(outs FPR:$dst), (ins memri:$a), "fsmld.l\t$a,$dst",
+                    [(set FPR:$dst, (load AddrW:$a))]>;
+// post-increment, formed by DSCAGUOpt (there is no such store)
+let Constraints = "$base = $wb", hasSideEffects = 0 in
+def LDFpi : DSCInst<(outs FPR:$dst, AGU:$wb), (ins AGU:$base),
+                    "fsmld.l\tX:($base)+,$dst", []>;
+}
+let AddedComplexity = 10 in {
+def : Pat<(f32 (load AddrLN:$a)), (FPLD (LD32rn AddrLN:$a))>;
+def : Pat<(store FPR:$s, AddrLN:$a), (ST32rn (FPST FPR:$s), AddrLN:$a)>;
+}
+def : Pat<(f32 (load AbsW:$a)), (FPLD (LD32abs AbsW:$a))>;
+def : Pat<(store FPR:$s, AbsW:$a), (ST32abs (FPST FPR:$s), AbsW:$a)>;
