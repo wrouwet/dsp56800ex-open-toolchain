@@ -119,6 +119,23 @@ index 9405cf012..5c147ea20 100644
  std::unique_ptr<TargetCodeGenInfo>
  createBPFTargetCodeGenInfo(CodeGenModule &CGM);
  
+diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
+index db7893c54..8054d9b0b 100644
+--- a/clang/lib/Driver/ToolChains/Clang.cpp
++++ b/clang/lib/Driver/ToolChains/Clang.cpp
+@@ -2947,6 +2947,12 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
+       TC.getDefaultDenormalModeForType(Args, JA);
+   llvm::DenormalMode DenormalFP32Math =
+       TC.getDefaultDenormalModeForType(Args, JA, &llvm::APFloat::IEEEsingle());
++  // The DSP56800EF's floating-point unit reads denormal inputs as zero and
++  // flushes denormal results to a signed zero; without this, folds such as
++  // (a - b > 0) -> (a > b) change results.
++  if (TC.getTriple().getArch() == llvm::Triple::dsc &&
++      Args.getLastArgValue(options::OPT_mcpu_EQ) == "56800ef")
++    DenormalFP32Math = llvm::DenormalMode::getPreserveSign();
+ 
+   // CUDA and HIP don't rely on the frontend to pass an ffp-contract option.
+   // If one wasn't given by the user, don't pass it here.
 diff --git a/clang/lib/Driver/ToolChains/CommonArgs.cpp b/clang/lib/Driver/ToolChains/CommonArgs.cpp
 index 08c06951c..5fdc8f17b 100644
 --- a/clang/lib/Driver/ToolChains/CommonArgs.cpp

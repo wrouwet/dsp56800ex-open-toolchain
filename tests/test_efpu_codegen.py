@@ -32,6 +32,12 @@ class TestEFPUCodegen(unittest.TestCase):
             self.assertIn(mn, ops)
         self.assertFalse(any(o == "jsr" for o in ops))
 
+    def test_flush_to_zero(self):
+        # the EFPU flushes denormals: a - b can be 0 with a > b, so the
+        # subtraction must stay (denormal mode preserve-sign for float)
+        ops = compile_c("int f(float a, float b) { float d = a - b; return d > 0.0f; }")
+        self.assertIn("fssub", ops)
+
     def test_multiply_add(self):
         self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
         self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))

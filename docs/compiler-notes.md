@@ -433,6 +433,11 @@ makes f32 a legal type in the FPR class:
   coprocessor may run there isn't documented, and the filler doesn't
   track F registers: a store of F0 hopped over the FSPLD that set it
   before this rule).
+- **Denormal mode**: the driver passes
+  -fdenormal-fp-math-f32=preserve-sign for -mcpu=56800ef (the EFPU reads
+  denormal inputs as zero and flushes denormal results to a signed zero).
+  Under the IEEE default the optimiser folds (a - b > 0) into (a > b),
+  which differs when a - b underflows.
 
 Differences from IEEE: no infinities, NaNs or denormals (overflow gives
 +-FLT_MAX, underflow 0, special inputs give defaults), so tests/c's
