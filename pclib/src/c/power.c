@@ -2,7 +2,7 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra
+ * pc_sfra, pc_avp
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -706,4 +706,15 @@ void pc_sfra_get(const pc_sfra_t *s, pc_sfra_res_t *r)
     r->m2 = dsp_sqrt(2 * ((int32_t)hs2 * hs2 + (int32_t)hc2 * hc2));
     r->ph = (frac16)(uint16_t)((uint16_t)dsp_atan2(hc2, hs2) - (uint16_t)dsp_atan2(hc1, hs1));
     r->k = k;
+}
+
+frac16 pc_avp(pc_avp_t *a, frac16 io)
+{
+    a->il = (frac32)(a->il + (((int64_t)io * 65536 - a->il) >> a->sh));
+    int32_t t = a->vnom - (((int32_t)a->rll * (frac16)(a->il >> 16)) >> 15);
+    t = t > a->vmax ? a->vmax : t < a->vmin ? a->vmin : t;
+    int32_t d = t - a->v;
+    d = d > a->slew ? a->slew : d < -a->slew ? -a->slew : d;
+    a->v = (frac16)(a->v + d);
+    return a->v;
 }
