@@ -181,6 +181,40 @@ int main(void)
     TIME(sink = ASM(dsp_atan2_f32)(xa[i_], xb[i_]), ta);
     row("atan2", t, ta, loop, bad - b0);
 
+    {
+        f32_sincos_t oc, oa;
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            dsp_sincos_crd_f32(th[i], &oc);
+            ASM(dsp_sincos_crd_f32)(th[i], &oa);
+            cmpf(oc.sin, oa.sin);
+            cmpf(oc.cos, oa.cos);
+        }
+        TIME(dsp_sincos_crd_f32(th[i_], &oc), t);
+        TIME(ASM(dsp_sincos_crd_f32)(th[i_], &oa), ta);
+        row("sincos crd", t, ta, loop, bad - b0);
+    }
+
+    {
+        float mc, ma;
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            cmpf(dsp_atan2_crd_f32(xa[i], xb[i], &mc), ASM(dsp_atan2_crd_f32)(xa[i], xb[i], &ma));
+            cmpf(mc, ma);
+        }
+        static const float sp[][2] = {{0.0f, 0.0f}, {-0.0f, 0.0f}, {0.0f, -1.0f}, {-0.0f, -1.0f}, {1.0f, 0.0f},
+                                      {-1.0f, -0.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {3e-20f, -1e-20f},
+                                      {-2e30f, 0.8e30f}, {1e-30f, -1e30f}};
+        for (int16_t i = 0; i < (int16_t)(sizeof sp / sizeof sp[0]); i++) {
+            cmpf(dsp_atan2_crd_f32(sp[i][0], sp[i][1], &mc), ASM(dsp_atan2_crd_f32)(sp[i][0], sp[i][1], &ma));
+            cmpf(mc, ma);
+            cmpf(dsp_atan2_crd_f32(sp[i][0], sp[i][1], 0), ASM(dsp_atan2_crd_f32)(sp[i][0], sp[i][1], 0));
+        }
+        TIME(sink = dsp_atan2_crd_f32(xa[i_], xb[i_], &mc), t);
+        TIME(sink = ASM(dsp_atan2_crd_f32)(xa[i_], xb[i_], &ma), ta);
+        row("atan2 crd", t, ta, loop, bad - b0);
+    }
+
     b0 = bad;
     for (int16_t i = 0; i < N; i++)
         cmpf(dsp_sqrt_f32(xc[i]), dsp_sqrt_f32(xc[i]));
