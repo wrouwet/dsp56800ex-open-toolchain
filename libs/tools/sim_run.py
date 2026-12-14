@@ -6,8 +6,9 @@ Usage: sim_run.py TOOLCHAIN IMAGE.bin IMAGE.lst [CHECKSUM [FLOAT_CHECKSUM]]
        [--cpu 56800ex|56800ef]
 
 Uses tools/isa/sim56800.py of dsp56800ex-open-toolchain. Same checks as
-board_run.py. Cycle counts printed by the image come from the board's
-timer, which the simulator doesn't model: ignore them."""
+board_run.py. Cycle counts printed by the image come from the
+simulator's timing model (the board's timer reads its cycle count): an
+estimate, not a measurement."""
 import os, re, struct, sys
 
 args = [a for a in sys.argv[1:] if not a.startswith("--cpu")]

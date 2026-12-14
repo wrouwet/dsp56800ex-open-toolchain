@@ -1,0 +1,155 @@
+/* flib: single-precision versions of the core, mclib and pclib building
+ * blocks, for the DSP56800EF (MC56F80xxx) and its floating-point unit.
+ *
+ * The C compiles for any core: with -mcpu=56800ef the arithmetic runs on
+ * the EFPU, without it (DSP56800EX) in soft float. The _asm functions are
+ * hand-written EFPU assembly (56800EF only), bit-exact with the C: they do
+ * the same operations in the same order, and the EFPU rounds like IEEE
+ * single precision (round to nearest). The C also gives the same bits on a
+ * host (gcc, SSE) as long as every value stays a normal number or zero:
+ * the EFPU has no Inf, NaN or denormals (overflow gives +-FLT_MAX,
+ * underflow 0).
+ *
+ * Units: angles in radians, -pi .. pi; duty cycles 0 .. 1; everything else
+ * in whatever unit the caller uses (volts, amps, per unit). Functions
+ * that keep state take a struct the caller owns and initialises. */
+#ifndef FLIB_H
+#define FLIB_H
+#include <stdint.h>
+
+typedef struct { float a, b, c; } f32_3ph_t;            /* phase quantities */
+typedef struct { float alpha, beta; } f32_2ph_t;        /* stationary frame */
+typedef struct { float d, q; } f32_dq_t;                /* rotating frame */
+typedef struct { float sin, cos; } f32_sincos_t;
+
+#define F32_PI 3.14159265f
+
+/* ---- vectors and filters ---- */
+/* sum of x[i] * y[i], i = 0 .. n-1, accumulated in order (each product
+ * rounded, then added: FSMADD). */
+float dsp_dot_f32(const float *x, const float *y, int16_t n);
+float dsp_dot_f32_asm(const float *x, const float *y, int16_t n);
+
+/* FIR on a block: out[k] = sum h[j] * x[k - j], j = 0 .. taps-1, with the
+ * taps-1 previous inputs kept in z (z[0] the most recent). */
+typedef struct {
+    const float *h;     /* taps */
+    float *z;           /* taps - 1 floats of history, zeroed by the caller */
+    int16_t taps;
+} dsp_fir_f32_t;
+void dsp_fir_f32(dsp_fir_f32_t *f, const float *in, float *out, int16_t n);
+void dsp_fir_f32_asm(dsp_fir_f32_t *f, const float *in, float *out, int16_t n);
+
+/* Biquad cascade, transposed direct form II, per section
+ *   y = b0 x + z1;  z1 = b1 x - a1 y + z2;  z2 = b2 x - a2 y
+ * (a0 = 1). coef holds b0 b1 b2 a1 a2 per section, state z1 z2. */
+typedef struct {
+    const float *coef;  /* 5 per section */
+    float *state;       /* 2 per section, zeroed by the caller */
+    int16_t sections;
+} dsp_biquad_f32_t;
+void dsp_biquad_f32(dsp_biquad_f32_t *s, const float *in, float *out, int16_t n);
+void dsp_biquad_f32_asm(dsp_biquad_f32_t *s, const float *in, float *out, int16_t n);
+
+/* First-order low-pass: y += k (x - y). */
+float dsp_lpf1_f32(float *y, float k, float x);
+float dsp_lpf1_f32_asm(float *y, float k, float x);
+
+/* ---- math ---- */
+/* sin and cos of an angle in radians, -pi .. pi: folded to -pi/2 .. pi/2,
+ * then odd / even polynomials (Taylor to x^11 / x^12). Error below 3e-7. */
+void dsp_sincos_f32(float theta, f32_sincos_t *out);
+void dsp_sincos_f32_asm(float theta, f32_sincos_t *out);
+
+/* atan2(y, x) in radians, -pi .. pi; ratio folded to 0 .. tan(pi/8), then
+ * the odd series to x^15. Error below 3e-7. atan2(0, 0) = 0. */
+float dsp_atan2_f32(float y, float x);
+
+/* Square root (FSSQRT on the EF; a correctly rounded integer method in
+ * soft float otherwise), 0 for x <= 0. */
+float dsp_sqrt_f32(float x);
+
+/* ---- motor control ---- */
+/* Clarke (amplitude invariant): alpha = a, beta = (a + 2 b) / sqrt 3. */
+void mc_clarke_f32(const f32_3ph_t *in, f32_2ph_t *out);
+void mc_clarke_f32_asm(const f32_3ph_t *in, f32_2ph_t *out);
+
+/* Park: d = alpha cos + beta sin, q = beta cos - alpha sin. */
+void mc_park_f32(const f32_2ph_t *in, const f32_sincos_t *sc, f32_dq_t *out);
+void mc_park_f32_asm(const f32_2ph_t *in, const f32_sincos_t *sc, f32_dq_t *out);
+
+/* Inverse Park: alpha = d cos - q sin, beta = d sin + q cos. */
+void mc_park_inv_f32(const f32_dq_t *in, const f32_sincos_t *sc, f32_2ph_t *out);
+void mc_park_inv_f32_asm(const f32_dq_t *in, const f32_sincos_t *sc, f32_2ph_t *out);
+
+/* Space-vector modulation by min-max injection: phase voltages from
+ * alpha/beta (in units of the DC bus, |v| <= 1/sqrt 3 is linear), duty
+ * cycles 0.5 + v - (max + min) / 2, clamped to 0 .. 1. */
+void mc_svm_f32(const f32_2ph_t *v, f32_3ph_t *duty);
+void mc_svm_f32_asm(const f32_2ph_t *v, f32_3ph_t *duty);
+
+/* PI controller, parallel form, with output limits and anti-windup by
+ * clamping the integrator:
+ *   i = clamp(i + ki e, lo, hi);  u = clamp(kp e + i, lo, hi). */
+typedef struct {
+    float kp, ki;       /* ki per call (ki_continuous * Ts) */
+    float lo, hi;       /* output limits */
+    float i;            /* integrator, zero to start */
+} mc_pi_f32_t;
+float mc_pi_f32(mc_pi_f32_t *c, float e);
+float mc_pi_f32_asm(mc_pi_f32_t *c, float e);
+
+/* Ramp: moves *y toward target by at most up (rising) or down (falling)
+ * per call, returns the new value. */
+typedef struct { float up, down, y; } mc_ramp_f32_t;
+float mc_ramp_f32(mc_ramp_f32_t *r, float target);
+
+/* Angle-tracking PLL on a stationary vector (e.g. back-EMF or grid
+ * voltage): error = beta cos - alpha sin of the estimate, PI to speed
+ * (rad per call), integrate to the angle, wrapped to -pi .. pi. */
+typedef struct {
+    mc_pi_f32_t pi;     /* error -> speed */
+    float theta;        /* estimated angle, predicted for the next call */
+    float w;            /* estimated speed, rad per call */
+} mc_pll_f32_t;
+void mc_pll_f32(mc_pll_f32_t *p, const f32_2ph_t *v);
+
+/* One FOC current step: Clarke, Park with the given angle, d and q PI
+ * against the references, inverse Park, SVM. Output voltages in DC-bus
+ * units; the vector is limited to the hexagon's circle (1/sqrt 3) with q
+ * priority, as the PI limits are set by the caller per axis. */
+typedef struct {
+    mc_pi_f32_t d, q;
+    float id_ref, iq_ref;
+    f32_dq_t i, v;      /* last measured currents and output voltages */
+} mc_foc_f32_t;
+void mc_foc_f32(mc_foc_f32_t *f, const f32_3ph_t *iabc, float theta, f32_3ph_t *duty);
+
+/* ---- power conversion ---- */
+/* Two-pole two-zero compensator (digital power), direct form:
+ *   u = b0 e + b1 e1 + b2 e2 - a1 u1 - a2 u2, clamped to lo .. hi
+ * (the clamped value is what is kept as u1). */
+typedef struct {
+    float b0, b1, b2, a1, a2;
+    float lo, hi;
+    float e1, e2, u1, u2;       /* state, zero to start */
+} pc_2p2z_f32_t;
+float pc_2p2z_f32(pc_2p2z_f32_t *c, float e);
+float pc_2p2z_f32_asm(pc_2p2z_f32_t *c, float e);
+
+/* Three-pole three-zero, the same with one more of each. */
+typedef struct {
+    float b0, b1, b2, b3, a1, a2, a3;
+    float lo, hi;
+    float e1, e2, e3, u1, u2, u3;
+} pc_3p3z_f32_t;
+float pc_3p3z_f32(pc_3p3z_f32_t *c, float e);
+
+/* Running RMS: ms += k (x^2 - ms), returns sqrt(ms). */
+float pc_rms_f32(float *ms, float k, float x);
+
+/* Power factor correction current reference: iref = vpi * vin / vrms^2
+ * (vpi the voltage loop's output), 0 when vrms is below vmin. */
+float pc_pfc_iref_f32(float vpi, float vin, float vrms, float vmin);
+
+#endif

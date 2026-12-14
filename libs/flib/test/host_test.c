@@ -1,0 +1,138 @@
+/* flib against double precision on the host. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "flib.h"
+
+static int fails;
+static void check(const char *what, double got, double want, double tol)
+{
+    double err = fabs(got - want);
+    if (!(err <= tol)) {
+        if (fails < 20)
+            printf("FAIL %s: got %.9g want %.9g (err %.3g > %.3g)\n", what, got, want, err, tol);
+        fails++;
+    }
+}
+
+static double urand(double lo, double hi)
+{
+    return lo + (hi - lo) * (rand() / (double)RAND_MAX);
+}
+
+int main(void)
+{
+    srand(1);
+    double worst_sin = 0, worst_atan = 0;
+    for (int k = 0; k < 200000; k++) {
+        float th = (float)urand(-M_PI, M_PI);
+        f32_sincos_t sc;
+        dsp_sincos_f32(th, &sc);
+        double es = fabs(sc.sin - sin(th)), ec = fabs(sc.cos - cos(th));
+        if (es > worst_sin) worst_sin = es;
+        if (ec > worst_sin) worst_sin = ec;
+        check("sin", sc.sin, sin(th), 3e-7);
+        check("cos", sc.cos, cos(th), 3e-7);
+        float y = (float)urand(-10, 10), x = (float)urand(-10, 10);
+        double ea = fabs(dsp_atan2_f32(y, x) - atan2(y, x));
+        if (ea > worst_atan) worst_atan = ea;
+        check("atan2", dsp_atan2_f32(y, x), atan2(y, x), 3e-7 + fabs(atan2(y, x)) * 1.2e-7);
+        float s = (float)urand(0, 1000);
+        check("sqrt", dsp_sqrt_f32(s), sqrtf(s), 0);
+    }
+    check("atan2(0,0)", dsp_atan2_f32(0, 0), 0, 0);
+    check("atan2(0,-1)", dsp_atan2_f32(0, -1), M_PI, 3e-7);
+    check("atan2(1,0)", dsp_atan2_f32(1, 0), M_PI / 2, 3e-7);
+
+    /* filters against double */
+    float x[64], y[64], h[7] = {0.05f, -0.1f, 0.3f, 0.5f, 0.3f, -0.1f, 0.05f}, z[6] = {0};
+    for (int i = 0; i < 64; i++)
+        x[i] = (float)urand(-1, 1);
+    dsp_fir_f32_t fir = {h, z, 7};
+    dsp_fir_f32(&fir, x, y, 40);
+    dsp_fir_f32(&fir, x + 40, y + 40, 24);              /* history across blocks */
+    for (int k = 0; k < 64; k++) {
+        double s = 0;
+        for (int j = 0; j < 7; j++)
+            s += k - j >= 0 ? (double)h[j] * x[k - j] : 0;
+        check("fir", y[k], s, 1e-6);
+    }
+    check("dot", dsp_dot_f32(x, h, 7),
+          x[0] * (double)h[0] + x[1] * (double)h[1] + x[2] * (double)h[2] + x[3] * (double)h[3] +
+          x[4] * (double)h[4] + x[5] * (double)h[5] + x[6] * (double)h[6], 1e-6);
+
+    /* biquad: two low-pass sections, step response settles at 1 */
+    float coef[10] = {0.0675f, 0.135f, 0.0675f, -1.143f, 0.413f,
+                      0.0675f, 0.135f, 0.0675f, -1.143f, 0.413f};
+    float st[4] = {0};
+    dsp_biquad_f32_t bq = {coef, st, 2};
+    float one[200], out[200];
+    for (int i = 0; i < 200; i++)
+        one[i] = 1.0f;
+    dsp_biquad_f32(&bq, one, out, 200);
+    double dc = 0.27 / (1 - 1.143 + 0.413);
+    check("biquad dc", out[199], dc * dc, 1e-5);
+
+    /* transforms: balanced three-phase -> constant dq */
+    for (int k = 0; k < 1000; k++) {
+        float th = (float)urand(-M_PI, M_PI), amp = (float)urand(0.1, 2);
+        f32_3ph_t i3 = {amp * cosf(th), amp * cosf(th - 2.0943951f), amp * cosf(th + 2.0943951f)};
+        f32_2ph_t ab;
+        f32_dq_t dq;
+        f32_sincos_t sc;
+        mc_clarke_f32(&i3, &ab);
+        check("clarke a", ab.alpha, amp * cos(th), 2e-6 * amp);
+        check("clarke b", ab.beta, amp * sin(th), 2e-6 * amp);
+        dsp_sincos_f32(th, &sc);
+        mc_park_f32(&ab, &sc, &dq);
+        check("park d", dq.d, amp, 4e-6 * amp);
+        check("park q", dq.q, 0, 4e-6 * amp);
+        f32_2ph_t back;
+        mc_park_inv_f32(&dq, &sc, &back);
+        check("ipark a", back.alpha, ab.alpha, 4e-6 * amp);
+        /* svm: line-to-line duty differences reproduce the voltages */
+        f32_2ph_t v = {0.5f * cosf(th), 0.5f * sinf(th)};
+        f32_3ph_t d;
+        mc_svm_f32(&v, &d);
+        check("svm ab", d.a - d.b, 1.5 * 0.5 * cos(th) - 0.8660254 * 0.5 * sin(th), 2e-6);
+        check("svm range", d.a >= 0 && d.a <= 1 && d.b >= 0 && d.c <= 1, 1, 0);
+    }
+
+    /* PI: integrator clamps, output saturates */
+    mc_pi_f32_t pi = {2.0f, 0.1f, -1.0f, 1.0f, 0.0f};
+    for (int k = 0; k < 100; k++)
+        mc_pi_f32(&pi, 1.0f);
+    check("pi windup", pi.i, 1.0, 0);
+    check("pi out", mc_pi_f32(&pi, -0.5f), -0.05 + 1.0 - 1.0, 1e-6);  /* i = 0.95, u = -1 + 0.95 */
+
+    /* PLL locks to a rotating vector */
+    mc_pll_f32_t pll = {{0.2f, 0.01f, -0.5f, 0.5f, 0.0f}, 0.0f, 0.0f};
+    float w = 0.05f, ang = 1.0f;
+    for (int k = 0; k < 3000; k++) {
+        ang += w;
+        if (ang > M_PI) ang -= 2 * M_PI;
+        f32_2ph_t v = {cosf(ang), sinf(ang)};
+        mc_pll_f32(&pll, &v);
+    }
+    check("pll w", pll.w, w, 1e-4);
+    check("pll theta", remainder(pll.theta - (ang + w), 2 * M_PI), 0, 1e-3);  /* predicts the next */
+
+    /* 2p2z = a PI written as a compensator: u = u1 + kp(e - e1) + ki e */
+    pc_2p2z_f32_t c2 = {0.6f, -0.5f, 0, -1.0f, 0, -10, 10, 0, 0, 0, 0};
+    double uref = 0, e1 = 0;
+    for (int k = 0; k < 50; k++) {
+        float e = (float)urand(-1, 1);
+        uref = uref + 0.5 * (e - e1) + 0.1 * e;
+        e1 = e;
+        check("2p2z", pc_2p2z_f32(&c2, e), uref, 1e-5);
+    }
+    float ms = 0;
+    for (int k = 0; k < 4000; k++)
+        pc_rms_f32(&ms, 0.01f, 2.0f * sinf(k * 0.1f));
+    check("rms", pc_rms_f32(&ms, 0.01f, 0), sqrt(2.0), 0.05);
+    check("pfc", pc_pfc_iref_f32(0.5f, 100, 230, 50), 0.5 * 100 / (230.0 * 230.0), 1e-9);
+
+    printf("sincos worst %.3g, atan2 worst %.3g\n", worst_sin, worst_atan);
+    printf("%s (%d failures)\n", fails ? "FAIL" : "all ok", fails);
+    return fails != 0;
+}

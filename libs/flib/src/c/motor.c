@@ -1,0 +1,112 @@
+/* flib motor control (see flib.h). */
+#include "flib_internal.h"
+
+#define INV_SQRT3  0.577350269f
+#define SQRT3_2    0.866025404f
+#define TWO_PI     6.28318531f
+
+void mc_clarke_f32(const f32_3ph_t *in, f32_2ph_t *out)
+{
+    float t = in->b + in->b;
+    t = in->a + t;
+    out->alpha = in->a;
+    out->beta = t * INV_SQRT3;
+}
+
+void mc_park_f32(const f32_2ph_t *in, const f32_sincos_t *sc, f32_dq_t *out)
+{
+    float d = in->alpha * sc->cos;
+    d = in->beta * sc->sin + d;
+    float q = in->beta * sc->cos;
+    q = q - in->alpha * sc->sin;
+    out->d = d;
+    out->q = q;
+}
+
+void mc_park_inv_f32(const f32_dq_t *in, const f32_sincos_t *sc, f32_2ph_t *out)
+{
+    float a = in->d * sc->cos;
+    a = a - in->q * sc->sin;
+    float b = in->d * sc->sin;
+    b = in->q * sc->cos + b;
+    out->alpha = a;
+    out->beta = b;
+}
+
+void mc_svm_f32(const f32_2ph_t *v, f32_3ph_t *duty)
+{
+    float va = v->alpha;
+    float h = -0.5f * va;
+    float s = SQRT3_2 * v->beta;
+    float vb = h + s, vc = h - s;
+    float mx = fmax_(fmax_(va, vb), vc);
+    float mn = fmin_(fmin_(va, vb), vc);
+    float off = mx + mn;
+    off = 0.5f - off * 0.5f;
+    duty->a = clamp_(va + off, 0.0f, 1.0f);
+    duty->b = clamp_(vb + off, 0.0f, 1.0f);
+    duty->c = clamp_(vc + off, 0.0f, 1.0f);
+}
+
+float mc_pi_f32(mc_pi_f32_t *c, float e)
+{
+    float i = c->ki * e + c->i;
+    i = clamp_(i, c->lo, c->hi);
+    c->i = i;
+    float u = c->kp * e + i;
+    return clamp_(u, c->lo, c->hi);
+}
+
+float mc_ramp_f32(mc_ramp_f32_t *r, float target)
+{
+    float y = r->y;
+    if (target > y) {
+        y = y + r->up;
+        if (y > target)
+            y = target;
+    } else if (target < y) {
+        y = y - r->down;
+        if (y < target)
+            y = target;
+    }
+    r->y = y;
+    return y;
+}
+
+void mc_pll_f32(mc_pll_f32_t *p, const f32_2ph_t *v)
+{
+    f32_sincos_t sc;
+    dsp_sincos_f32(p->theta, &sc);
+    float err = v->beta * sc.cos;
+    err = err - v->alpha * sc.sin;
+    float w = mc_pi_f32(&p->pi, err);
+    p->w = w;
+    float th = p->theta + w;
+    if (th > F32_PI)
+        th = th - TWO_PI;
+    else if (th < -F32_PI)
+        th = th + TWO_PI;
+    p->theta = th;
+}
+
+void mc_foc_f32(mc_foc_f32_t *f, const f32_3ph_t *iabc, float theta, f32_3ph_t *duty)
+{
+    f32_2ph_t iab, vab;
+    f32_sincos_t sc;
+    mc_clarke_f32(iabc, &iab);
+    dsp_sincos_f32(theta, &sc);
+    mc_park_f32(&iab, &sc, &f->i);
+    f->v.d = mc_pi_f32(&f->d, f->id_ref - f->i.d);
+    f->v.q = mc_pi_f32(&f->q, f->iq_ref - f->i.q);
+    /* circle limit, q priority: |v| <= 1/sqrt 3 */
+    float lim2 = 1.0f / 3.0f;
+    float d2 = f->v.d * f->v.d;
+    float q2max = lim2 - d2;
+    float q2 = f->v.q * f->v.q;
+    if (q2 > q2max) {
+        float qm = dsp_sqrt_f32(q2max);
+        f->v.q = f->v.q < 0.0f ? -qm : qm;
+    }
+    mc_park_inv_f32(&f->v, &sc, &vab);
+    mc_svm_f32(&vab, duty);
+}
