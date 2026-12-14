@@ -728,3 +728,106 @@ dsp_atan2_f32_asm:
 .at_ret:
         fspst   F3,A10
         rts
+
+; float mc_bemf_f32_asm(mc_bemf_f32_t *o)
+; o: pid (0), piq (10), ki (20), ku (22), w (24), i (26), u (30), iest (34),
+; e (38); ends in dsp_atan2_f32_asm(-e.d, e.q)
+mc_bemf_f32_asm:
+        lsra    R2
+        fsmld.l X:(R2+34),F6            ; iest.d
+        fsmld.l X:(R2+26),F0
+        fssub   F6,F0,F0                ; iest.d - i.d
+        fsmld.l X:(R2+2),F1          ; pid.ki
+        fsmld.l X:(R2+8),F2          ; pid.i
+        fsmadd  F1,F0,F2                ; i = ki e + i
+        fsmld.l X:(R2+4),F3          ; lo
+        fsmld.l X:(R2+6),F4          ; hi
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+8)
+        fsmld.l X:(R2+0),F1           ; kp
+        fsmadd  F1,F0,F2                ; kp e + i
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+38)            ; e.d
+        fsfld   F2,F5
+        fsmld.l X:(R2+36),F7            ; iest.q
+        fsmld.l X:(R2+28),F0
+        fssub   F7,F0,F0                ; iest.q - i.q
+        fsmld.l X:(R2+12),F1          ; piq.ki
+        fsmld.l X:(R2+18),F2          ; piq.i
+        fsmadd  F1,F0,F2                ; i = ki e + i
+        fsmld.l X:(R2+14),F3          ; lo
+        fsmld.l X:(R2+16),F4          ; hi
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+18)
+        fsmld.l X:(R2+10),F1           ; kp
+        fsmadd  F1,F0,F2                ; kp e + i
+        fsmax   F2,F3,F2
+        fsmin   F2,F4,F2
+        fsmst.l F2,X:(R2+40)            ; e.q
+        fsmld.l X:(R2+20),F0            ; ki
+        fsmld.l X:(R2+22),F1            ; ku
+        fsmul   F0,F6,F3                ; d = ki iest.d
+        fsmld.l X:(R2+30),F4
+        fssub   F4,F5,F4                ; u.d - e.d
+        fsmadd  F1,F4,F3                ; d = ku (u.d - e.d) + d
+        fsmld.l X:(R2+24),F4            ; w
+        fsmadd  F4,F7,F3                ; d = w iest.q + d
+        fsmul   F0,F7,F0                ; q = ki iest.q
+        fsmld.l X:(R2+32),F7
+        fssub   F7,F2,F7                ; u.q - e.q
+        fsmadd  F1,F7,F0                ; q = ku (u.q - e.q) + q
+        fsmul   F4,F6,F4
+        fssub   F0,F4,F0                ; q = q - w iest.d
+        fsmst.l F3,X:(R2+34)
+        fsmst.l F0,X:(R2+36)
+        fsneg   F5,F5
+        fspst   F5,A10                  ; y = -e.d
+        fspst   F2,B10                  ; x = e.q
+        jmp     dsp_atan2_f32_asm
+
+; float pc_mppt_po_f32_asm(pc_mppt_f32_t *m, float v, float i)
+; m: vref (0), step (2), vmin (4), vmax (6), pprev (8), vprev (10)
+pc_mppt_po_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; v
+        fspld   B10,F1                  ; i
+        fsmul   F0,F1,F1                ; p = v i
+        fsmld.l X:(R2+8),F2
+        fssub   F1,F2,F2                ; dp = p - pprev
+        fsmld.l X:(R2+10),F3
+        fssub   F0,F3,F3                ; dv = v - vprev
+        fsmst.l F1,X:(R2+8)
+        fsmst.l F0,X:(R2+10)
+        fsmld.l X:(R2),F4               ; vref
+        clr     A
+        fspld   A10,F7                  ; 0
+        fscmpeq F2,F7
+        beq     .mp_clamp               ; dp == 0: hold
+        move.w  #0,Y0
+        fscmpgt F2,F7
+        beq     .mp_dv
+        move.w  #1,Y0                   ; dp > 0
+.mp_dv:
+        move.w  #0,Y1
+        fscmpgt F3,F7
+        beq     .mp_dir
+        move.w  #1,Y1                   ; dv > 0
+.mp_dir:
+        fsmld.l X:(R2+2),F5             ; step
+        cmp.w   Y0,Y1
+        bne     .mp_down
+        fsadd   F4,F5,F4                ; vref + step
+        bra     .mp_clamp
+.mp_down:
+        fssub   F4,F5,F4                ; vref - step
+.mp_clamp:
+        fsmld.l X:(R2+4),F5
+        fsmax   F4,F5,F4
+        fsmld.l X:(R2+6),F5
+        fsmin   F4,F5,F4
+        fsmst.l F4,X:(R2)
+        fspst   F4,A10
+        rts
