@@ -52,7 +52,7 @@ The EX column is measured on the board (soft float, C only).
 | `dsp_lms_f32` | LMS adaptive FIR, 8 taps | 374 | 230 | 65235 |
 | `dsp_pid_f32` | PID, filtered derivative, clamped integrator | 66 | 66 | 16333 |
 | `dsp_sincos_f32` | sin and cos, error < 3e-7 | 141 | 139 | 52640 |
-| `dsp_atan2_f32` | atan2, error < 3e-7 | 220 |  | 70440 |
+| `dsp_atan2_f32` | atan2, error < 3e-7 | 220 | 173 | 70539 |
 | `dsp_sqrt_f32` | square root (FSSQRT) | 39 |  | 5880 |
 | `mc_clarke_f32` | Clarke | 38 | 38 | 4340 |
 | `mc_park_f32` | Park | 51 | 53 | 14352 |
@@ -60,7 +60,7 @@ The EX column is measured on the board (soft float, C only).
 | `mc_svm_f32` | SVM, min-max injection | 90 | 89 | 13856 |
 | `mc_pi_f32` | PI with clamped integrator | 46 | 46 | 8158 |
 | `mc_ramp_f32` | rate limiter | 45 |  | 926 |
-| `mc_pll_f32` | angle-tracking PLL | 244 |  | 69043 |
+| `mc_pll_f32` | angle-tracking PLL | 244 | 216 | 69170 |
 | `mc_foc_f32` | FOC current step (Clarke, Park, 2 PI, circle limit, inverse Park, SVM) | 414 |  | 125636 |
 | `mc_bemf_f32` | back-EMF observer in the estimated dq frame, angle error | 366 |  | 121302 |
 | `mc_smo_f32` | sliding-mode observer, rotor angle | 389 |  | 148796 |

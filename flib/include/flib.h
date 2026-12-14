@@ -95,6 +95,7 @@ void dsp_sincos_f32_asm(float theta, f32_sincos_t *out);
 /* atan2(y, x) in radians, -pi .. pi; ratio folded to 0 .. tan(pi/8), then
  * the odd series to x^15. Error below 3e-7. atan2(0, 0) = 0. */
 float dsp_atan2_f32(float y, float x);
+float dsp_atan2_f32_asm(float y, float x);
 
 /* Square root (FSSQRT on the EF; a correctly rounded integer method in
  * soft float otherwise), 0 for x <= 0. */
@@ -144,6 +145,7 @@ typedef struct {
     float w;            /* estimated speed, rad per call */
 } mc_pll_f32_t;
 void mc_pll_f32(mc_pll_f32_t *p, const f32_2ph_t *v);
+void mc_pll_f32_asm(mc_pll_f32_t *p, const f32_2ph_t *v);
 
 /* One FOC current step: Clarke, Park with the given angle, d and q PI
  * against the references, inverse Park, SVM. Output voltages in DC-bus
