@@ -1513,6 +1513,44 @@ int main(void)
         TIME(sink = ASM(pc_vienna)(&v, &c, 0, &dc), ca);
     }
     row("vienna", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_dcinj_t dc = {0, 0, (int16_t)((r & 15) == 5 ? 14 : (uint16_t)rnd() % 6), 0, (frac16)(rnd() & 0x7fff),
+                             (frac16)(rnd() & 0x7fff), rnd(), (int16_t)((uint16_t)rnd() % 10),
+                             (int16_t)((uint16_t)rnd() % 20), (int16_t)(rnd() & 1), 0},
+                       da;
+            dc.k = (int16_t)((uint16_t)rnd() % (uint16_t)(1 << dc.m));
+            if ((r & 15) == 5)
+                dc.k = (int16_t)(16383 - (rnd() & 7));
+            dc.acc = (int32_t)dc.k * rnd();
+            dc.u = (frac32)((((int32_t)dc.umax << 16) >> 15) * rnd());
+            if ((r & 7) == 3)
+                dc.cnt = 32767, dc.ntrip = 32767;
+            da = dc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 x = (r & 2) ? rnd() : (frac16)(rnd() >> 4);
+                if ((n & 15) == 9)
+                    x = -32768;
+                cmp16(pc_dcinj(&dc, x), ASM(pc_dcinj)(&da, x));
+                cmp16((frac16)dc.acc, (frac16)da.acc);
+                cmp16((frac16)(dc.acc >> 16), (frac16)(da.acc >> 16));
+                cmp16((frac16)dc.u, (frac16)da.u);
+                cmp16(dc.k, da.k);
+                cmp16(dc.cnt, da.cnt);
+                cmp16(dc.trip, da.trip);
+                cmp16(dc.dc, da.dc);
+            }
+        }
+        pc_dcinj_t d1 = {0, 0, 6, 0, 4096, 3277, 164, 10, 0, 0, 0}, d2 = d1;
+        TIME(sink = pc_dcinj(&d1, in3[i_].a), cc);
+        TIME(sink = ASM(pc_dcinj)(&d2, in3[i_].a), ca);
+        row("dcinj", cc, ca, loop, bad - b0);
+        TIME((d1.k = 63, sink = pc_dcinj(&d1, in3[i_].a)), cc);
+        TIME((d2.k = 63, sink = ASM(pc_dcinj)(&d2, in3[i_].a)), ca);
+    }
+    row("dcinj (end)", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

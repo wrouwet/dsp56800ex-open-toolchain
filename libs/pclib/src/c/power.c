@@ -1,7 +1,8 @@
 /* pc_pmeas, pc_pmeas_get, pc_thd, pc_droop, pc_cccv, pc_prechg, pc_lclad, pc_soc,
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
- * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet (see pclib.h). */
+ * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj (see
+ * pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
 
@@ -595,4 +596,26 @@ int16_t pc_arcdet(pc_arcdet_t *c, frac16 x)
     if (c->cnt >= c->ntrip)
         c->trip = 1;
     return c->trip;
+}
+
+frac16 pc_dcinj(pc_dcinj_t *d, frac16 x)
+{
+    d->acc += x;
+    if (++d->k < (int32_t)1 << d->m)
+        return (frac16)(d->u >> 16);
+    d->k = 0;
+    d->dc = (frac16)(d->acc >> d->m);
+    d->acc = 0;
+    int64_t u = (int64_t)d->u - 2 * (int64_t)d->ki * d->dc;
+    int64_t lim = (int64_t)d->umax << 16;
+    d->u = (frac32)(u > lim ? lim : u < -lim ? -lim : u);
+    int32_t a = d->dc < 0 ? -(int32_t)d->dc : d->dc;
+    if (a > d->dclim) {
+        if (d->cnt < 32767)
+            d->cnt++;
+    } else
+        d->cnt = 0;
+    if (d->cnt >= d->ntrip)
+        d->trip = 1;
+    return (frac16)(d->u >> 16);
 }
