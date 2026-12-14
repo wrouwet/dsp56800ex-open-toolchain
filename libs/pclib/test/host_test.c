@@ -3756,6 +3756,52 @@ int main(void)
         if (bad || wg > 0.01 || wp > 1)
             fail = 1;
     }
+    /* avp: random valid states and inputs against the definition; then
+     * vnom 0.5, rll 0.1, sh 1, slew 0.002 per call, window 0.4 .. 0.6:
+     * a load step 0 -> 0.8 settles at 0.42 (= 0.5 - 0.1 * 0.8) within
+     * 1 LSB, moving at the slew limit (and never more) in a call; a step
+     * to -1 (reverse current) stops at vmax 0.6. */
+    {
+        long bad = 0;
+        uint32_t s = 6151;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            int a1 = (int16_t)PLCG(), a2 = (int16_t)PLCG();
+            int lo = a1 < a2 ? a1 : a2, hi = a1 < a2 ? a2 : a1;
+            pc_avp_t a = {(frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15), (frac16)lo,
+                          (frac16)hi, (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), 0,
+                          (frac32)((uint32_t)PLCG() << 16 ^ (uint32_t)PLCG())};
+            if ((r & 7) == 3)
+                a.slew = (frac16)(PLCG() & 0xff);
+            for (int n = 0; n < 100; n++) {
+                frac16 io = (frac16)PLCG();
+                if ((n & 15) == 9)
+                    io = -32768;
+                double il = a.il + floor(((double)io * 65536 - a.il) / ldexp(1, a.sh));
+                double t = a.vnom - floor(a.rll * floor(il / 65536) / 32768);
+                t = fmin(a.vmax, fmax(a.vmin, t));
+                double d = fmin(a.slew, fmax(-a.slew, t - a.v)), v = a.v + d;
+                int y = pc_avp(&a, io);
+                bad += y != v || a.v != v || a.il != il;
+            }
+        }
+#undef PLCG
+        pc_avp_t a = {FRAC16(0.5), FRAC16(0.1), 1, FRAC16(0.4), FRAC16(0.6), FRAC16(0.002), FRAC16(0.5), 0, 0};
+        int prev = a.v, maxstep = 0;
+        for (int n = 0; n < 2000; n++) {
+            int v = pc_avp(&a, FRAC16(0.8));
+            maxstep = abs(v - prev) > maxstep ? abs(v - prev) : maxstep;
+            prev = v;
+        }
+        double settled = a.v / 32768.0;
+        for (int n = 0; n < 2000; n++)
+            pc_avp(&a, -32768);
+        printf("%-14s %ld mismatches (300k random); load step 0 -> 0.8 with rll 0.1: settles at %.5f (0.42), largest "
+               "step %d LSB (slew %d); reverse current: %.5f (vmax 0.6)\n", "avp", bad, settled, maxstep,
+               FRAC16(0.002), a.v / 32768.0);
+        if (bad || fabs(settled - 0.42) > 1.5 / 32768 || maxstep != FRAC16(0.002) || a.v != FRAC16(0.6))
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

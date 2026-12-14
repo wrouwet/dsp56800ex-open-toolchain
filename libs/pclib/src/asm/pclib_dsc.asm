@@ -3672,3 +3672,42 @@ sfg_hneg:
         asr     A
 sfg_hret:
         rts
+
+; frac16 pc_avp_asm(pc_avp_t *a, frac16 io)
+; pc_avp_t, word offsets: 0 vnom, 1 rll, 2 sh, 3 vmin, 4 vmax, 5 slew,
+; 6 v, 8 il (long). The 16-bit values sit at bit 16 of A and B.
+pc_avp_asm:
+        lsra    R2
+        move.l  X:(R2+8),A              ; il
+        move.w  Y0,B                    ; io 2^16
+        sub     A,B
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2+8)            ; il += floor((io 2^16 - il) / 2^sh)
+        move.w  A1,Y0                   ; il >> 16
+        move.w  X:(R2+1),X0             ; rll
+        mpy     X0,Y0,B
+        move.w  B1,Y1                   ; floor(rll i / 2^15)
+        move.w  X:(R2),A                ; vnom
+        sub     Y1,A
+        move.w  X:(R2+4),B              ; vmax
+        cmp     B,A
+        tgt     B,A
+        move.w  X:(R2+3),B              ; vmin
+        cmp     B,A
+        tlt     B,A                     ; t
+        move.w  X:(R2+6),B              ; v
+        sub     B,A                     ; t - v
+        move.w  X:(R2+5),B              ; slew
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.w  X:(R2+6),B
+        add     B,A
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+6)             ; v
+        rts

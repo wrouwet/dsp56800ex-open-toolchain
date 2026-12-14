@@ -1641,6 +1641,33 @@ int main(void)
         TIME(ASM(pc_sfra_get)(&f2, &r2), ca);
     }
     row("sfra_get", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            frac16 a1 = rnd(), a2 = rnd();
+            pc_avp_t ac = {rnd(), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15), a1 < a2 ? a1 : a2,
+                           a1 < a2 ? a2 : a1, (frac16)(rnd() & 0x7fff), rnd(), 0,
+                           (frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd())},
+                     aa;
+            if ((r & 7) == 3)
+                ac.slew = (frac16)(rnd() & 0xff);
+            aa = ac;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 io = rnd();
+                if ((n & 15) == 9)
+                    io = -32768;
+                cmp16(pc_avp(&ac, io), ASM(pc_avp)(&aa, io));
+                cmp16(ac.v, aa.v);
+                cmp16((frac16)ac.il, (frac16)aa.il);
+                cmp16((frac16)(ac.il >> 16), (frac16)(aa.il >> 16));
+            }
+        }
+        pc_avp_t a1 = {16384, 3277, 6, 13107, 19661, 66, 16384, 0, 0}, a2 = a1;
+        TIME(sink = pc_avp(&a1, in3[i_].a), cc);
+        TIME(sink = ASM(pc_avp)(&a2, in3[i_].a), ca);
+    }
+    row("avp", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

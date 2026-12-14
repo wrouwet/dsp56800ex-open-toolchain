@@ -1363,4 +1363,27 @@ typedef struct {
 void pc_sfra_get(const pc_sfra_t *s, pc_sfra_res_t *r);
 void pc_sfra_get_asm(const pc_sfra_t *s, pc_sfra_res_t *r);
 
+/* Adaptive voltage positioning (the load line of Intel VR / AMD SVI
+ * processor regulators and of server and telecom supplies; TI's and
+ * Infineon's digital multiphase controllers): the reference drops by
+ * rll per unit of output current, so after a load step the output sits
+ * where the transient leaves it instead of overshooting back. Per call
+ * with the output current io:
+ *   il = il + floor((io 2^16 - il) / 2^sh)      (Q31, matched to the
+ *                                                output capacitor's ESR
+ *                                                time constant)
+ *   t = clamp(vnom - floor(rll (il >> 16) / 2^15), vmin, vmax),
+ *   v = v + clamp(t - v, -slew, slew);  returns v.
+ * rll 0..32767 (output voltage units per current unit, Q15), sh 0..15,
+ * vmin <= vmax, slew 0..32767. Word offsets: 0 vnom, 1 rll, 2 sh,
+ * 3 vmin, 4 vmax, 5 slew, 6 v, 8 il (long). */
+typedef struct {
+    frac16 vnom, rll;
+    int16_t sh;
+    frac16 vmin, vmax, slew, v, pad;
+    frac32 il;
+} pc_avp_t;
+frac16 pc_avp(pc_avp_t *a, frac16 io);
+frac16 pc_avp_asm(pc_avp_t *a, frac16 io);
+
 #endif
