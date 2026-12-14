@@ -1,6 +1,6 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
- * mc_keid, mc_dtid, mc_ripcnt, mc_angchk (see mclib.h). */
+ * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -423,4 +423,25 @@ int16_t mc_angchk(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w)
     if (c->cnt >= c->nmax)
         c->fault = 1;
     return c->fault;
+}
+
+int16_t mc_ctune(const mc_ctune_t *t, dsp_pi_t *pi)
+{
+    int32_t kp = ((int32_t)t->l * t->wc * 2) >> (16 - t->lsh);
+    int32_t ki = ((int32_t)t->r * t->wc * 2) >> 16;
+    int16_t sh = 0;
+    while (kp > 32767 && sh < 3) {
+        kp >>= 1;
+        ki >>= 1;
+        sh++;
+    }
+    int16_t ret = sh;
+    if (kp > 32767) {
+        kp = 32767;
+        ret = -1;
+    }
+    pi->kp = (frac16)kp;
+    pi->ki = (frac16)ki;
+    pi->sh = sh;
+    return ret;
 }

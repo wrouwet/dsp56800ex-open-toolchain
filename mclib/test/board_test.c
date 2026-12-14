@@ -1574,6 +1574,27 @@ int main(void)
         TIME(sink = ASM(mc_angchk)(&c2, (uint16_t)in3[i_].a, (uint16_t)in3[i_].b, 6554), ca);
     }
     row("angchk", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 256; r++) {
+            mc_ctune_t t = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15),
+                            (frac16)(rnd() & 0x7fff)};
+            if ((r & 7) == 1)
+                t.wc = (frac16)(rnd() & 0x3ff);
+            dsp_pi_t pc = {1, 2, 3, 4, 5, 6, 7}, pa = pc;
+            cmp16(mc_ctune(&t, &pc), ASM(mc_ctune)(&t, &pa));
+            cmp16(pc.kp, pa.kp);
+            cmp16(pc.ki, pa.ki);
+            cmp16(pc.sh, pa.sh);
+            cmp16(pc.upper, pa.upper);
+        }
+        mc_ctune_t t1 = {3277, 25600, 7, 1638};
+        dsp_pi_t p1, p2;
+        TIME(sink = mc_ctune(&t1, &p1), cc);
+        TIME(sink = ASM(mc_ctune)(&t1, &p2), ca);
+    }
+    row("ctune", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

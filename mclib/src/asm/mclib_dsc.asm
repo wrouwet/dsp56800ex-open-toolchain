@@ -3836,3 +3836,46 @@ ach_chk:
 ach_ret:
         move.w  X:(R2+7),Y0
         rts
+
+; int16_t mc_ctune_asm(const mc_ctune_t *t, dsp_pi_t *pi)
+; mc_ctune_t, word offsets: 0 r, 1 l, 2 lsh, 3 wc; dsp_pi_t: 0 kp, 1 ki, 2 sh
+mc_ctune_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2+3),Y0             ; wc
+        move.w  X:(R2+1),X0             ; l
+        mpy     X0,Y0,A                 ; 2 l wc
+        move.w  #16,B
+        move.w  X:(R2+2),X0             ; lsh
+        sub     X0,B
+        move.w  B,Y1
+        rep     Y1
+        asr     A                       ; kpx, at bit 0
+        move.w  X:(R2),X0               ; r
+        mpy     X0,Y0,B
+        asr16   B,B
+        move.w  B0,X0                   ; kix = 2 r wc >> 16 (<= 32766)
+        move.l  #32767,B
+        move.w  #0,Y1                   ; sh
+ctn_loop:
+        cmp.l   B,A
+        ble     ctn_fits
+        asr     A
+        inc.w   Y1
+        cmp.w   #3,Y1
+        blt     ctn_loop
+        cmp.l   B,A
+        ble     ctn_fits
+        tfr     B,A                     ; kp saturated
+        move.w  #-1,Y0
+        bra     ctn_store
+ctn_fits:
+        move.w  Y1,Y0                   ; the result: sh
+ctn_store:
+        move.w  A0,X:(R3)               ; kp
+        move.w  Y1,X:(R3+2)             ; sh
+        move.w  X0,B
+        rep     Y1
+        asr     B
+        move.w  B1,X:(R3+1)             ; ki = kix >> sh
+        rts
