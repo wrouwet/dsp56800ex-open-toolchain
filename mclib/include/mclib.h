@@ -1301,4 +1301,25 @@ typedef struct {
 frac16 mc_jid(mc_jid_t *j, frac16 w);
 frac16 mc_jid_asm(mc_jid_t *j, frac16 w);
 
+/* Position sensor plausibility (IEC 61800-5-2 / ISO 13849 style
+ * cross-check of two angle sources: encoder or resolver against a
+ * sensorless observer, the redundant-channel check of safety drives).
+ * Per call with the two electrical angles th1, th2 and the speed w:
+ *   d = (int16_t)(th1 - th2)              (wrapped difference, an output),
+ *   |w| < wmin: cnt = 0 (the observer is not trusted when slow),
+ *   else: o += ((d 2^16) - o) >> sh       (Q31 mean offset, floored:
+ *                                          sensor misalignment),
+ *     |d| > tol: cnt = min(cnt + 1, 32767), else cnt = max(cnt - 1, 0),
+ *     cnt >= nmax: fault = 1 (latched).
+ * Returns fault. sh 0 .. 15. Word offsets: 0 o (long), 2 tol, 3 wmin,
+ * 4 sh, 5 nmax, 6 cnt, 7 fault, 8 d. */
+typedef struct {
+    frac32 o;
+    frac16 tol, wmin;
+    int16_t sh, nmax, cnt, fault;
+    frac16 d;
+} mc_angchk_t;
+int16_t mc_angchk(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w);
+int16_t mc_angchk_asm(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w);
+
 #endif

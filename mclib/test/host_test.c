@@ -3205,6 +3205,78 @@ int main(void)
         if (worst > 1.5 || !stall_ok)
             fail = 1;
     }
+    /* angchk: random inputs and states against the definition; then an
+     * encoder mounted 5 degrees off against an observer with +-3 degrees
+     * of noise at speed 0.2 (200 counts per call), tol 20 degrees, nmax
+     * 50, sh 10: no fault in 20000 calls and the offset found within
+     * 0.1 degree; the encoder then freezes (broken cable): |d| passes tol
+     * after 23 +- 3 calls (noise), fault 50 later; below wmin a random observer
+     * angle never faults. */
+    {
+        long bad = 0;
+        uint32_t s = 61800;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_angchk_t c = {(frac32)((uint32_t)PLCG() << 16 | PLCG()), (frac16)PLCG(), (frac16)PLCG(),
+                             (int16_t)(PLCG() & 15), (int16_t)(PLCG() % 20 - 3), (int16_t)(PLCG() % 20),
+                             (int16_t)(PLCG() & 1), 0};
+            if ((r & 7) == 3)
+                c.cnt = 32767, c.nmax = 32767;
+            if ((r & 7) == 5)
+                c.wmin = (frac16)(PLCG() & 0x3fff);
+            for (int n = 0; n < 100; n++) {
+                uint16_t t1 = (uint16_t)PLCG(), t2 = (uint16_t)PLCG();
+                frac16 w = (frac16)PLCG();
+                if ((n & 31) == 17)
+                    w = -32768;
+                if ((n & 15) == 9)
+                    t2 = (uint16_t)(t1 + 32768);
+                int d = (int16_t)(uint16_t)(t1 - t2), cnt = c.cnt, fault = c.fault;
+                double o = c.o;
+                if (abs(w) < c.wmin)
+                    cnt = 0;
+                else {
+                    o += floor((d * 65536.0 - o) / ldexp(1, c.sh));
+                    if (abs(d) > c.tol)
+                        cnt = cnt < 32767 ? cnt + 1 : 32767;
+                    else if (cnt > 0)
+                        cnt--;
+                    if (cnt >= c.nmax)
+                        fault = 1;
+                }
+                int y = mc_angchk(&c, t1, t2, w);
+                bad += y != fault || c.fault != fault || c.cnt != cnt || c.o != o || c.d != d;
+            }
+        }
+#undef PLCG
+        uint32_t q = 5;
+        mc_angchk_t c = {0, 3641, FRAC16(0.05), 10, 50, 0, 0, 0};
+        uint16_t th = 0, enc = 0;
+        int f0 = 0, when = -1, slow = 0;
+        double off = 0;
+        for (int n = 0; n < 20200; n++) {
+            th = (uint16_t)(th + 200);
+            q = q * 1103515245u + 12345u;
+            if (n < 20000)
+                enc = (uint16_t)(th + 910);
+            uint16_t obs = (uint16_t)(th + (int)((q >> 16) % 1093) - 546);
+            int f = mc_angchk(&c, enc, obs, FRAC16(0.2));
+            if (n == 19999)
+                f0 = f, off = (c.o / 65536.0 - 910) * 360 / 65536;
+            if (n >= 20000 && f && when < 0)
+                when = n - 20000 + 1;
+        }
+        mc_angchk_t z = {0, 3641, FRAC16(0.05), 10, 50, 0, 0, 0};
+        for (int n = 0; n < 20000; n++) {
+            q = q * 1103515245u + 12345u;
+            slow |= mc_angchk(&z, (uint16_t)(n * 10), (uint16_t)(q >> 16), FRAC16(0.01));
+        }
+        printf("%-14s %ld mismatches (300k random); 5 deg misalignment: %s, offset error %.3f deg; frozen encoder: "
+               "fault after %d calls; below wmin: %s\n", "angchk", bad, f0 ? "FAULT" : "no fault", off, when,
+               slow ? "FAULT" : "no fault");
+        if (bad || f0 || fabs(off) > 0.1 || when < 70 || when > 76 || slow)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

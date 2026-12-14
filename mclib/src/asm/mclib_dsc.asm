@@ -3788,3 +3788,51 @@ hall_out:
         move.w  A1,Y0                   ; theta, wrapped
         move.w  Y0,X:(R2+8)
         rts
+
+; int16_t mc_angchk_asm(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w)
+; mc_angchk_t, word offsets: 0 o (long), 2 tol, 3 wmin, 4 sh, 5 nmax,
+; 6 cnt, 7 fault, 8 d. The offset step (d 2^16 - o) is exact in 36 bits.
+mc_angchk_asm:
+        lsra    R2
+        sub     Y1,Y0                   ; d = th1 - th2, 16-bit wrap
+        move.w  Y0,X:(R2+8)
+        move.w  A1,X0                   ; w
+        move.w  X0,A
+        abs     A                       ; |w|, 32768 for -32768
+        move.w  X:(R2+3),B              ; wmin
+        cmp     B,A
+        bge     ach_go
+        move.w  #0,X:(R2+6)             ; too slow: cnt = 0
+        bra     ach_ret
+ach_go:
+        move.w  Y0,A                    ; d 2^16
+        move.l  X:(R2),B                ; o
+        sub     B,A
+        move.w  X:(R2+4),X0             ; sh
+        rep     X0
+        asr     A
+        add     B,A
+        move.l  A10,X:(R2)              ; o += (d 2^16 - o) >> sh
+        move.w  Y0,A
+        abs     A                       ; |d| 2^16
+        move.w  X:(R2+2),B              ; tol
+        move.w  X:(R2+6),Y0             ; cnt
+        cmp     B,A
+        ble     ach_ok
+        cmp.w   #32767,Y0
+        bge     ach_chk
+        add.w   #1,Y0
+        bra     ach_chk
+ach_ok:
+        tst.w   Y0
+        ble     ach_chk
+        dec.w   Y0
+ach_chk:
+        move.w  Y0,X:(R2+6)
+        move.w  X:(R2+5),X0             ; nmax
+        cmp.w   X0,Y0
+        blt     ach_ret
+        move.w  #1,X:(R2+7)
+ach_ret:
+        move.w  X:(R2+7),Y0
+        rts
