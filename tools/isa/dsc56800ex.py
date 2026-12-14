@@ -278,7 +278,8 @@ class Decoder:
         self.cpu = cpu                  # 56800ef: the EFPU instructions too
         if table is None:
             table = os.path.join(os.path.dirname(__file__), "..", "..", "isa", "opcodes.json")
-        self.entries = [Entry(r) for r in json.load(open(table))]
+        with open(table) as f:
+            self.entries = [Entry(r) for r in json.load(f)]
         self.entries.sort(key=lambda e: (-e.fixed_bits, not e.template.startswith("X:")))
         # The manual lists a few patterns twice with operands swapped (e.g.
         # ADD.W EEE,X:(SP-xx) and ADD.W X:(SP-xx),EEE). Read them as

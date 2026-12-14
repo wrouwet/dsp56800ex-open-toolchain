@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Run a dsc-as image on the DSP56800EX/EF instruction-set simulator
+(tools/isa/sim56800.py).
+
+Usage: dsc-sim IMAGE.bin [--cpu 56800ex|56800ef] [--max STEPS]
+               [--trace N] [--trace-from SYMBOL|ADDR] [--x ADDR[:COUNT]]...
+
+Runs from reset until DEBUGHLT (crt0's end), an unexpected interrupt
+(unexpected_irq) or --max steps. --trace prints N instructions (from the
+first time the PC reaches --trace-from) with the registers each changed.
+Symbols come from IMAGE.lst (dsc-as -l). --x prints X memory words at the
+end (an address or a symbol).
+"""
+import argparse
+import os
+
+import struct
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "isa"))
+import sim56800  # noqa: E402
+
+
+def symbols(lst):
+    out, on = {}, False
+    if not os.path.exists(lst):
+        return out
+    for line in open(lst):
+        if line.startswith("; symbols"):
+            on = True
+        elif on and line.strip():
+            v, k = line.split()
+            out[k] = int(v, 16)
+    return out
+
+
+def regs(c):
+    d = {k: c.acc[k] & sim56800.M36 for k in sim56800.ACCS}
+    d.update(X0=c.x0, Y0=c.y0, Y1=c.y1, SR=c.sr, LC=c.lc)
+    d.update(c.r)
+    return d
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("image")
+    ap.add_argument("--cpu", default="56800ex")
+    ap.add_argument("--max", type=int, default=50_000_000)
+    ap.add_argument("--trace", type=int, default=0)
+    ap.add_argument("--trace-from")
+    ap.add_argument("--x", action="append", default=[])
+    a = ap.parse_args()
+    data = open(a.image, "rb").read()
+    c = sim56800.CPU(list(struct.unpack(f"<{len(data) // 2}H", data)), cpu=a.cpu)
+    syms = symbols(os.path.splitext(a.image)[0] + ".lst")
+    names = {}
+    for k, v in syms.items():
+        names.setdefault(v, k)
+    start = None
+    if a.trace_from:
+        start = syms[a.trace_from] if a.trace_from in syms else int(a.trace_from, 0)
+    tracing = a.trace and start is None
+    left = a.trace
+    stop_at = syms.get("unexpected_irq")
+    why = "max steps"
+    try:
+        while c.steps < a.max:
+            if c.pc == stop_at:
+                why = "unexpected interrupt"
+                break
+            if start is not None and c.pc == start and not tracing and a.trace:
+                tracing = True
+            if tracing and left > 0:
+                before = regs(c)
+                pc = c.pc
+                n, mn, ops, _, _ = c.fetch(pc)
+                c.step()
+                after = regs(c)
+                ch = " ".join(f"{k}={after[k]:x}" for k in after if after[k] != before[k])
+                lab = f"{names[pc]}: " if pc in names else ""
+                print(f"{pc:06x} {lab}{mn} {ops:28s} {ch}")
+                left -= 1
+                if left == 0:
+                    tracing = False
+            else:
+                c.step()
+    except sim56800.Halt:
+        why = "debughlt"
+    except sim56800.SimError as e:
+        why = f"error: {e}"
+    print(f"stopped ({why}) at P:{c.pc:06x} after {c.steps} steps")
+    for spec in a.x:
+        addr, _, cnt = spec.partition(":")
+        base = syms[addr] if addr in syms else int(addr, 0)
+        cnt = int(cnt or "1", 0)
+        print(f"X:{base:04x}: " + " ".join(f"{c.xr(base + i):04x}" for i in range(cnt)))
+
+
+if __name__ == "__main__":
+    main()
