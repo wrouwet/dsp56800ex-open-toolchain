@@ -1,6 +1,6 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
- * mc_keid, mc_dtid, mc_ripcnt (see mclib.h). */
+ * mc_keid, mc_dtid, mc_ripcnt, mc_angchk (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -405,4 +405,22 @@ int16_t mc_ripcnt(mc_ripcnt_t *c, frac16 i, int16_t dir)
         c->pos = (int16_t)(uint16_t)((uint16_t)c->pos + (uint16_t)dir);
     c->since = since;
     return c->pos;
+}
+
+int16_t mc_angchk(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w)
+{
+    c->d = (frac16)(uint16_t)(th1 - th2);
+    if ((w < 0 ? -(int32_t)w : w) < c->wmin) {
+        c->cnt = 0;
+        return c->fault;
+    }
+    c->o = (frac32)(c->o + ((((int64_t)c->d << 16) - c->o) >> c->sh));
+    if ((c->d < 0 ? -(int32_t)c->d : c->d) > c->tol) {
+        if (c->cnt < 32767)
+            c->cnt++;
+    } else if (c->cnt > 0)
+        c->cnt--;
+    if (c->cnt >= c->nmax)
+        c->fault = 1;
+    return c->fault;
 }

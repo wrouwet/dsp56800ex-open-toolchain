@@ -1543,6 +1543,37 @@ int main(void)
         TIME(ASM(mc_deadtime)(&c1, &in3[i_], &da), ca);
     }
     row("deadtime", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_angchk_t ac = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), rnd(), rnd(),
+                              (int16_t)(rnd() & 15), (int16_t)((uint16_t)rnd() % 20 - 3), (int16_t)((uint16_t)rnd() % 20),
+                              (int16_t)(rnd() & 1), 0},
+                        aa;
+            if ((r & 7) == 3)
+                ac.cnt = 32767, ac.nmax = 32767;
+            if ((r & 7) == 5)
+                ac.wmin = (frac16)(rnd() & 0x3fff);
+            aa = ac;
+            for (int16_t n = 0; n < 32; n++) {
+                uint16_t t1 = (uint16_t)rnd(), t2 = (uint16_t)rnd();
+                frac16 w = rnd();
+                if ((n & 15) == 9)
+                    w = -32768, t2 = (uint16_t)(t1 + 32768u);
+                cmp16(mc_angchk(&ac, t1, t2, w), ASM(mc_angchk)(&aa, t1, t2, w));
+                cmp16((frac16)ac.o, (frac16)aa.o);
+                cmp16((frac16)(ac.o >> 16), (frac16)(aa.o >> 16));
+                cmp16(ac.cnt, aa.cnt);
+                cmp16(ac.fault, aa.fault);
+                cmp16(ac.d, aa.d);
+            }
+        }
+        mc_angchk_t c1 = {0, 3641, 1638, 10, 50, 0, 0, 0}, c2 = c1;
+        TIME(sink = mc_angchk(&c1, (uint16_t)in3[i_].a, (uint16_t)in3[i_].b, 6554), cc);
+        TIME(sink = ASM(mc_angchk)(&c2, (uint16_t)in3[i_].a, (uint16_t)in3[i_].b, 6554), ca);
+    }
+    row("angchk", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
