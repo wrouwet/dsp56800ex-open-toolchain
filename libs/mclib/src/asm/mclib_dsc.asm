@@ -3537,6 +3537,61 @@ enc_ok:
         move.w  B1,Y0                   ; theta
         rts
 
+; int16_t mc_sinenc_asm(mc_sinenc_t *e, frac16 s, frac16 c, uint16_t cnt)
+; e in R2, s in Y0, c in Y1, cnt in A1. Word offsets: 0 sofs, 1 cofs,
+; 2 sgain, 3 cgain, 4 amin2, 5 cnt, 6 phi, 7 amp2. R4 keeps e (bytes), cnt
+; at X:(SP-2).
+mc_sinenc_asm:
+        adda    #4,SP
+        move.l  R4,X:(SP)
+        move.w  A1,X:(SP-2)             ; cnt
+        tfra    R2,R4
+        lsra    R2
+        move.w  Y0,A
+        move.w  X:(R2),X0
+        sub     X0,A                    ; s - sofs
+        move.w  A,Y0                    ; ds, saturated
+        move.w  Y1,B
+        move.w  X:(R2+1),X0
+        sub     X0,B                    ; c - cofs
+        move.w  B,Y1                    ; dc, saturated
+        move.w  X:(R2+2),X0
+        mpy     Y0,X0,A                 ; 2 ds sgain
+        asl     A                       ; A1 = (ds sgain) >> 14
+        move.w  A,Y0                    ; ss, saturated
+        move.w  X:(R2+3),X0
+        mpy     Y1,X0,B
+        asl     B
+        move.w  B,Y1                    ; cc, saturated
+        mpy     Y0,Y0,A
+        mac     Y1,Y1,A                 ; 2 (ss^2 + cc^2)
+        move.w  A,X:(R2+7)              ; amp2, saturated
+        jsr     dsp_atan2_asm           ; phi = atan2(ss, cc)
+        tfra    R4,R0
+        lsra    R0
+        move.w  Y0,X:(R0+6)             ; phi
+        move.w  Y0,X0
+        lsrr.w  #14,X0                  ; quadrant of phi
+        move.w  X:(SP-2),Y1             ; cnt
+        sub     Y1,X0
+        bfclr   #$fffc,X0               ; d = (q - cnt) & 3
+        cmp.w   #2,X0
+        blt     sinenc_d
+        add.w   #-4,X0                  ; -2 .. 1
+sinenc_d:
+        add     X0,Y1
+        move.w  Y1,X:(R0+5)             ; cnt + d
+        move.w  #0,Y0
+        move.w  X:(R0+7),A
+        move.w  X:(R0+4),X0
+        cmp     X0,A
+        bge     sinenc_ok
+        move.w  #1,Y0                   ; amp2 < amin2
+sinenc_ok:
+        move.l  X:(SP),R4
+        suba    #4,SP
+        rts
+
 ; frac16 mc_jid_asm(mc_jid_t *j, frac16 w)
 ; Y0 holds ph from the counter update on; dsp_div_asm leaves R2 alone.
 mc_jid_asm:

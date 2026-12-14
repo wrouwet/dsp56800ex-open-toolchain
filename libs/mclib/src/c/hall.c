@@ -1,4 +1,4 @@
-/* mc_hall, mc_enc, mc_bldc, mc_srm, mc_ustep (see mclib.h). */
+/* mc_hall, mc_enc, mc_sinenc, mc_bldc, mc_srm, mc_ustep (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -34,6 +34,27 @@ frac16 mc_enc(mc_enc_t *e, uint16_t cnt)
     e->pos = (int16_t)p;
     e->w = (frac16)(uint16_t)(((int64_t)d * e->kth) >> 16);
     return (frac16)(uint16_t)(((uint32_t)p * e->kth) >> 16);
+}
+
+static frac16 sat16(int32_t x)
+{
+    return x > 32767 ? 32767 : x < -32768 ? -32768 : (frac16)x;
+}
+
+int16_t mc_sinenc(mc_sinenc_t *e, frac16 s, frac16 c, uint16_t cnt)
+{
+    frac16 ds = sat16((int32_t)s - e->sofs), dc = sat16((int32_t)c - e->cofs);
+    frac16 ss = sat16(((int32_t)ds * e->sgain) >> 14);
+    frac16 cc = sat16(((int32_t)dc * e->cgain) >> 14);
+    uint32_t a2 = ((uint32_t)((int32_t)ss * ss) + (uint32_t)((int32_t)cc * cc)) >> 15;
+    e->amp2 = a2 > 32767 ? 32767 : (frac16)a2;
+    frac16 phi = dsp_atan2(ss, cc);
+    e->phi = phi;
+    int16_t d = (int16_t)(((uint16_t)phi >> 14) - cnt) & 3;
+    if (d >= 2)
+        d -= 4;
+    e->cnt = (uint16_t)(cnt + d);
+    return e->amp2 < e->amin2;
 }
 
 /* floating phase of each step (0 a, 1 b, 2 c); its BEMF rises in even steps */

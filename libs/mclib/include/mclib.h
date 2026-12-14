@@ -1201,6 +1201,32 @@ typedef struct {
 frac16 mc_enc(mc_enc_t *e, uint16_t cnt);
 frac16 mc_enc_asm(mc_enc_t *e, uint16_t cnt);
 
+/* Sin/cos encoder interpolation (analog sin and cos tracks, N periods per
+ * revolution, plus a quadrature counter on the comparator outputs giving
+ * 4 counts per period, aligned so that cnt & 3 is the quadrant of the
+ * signal angle). Per call, with s and c the sampled tracks:
+ *   ss = sat((sat(s - sofs) sgain) >> 14), cc likewise (gains Q14)
+ *   amp2 = sat((ss^2 + cc^2) >> 15)            (squared amplitude, Q15)
+ *   phi = dsp_atan2(ss, cc)                     (angle within the period)
+ *   the count is moved by -2 .. 1 so that its quadrant equals phi's
+ *   (the counter and the ADC see an edge at slightly different times)
+ * Position = (cnt >> 2) periods + phi; 65536 * (cnt >> 2) + (uint16_t)phi
+ * is a 32-bit position with 16 bits of interpolation per period.
+ * Returns 1 when amp2 < amin2 (signal lost or a track disconnected).
+ * The offsets and amplitudes can come from mc_sccal (sofs = os, sgain =
+ * 16384 * target / as for a target amplitude). Word offsets: 0 sofs, 1 cofs, 2 sgain, 3 cgain, 4 amin2, 5 cnt, 6 phi,
+ * 7 amp2. */
+typedef struct {
+    frac16 sofs, cofs;          /* offsets, subtracted */
+    frac16 sgain, cgain;        /* gains, Q14 (16384 = 1) */
+    frac16 amin2;               /* minimum amplitude^2 */
+    uint16_t cnt;               /* corrected count (out) */
+    frac16 phi;                 /* angle within the period, Q15, 1.0 = pi (out) */
+    frac16 amp2;                /* amplitude^2 (out) */
+} mc_sinenc_t;
+int16_t mc_sinenc(mc_sinenc_t *e, frac16 s, frac16 c, uint16_t cnt);
+int16_t mc_sinenc_asm(mc_sinenc_t *e, frac16 s, frac16 c, uint16_t cnt);
+
 /* Motor overload protection (I^2 t thermal image, as in drives' IEC
  * overload classes; ST MC SDK / TI / Infineon motor protection):
  *   i2 = sat(i i >> 15)                  current squared, Q15 (i per unit)

@@ -67,6 +67,7 @@ mathematics.
 | `mc_hall` | Hall sensors: angle with interpolation between edges, speed, stall detection |
 | `mc_bldc` | sensorless six-step BLDC commutation: back EMF zero crossing with blanking, 30 degree delay, forced commutation on timeout |
 | `mc_enc` | quadrature encoder: position modulo any counts per revolution, electrical angle, speed (M method) |
+| `mc_sinenc` | sin/cos encoder interpolation: offset and gain correction, angle within the signal period, the quadrature count made consistent with it (16 bits per period), signal-loss detection |
 | `mc_i2t` | motor overload protection: I^2 t thermal image (first-order heating), trip with hysteresis |
 | `mc_brake` | brake chopper for DC-bus overvoltage: hysteretic enable, proportional duty, resistor thermal image that blocks it while hot |
 | `mc_jid` | inertia identification: alternating torque steps, least-squares speed slopes per phase, J from the slope difference (load and friction cancel) |
@@ -135,6 +136,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sccal | 1410 | 781 |
 | hall (between edges) | 90 | 78 |
 | enc | 79 | 77 |
+| sinenc | 1124 | 680 |
 | pwmin | 739 | 128 |
 | posctl | 876 | 132 |
 | ripcnt | 276 | 100 |
@@ -202,6 +204,7 @@ the host):
 | ustep | exact against the definition (300 x 1000 random step sequences); 16 microsteps: current vector within 0.004 deg electrical of the command, magnitude 0.9999 .. 1.0001, back at the start after 64 + 64 steps, hold current after nidle idle calls |
 | hall | angle within 1.08 degrees at constant speed in both directions (edges seen up to a sample late, speed truncated); w drops to 0 after maxcnt |
 | enc | theta within 1.01 LSB of pp 2^16 (count mod cpr) / cpr (truncation and the rounding of kth), w within 0.95 LSB of d pp 2^16 / cpr; 5 line counts (1000 .. 32767 counts), both directions, through the counter wrap |
+| sinenc | position within 1.6 LSB of a period (1/65536) with offset and gain errors corrected and the counter's edges a fifth of a quadrant early or late; count and angle quadrant always agree; no false signal-loss faults, loss detected at amplitude 0 |
 | pwmin | exact against the definition (300k random); 25 kHz fan command, duty swept 0 .. 1 .. 0 with +-1 count jitter and lost captures: starts at 0.119 (don 0.12), stops at 0.079 (doff 0.08), speed map exact to 1 LSB, a 20-capture dropout gives sloss after 3 misses |
 | posctl | exact against the definition (300k random); 3 rev trapezoid move with a 5 ms speed loop, Kv 30 /s: following error 0.032 rev with the speed feedforward against 0.64 without, final error 11 counts (deadband 16); blocked shaft: following-error fault after 20.1 ms (0.1 rev at 5 rev/s) with the output at 0 |
 | ripcnt | exact against the definition (300k random); brushed DC motor at 20 kHz, ripple 0.03 with +-0.006 noise, inrush, load step, 0 -> 400 Hz -> 0 and back in reverse, three two-pulse ripple dropouts: 586 counted for 585 pulses each way, worst running error 1.35 pulses (sh 5, h 0.01, nmax 2; h 0.006 counts noise, sh 7 loses pulses after the load step) |
