@@ -30,6 +30,8 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
     : TargetLowering(TM, STI) {
   addRegisterClass(MVT::i16, &DSC::DR16RegClass);
   addRegisterClass(MVT::i32, &DSC::ACCRegClass);
+  if (STI.hasEFPU())
+    addRegisterClass(MVT::f32, &DSC::FPRRegClass);
   computeRegisterProperties(STI.getRegisterInfo());
 
   setStackPointerRegisterToSaveRestore(DSC::SP);
@@ -106,6 +108,41 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
 
   setMaxAtomicSizeInBitsSupported(0);
+
+  if (STI.hasEFPU()) {
+    // Loads and stores as i32, moved with FSPLD / FSPST.
+    setOperationAction(ISD::LOAD, MVT::f32, Promote);
+    AddPromotedToType(ISD::LOAD, MVT::f32, MVT::i32);
+    setOperationAction(ISD::STORE, MVT::f32, Promote);
+    AddPromotedToType(ISD::STORE, MVT::f32, MVT::i32);
+    setOperationAction(ISD::ConstantFP, MVT::f32, Custom);
+    setOperationAction(ISD::BR_CC, MVT::f32, Custom);
+    setOperationAction(ISD::SELECT_CC, MVT::f32, Custom);
+    setOperationAction(ISD::SETCC, MVT::f32, Expand);
+    setOperationAction(ISD::SELECT, MVT::f32, Expand);
+    for (auto CC : {ISD::SETO, ISD::SETUO})
+      setCondCodeAction(CC, MVT::f32, Expand);
+    // FSCFSI / FSCFUI / FSCTSIZ / FSCTUIZ work on 32 bits.
+    for (auto Op : {ISD::SINT_TO_FP, ISD::UINT_TO_FP, ISD::FP_TO_SINT,
+                    ISD::FP_TO_UINT})
+      setOperationAction(Op, MVT::i16, Promote);
+    setOperationAction(ISD::FMINNUM, MVT::f32, Legal);
+    setOperationAction(ISD::FMAXNUM, MVT::f32, Legal);
+    for (auto Op : {ISD::FREM, ISD::FPOW, ISD::FSIN, ISD::FCOS, ISD::FEXP,
+                    ISD::FEXP2, ISD::FLOG, ISD::FLOG2, ISD::FLOG10, ISD::FMA,
+                    ISD::FCEIL, ISD::FFLOOR, ISD::FTRUNC, ISD::FRINT,
+                    ISD::FNEARBYINT, ISD::FROUND, ISD::FROUNDEVEN,
+                    ISD::FSINCOS})
+      setOperationAction(Op, MVT::f32, Expand);
+    setOperationAction(ISD::FCOPYSIGN, MVT::f32, Expand);
+    setOperationAction(ISD::FP16_TO_FP, MVT::f32, Expand);
+    setOperationAction(ISD::FP_TO_FP16, MVT::f32, Expand);
+  }
+}
+
+bool DSCTargetLowering::isFPImmLegal(const APFloat &Imm, EVT VT,
+                                     bool ForCodeSize) const {
+  return false;
 }
 
 // (i32)(((i64)a * b) >> 31)            -> MULFR  (MPY64, high half)
@@ -270,6 +307,13 @@ SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
                                           BA->getOffset());
     return DAG.getNode(DSCISD::Wrapper, SDLoc(Op), MVT::i32, T);
   }
+  case ISD::ConstantFP: {
+    // A float constant: its bit pattern loaded as an integer, then FSPLD.
+    APInt Bits = cast<ConstantFPSDNode>(Op)->getValueAPF().bitcastToAPInt();
+    SDLoc DL(Op);
+    return DAG.getNode(ISD::BITCAST, DL, MVT::f32,
+                       DAG.getConstant(Bits, DL, MVT::i32));
+  }
   case ISD::BR_CC:
     return LowerBR_CC(Op, DAG);
   case ISD::SELECT_CC:
@@ -349,8 +393,44 @@ static DSCCC::CondCodes getDSCCondCode(ISD::CondCode CC) {
 // Emit a compare of LHS against RHS; returns the glue and sets TargetCC.
 // HI and LS (unsigned > and <=) only work with OMR.CM set (manual A-57),
 // which we leave clear like NXP's startup does: rewrite them into CC/CS.
+// Float compares (EFPU): FSCMPEQ sets Z when equal, FSCMPGT clears Z when
+// greater, FSCMPLT sets N when less (V cleared). Unordered and ordered
+// predicates are the same: EFPU results are never NaN, and NaN patterns
+// compare as numbers.
+static SDValue emitFCMP(SDValue LHS, SDValue RHS, SDValue &TargetCC,
+                        ISD::CondCode CC, const SDLoc &DL, SelectionDAG &DAG) {
+  unsigned Opc;
+  DSCCC::CondCodes Cond;
+  switch (CC) {
+  default:
+    llvm_unreachable("unexpected float condition");
+  case ISD::SETEQ: case ISD::SETOEQ: case ISD::SETUEQ:
+    Opc = DSCISD::FCMPEQ, Cond = DSCCC::COND_EQ;
+    break;
+  case ISD::SETNE: case ISD::SETONE: case ISD::SETUNE:
+    Opc = DSCISD::FCMPEQ, Cond = DSCCC::COND_NE;
+    break;
+  case ISD::SETGT: case ISD::SETOGT: case ISD::SETUGT:
+    Opc = DSCISD::FCMPGT, Cond = DSCCC::COND_NE;
+    break;
+  case ISD::SETLE: case ISD::SETOLE: case ISD::SETULE:
+    Opc = DSCISD::FCMPGT, Cond = DSCCC::COND_EQ;
+    break;
+  case ISD::SETLT: case ISD::SETOLT: case ISD::SETULT:
+    Opc = DSCISD::FCMPLT, Cond = DSCCC::COND_LT;
+    break;
+  case ISD::SETGE: case ISD::SETOGE: case ISD::SETUGE:
+    Opc = DSCISD::FCMPLT, Cond = DSCCC::COND_GE;
+    break;
+  }
+  TargetCC = DAG.getConstant(Cond, DL, MVT::i16);
+  return DAG.getNode(Opc, DL, MVT::Glue, LHS, RHS);
+}
+
 static SDValue emitCMP(SDValue LHS, SDValue RHS, SDValue &TargetCC,
                        ISD::CondCode CC, const SDLoc &DL, SelectionDAG &DAG) {
+  if (LHS.getValueType() == MVT::f32)
+    return emitFCMP(LHS, RHS, TargetCC, CC, DL, DAG);
   if (isa<ConstantSDNode>(LHS) && !isa<ConstantSDNode>(RHS)) {
     std::swap(LHS, RHS);
     CC = ISD::getSetCCSwappedOperands(CC);
@@ -414,6 +494,14 @@ SDValue DSCTargetLowering::LowerSELECT_CC(SDValue Op,
 
   SDValue TargetCC;
   SDValue Glue = emitCMP(LHS, RHS, TargetCC, CC, DL, DAG);
+  if (Op.getValueType() == MVT::f32) {
+    // Select the bit patterns (Select32).
+    SDValue T = DAG.getNode(ISD::BITCAST, DL, MVT::i32, TrueV);
+    SDValue F = DAG.getNode(ISD::BITCAST, DL, MVT::i32, FalseV);
+    SDValue R = DAG.getNode(DSCISD::SELECT_CC, DL, MVT::i32, T, F, TargetCC,
+                            Glue);
+    return DAG.getNode(ISD::BITCAST, DL, MVT::f32, R);
+  }
   return DAG.getNode(DSCISD::SELECT_CC, DL, Op.getValueType(), TrueV, FalseV,
                      TargetCC, Glue);
 }
@@ -443,7 +531,19 @@ static SDValue extendForLoc(SDValue Arg, const CCValAssign &VA,
     return DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), Arg);
   case CCValAssign::AExt:
     return DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Arg);
+  case CCValAssign::BCvt:
+    return DAG.getNode(ISD::BITCAST, DL, VA.getLocVT(), Arg);
   }
+}
+
+// The reverse of extendForLoc for a value that arrived in VA's location.
+static SDValue fromLoc(SDValue Val, const CCValAssign &VA, const SDLoc &DL,
+                       SelectionDAG &DAG) {
+  if (VA.getLocInfo() == CCValAssign::BCvt)
+    return DAG.getNode(ISD::BITCAST, DL, VA.getValVT(), Val);
+  if (VA.getLocInfo() != CCValAssign::Full)
+    return DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Val);
+  return Val;
 }
 
 // Byte offset, relative to the frame base (SP at entry + 1 word), of a
@@ -475,9 +575,7 @@ SDValue DSCTargetLowering::LowerFormalArguments(
       SDValue Arg = DAG.getLoad(
           VA.getLocVT(), DL, Chain, DAG.getFrameIndex(FI, MVT::i32),
           MachinePointerInfo::getFixedStack(MF, FI));
-      if (VA.getLocInfo() != CCValAssign::Full)
-        Arg = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Arg);
-      InVals.push_back(Arg);
+      InVals.push_back(fromLoc(Arg, VA, DL, DAG));
       continue;
     }
     Register VReg = RegInfo.createVirtualRegister(regClassFor(VA));
@@ -489,9 +587,7 @@ SDValue DSCTargetLowering::LowerFormalArguments(
     else if (VA.getLocInfo() == CCValAssign::ZExt)
       Arg = DAG.getNode(ISD::AssertZext, DL, VA.getLocVT(), Arg,
                         DAG.getValueType(VA.getValVT()));
-    if (VA.getLocInfo() != CCValAssign::Full)
-      Arg = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Arg);
-    InVals.push_back(Arg);
+    InVals.push_back(fromLoc(Arg, VA, DL, DAG));
   }
   if (IsVarArg) {
     // va_list points just above the first variadic argument; va_arg walks
@@ -725,7 +821,7 @@ SDValue DSCTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     Chain = Val.getValue(1);
     InGlue = Val.getValue(2);
     if (VA.getLocVT() != VA.getValVT())
-      Val = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Val);
+      Val = fromLoc(Val, VA, DL, DAG);
     InVals.push_back(Val);
   }
   return Chain;

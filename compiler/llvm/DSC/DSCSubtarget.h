@@ -24,6 +24,7 @@
 namespace llvm {
 
 class DSCSubtarget : public DSCGenSubtargetInfo {
+  bool HasEFPU = false;
   DSCInstrInfo InstrInfo;
   DSCFrameLowering FrameLowering;
   DSCTargetLowering TLInfo;
@@ -35,6 +36,14 @@ public:
   ~DSCSubtarget() override;
 
   void ParseSubtargetFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
+
+  bool hasEFPU() const { return HasEFPU; }
+
+  // Features first: the lowering looks at them when it is constructed.
+  DSCSubtarget &initializeSubtargetDependencies(StringRef CPU, StringRef FS) {
+    ParseSubtargetFeatures(CPU, CPU, FS);
+    return *this;
+  }
 
   const DSCFrameLowering *getFrameLowering() const override {
     return &FrameLowering;

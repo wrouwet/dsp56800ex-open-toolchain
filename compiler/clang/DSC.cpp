@@ -24,4 +24,6 @@ void DSCTargetInfo::getTargetDefines(const LangOptions &Opts,
                                      MacroBuilder &Builder) const {
   Builder.defineMacro("__DSC__");
   Builder.defineMacro("__DSP56800EX__");
+  if (CPU == "56800ef")
+    Builder.defineMacro("__DSP56800EF__");
 }

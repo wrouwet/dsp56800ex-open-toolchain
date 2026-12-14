@@ -36,7 +36,9 @@ DSCRegisterInfo::DSCRegisterInfo() : DSCGenRegisterInfo(DSC::PC) {}
 const MCPhysReg *
 DSCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   if (MF->getFunction().hasFnAttribute("interrupt"))
-    return CSR_DSC_Interrupt_SaveList;
+    return MF->getSubtarget<DSCSubtarget>().hasEFPU()
+               ? CSR_DSC_Interrupt_EF_SaveList
+               : CSR_DSC_Interrupt_SaveList;
   return CSR_DSC_SaveList;
 }
 

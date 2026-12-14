@@ -69,6 +69,12 @@ def R5 : DSCReg<5, "R5">, DwarfRegNum<[32]>;
 def N  : DSCReg<6, "N">, DwarfRegNum<[26]>;
 def SP : DSCReg<7, "SP">, DwarfRegNum<[23]>;
 
+// EFPU (DSP56800EF only): eight 32-bit floating-point registers and the
+// control/status register (rounding mode, flags, FPCC).
+foreach I = 0-7 in
+  def F#I : DSCReg<I, "F"#I>, DwarfRegNum<[!add(80, I)]>;
+def FPCSR : DSCReg<0, "FPCSR">, DwarfRegNum<[88]>;
+
 def SR : DSCReg<0, "SR">, DwarfRegNum<[16]>;
 def PC : DSCReg<0, "PC">, DwarfRegNum<[37]>;
 
@@ -104,6 +110,9 @@ def AGUR : RegisterClass<"DSC", [i32], 32, (add R0, R1, R2, R3, R4, R5)>;
 def YR : RegisterClass<"DSC", [i32], 32, (add Y)>;
 def AGULO : RegisterClass<"DSC", [i32], 32, (add R0, R1, R2, R3)>;
 def ACCY : RegisterClass<"DSC", [i32], 32, (add A10, B10, C10, D10, Y)>;
+
+// Single-precision values (allocated only with -mcpu=56800ef).
+def FPR : RegisterClass<"DSC", [f32], 32, (sequence "F%u", 0, 7)>;
 
 def CCR : RegisterClass<"DSC", [i16], 16, (add SR)> {
   let CopyCost = -1;

@@ -376,3 +376,50 @@ docs/hardware-findings.md). A stream may also step by a loop-invariant
 register (`ADDA Rm,Rn`, e.g. an FFT twiddle index). DSCAGUOpt moves the
 copies of such loop-invariant values into address registers out of the loop.
 The 64-point FFT went from 182 to 141 cycles per butterfly.
+
+## The DSP56800EF floating-point unit (-mcpu=56800ef)
+
+The EF core adds the EFPU: eight 32-bit registers F0-F7, FPCSR, and
+single-precision arithmetic, compares and conversions (tools/isa/
+dsc56800ef.py has the encodings, tools/isa/efpu.py the semantics the
+simulator uses). `-mcpu=56800ef` (processor `56800ef`, feature `efpu`)
+makes f32 a legal type in the FPR class:
+
+- **ABI unchanged.** float arguments and results travel in A10/B10 (and
+  on the stack) as 32-bit patterns, CCBitConvertToType<i32> in
+  DSCCallingConv.td, so EF code calls EX libraries and the soft-float
+  helpers and vice versa. FSPLD / FSPST move between accumulators (or Y)
+  and F registers.
+- **Loads and stores** are promoted to i32 (MOVE.L, then FSPLD). The EFPU
+  memory forms (FSMLD.L / FSMST.L) are only used for F-register spills,
+  through X:(SP-k) at the slot's low word, which is even.
+- **Constants**: the bit pattern into an accumulator, then FSPLD.
+- **Compares**: FSCMPEQ / FSCMPGT / FSCMPLT set the CCR's N and Z (Z =
+  equal for EQ, Z = not greater for GT, N = less for LT), then the usual
+  branch or Tcc on EQ/NE/LT/GE. Ordered and unordered predicates are the
+  same: EFPU results are never NaN, and NaN patterns compare as numbers.
+  A float select is a select of the bit patterns.
+- **Multiply-add**: `a * b + c` (fmul then fadd, or llvm.fmuladd, which
+  the backend splits) becomes FSMADD when the product has no other use;
+  FSMADD rounds the product and then the sum, exactly the two C
+  operations. Likewise `a * b - c` (FSMSUB) and `-(a * b + c)` (FSNMADD).
+  `c - a * b` is not FSNMSUB: that computes -(a*b - c), which is -0
+  where C gives +0.
+- fmaxnum / fminnum (`__builtin_elementwise_maxnum`) are FSMAX / FSMIN;
+  sqrt is FSSQRT (`__builtin_elementwise_sqrt`, which never calls
+  sqrtf for errno). int <-> float conversions are FSCFSI / FSCFUI /
+  FSCTSIZ / FSCTUIZ (16-bit integers go through 32 bits); 64-bit ones
+  and everything with double stay library calls.
+- Interrupt handlers also save the F registers they use; FPCSR is not
+  saved.
+- **dsc-as**: no EFPU instruction is moved into a delay slot (whether the
+  coprocessor may run there isn't documented, and the filler doesn't
+  track F registers: a store of F0 hopped over the FSPLD that set it
+  before this rule).
+
+Differences from IEEE: no infinities, NaNs or denormals (overflow gives
++-FLT_MAX, underflow 0, special inputs give defaults), so tests/c's
+t_ieee is skipped for the EF. Everything else in tests/c passes on the
+simulator with -mcpu=56800ef, and tests/c/t_efpu.c exercises the EFPU
+paths (multiply-add chains, compares, conversions, spills, float structs).
+

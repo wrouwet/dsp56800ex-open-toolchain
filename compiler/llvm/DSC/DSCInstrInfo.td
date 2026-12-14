@@ -885,3 +885,108 @@ def RTI : DSCInst<(outs), (ins), "rti", [(DSCreti)]>;
 
 let hasSideEffects = 0 in
 def NOP : DSCInst<(outs), (ins), "nop", []>;
+
+//===----------------------------------------------------------------------===//
+// EFPU (DSP56800EF, -mcpu=56800ef)
+//===----------------------------------------------------------------------===//
+//
+// f32 is a legal type only with the EFPU, so none of these patterns can
+// match for the EX. Floats are loaded and stored as 32-bit integers and
+// moved with FSPLD / FSPST; arguments and results travel in A and B like
+// on the EX (DSCCallingConv.td). The EFPU never produces Inf, NaN or
+// denormals (overflow gives +-max, underflow +-0) and compares order NaN
+// bit patterns like numbers: C's float semantics hold for normal numbers.
+
+def SDT_DSCFCmp : SDTypeProfile<0, 2, [SDTCisVT<0, f32>, SDTCisVT<1, f32>]>;
+// FPCC and CCR: Z = equal (FSCMPEQ), Z = not greater (FSCMPGT), N = less
+// (FSCMPLT); V and C cleared.
+def DSCfcmpeq : SDNode<"DSCISD::FCMPEQ", SDT_DSCFCmp, [SDNPOutGlue]>;
+def DSCfcmpgt : SDNode<"DSCISD::FCMPGT", SDT_DSCFCmp, [SDNPOutGlue]>;
+def DSCfcmplt : SDNode<"DSCISD::FCMPLT", SDT_DSCFCmp, [SDNPOutGlue]>;
+
+let hasSideEffects = 0 in {
+def FPLD  : DSCInst<(outs FPR:$d), (ins ACCY:$s), "fspld\t$s,$d",
+                    [(set FPR:$d, (bitconvert (i32 ACCY:$s)))]>;
+def FPST  : DSCInst<(outs ACCY:$d), (ins FPR:$s), "fspst\t$s,$d",
+                    [(set ACCY:$d, (bitconvert FPR:$s))]>;
+def FMOV  : DSCInst<(outs FPR:$d), (ins FPR:$s), "fsfld\t$s,$d", []>;
+}
+
+class EFBin<string op, SDPatternOperator node>
+    : DSCInst<(outs FPR:$d), (ins FPR:$a, FPR:$b), op#"\t$a,$b,$d",
+              [(set FPR:$d, (node FPR:$a, FPR:$b))]>;
+class EFUn<string op, SDPatternOperator node>
+    : DSCInst<(outs FPR:$d), (ins FPR:$a), op#"\t$a,$d",
+              [(set FPR:$d, (node FPR:$a))]>;
+// Conversions: the integer side is a 32-bit pattern in an F register.
+class EFCvt<string op> : DSCInst<(outs FPR:$d), (ins FPR:$b), op#"\t$b,$d", []>;
+
+def fnabs : PatFrag<(ops node:$a), (fneg (fabs node:$a))>;
+// A product used once only, so folding it into a multiply-add is free.
+def fmul_oneuse : PatFrag<(ops node:$a, node:$b), (fmul node:$a, node:$b),
+                          [{ return N->hasOneUse(); }]>;
+
+let hasSideEffects = 0 in {
+let isCommutable = 1 in {
+def FADD : EFBin<"fsadd", fadd>;
+def FMUL : EFBin<"fsmul", fmul>;
+// The non-NaN operand when one is a NaN pattern, as fmaxnum / fminnum.
+def FMAX : EFBin<"fsmax", fmaxnum>;
+def FMIN : EFBin<"fsmin", fminnum>;
+}
+def FSUB  : EFBin<"fssub", fsub>;
+def FDIV  : EFBin<"fsdiv", fdiv>;
+def FABS  : EFUn<"fsabs", fabs>;
+def FNEG  : EFUn<"fsneg", fneg>;
+def FNABS : EFUn<"fsnabs", fnabs>;
+def FSQRT : EFUn<"fssqrt", fsqrt>;
+
+// FSMADD and friends round the product, then the sum: exactly fmul then
+// fadd/fsub. (d - a*b would be FSNMSUB, -(a*b - d), but that gives -0 where
+// C gives +0, so it isn't used.)
+let Constraints = "$acc = $d" in {
+def FMADD  : DSCInst<(outs FPR:$d), (ins FPR:$a, FPR:$b, FPR:$acc),
+                     "fsmadd\t$a,$b,$d",
+                     [(set FPR:$d, (fadd (fmul_oneuse FPR:$a, FPR:$b), FPR:$acc))]>;
+def FMSUB  : DSCInst<(outs FPR:$d), (ins FPR:$a, FPR:$b, FPR:$acc),
+                     "fsmsub\t$a,$b,$d",
+                     [(set FPR:$d, (fsub (fmul_oneuse FPR:$a, FPR:$b), FPR:$acc))]>;
+def FNMADD : DSCInst<(outs FPR:$d), (ins FPR:$a, FPR:$b, FPR:$acc),
+                     "fsnmadd\t$a,$b,$d",
+                     [(set FPR:$d, (fneg (fadd (fmul_oneuse FPR:$a, FPR:$b), FPR:$acc)))]>;
+}
+
+def FCFSI   : EFCvt<"fscfsi">;
+def FCFUI   : EFCvt<"fscfui">;
+def FCTSIZ  : EFCvt<"fsctsiz">;
+def FCTUIZ  : EFCvt<"fsctuiz">;
+}
+
+// Float constants: the bit pattern into an accumulator, then FSPLD (also
+// for constants that appear after legalization).
+def fpimm_bits : SDNodeXForm<fpimm, [{
+  return CurDAG->getTargetConstant(
+      N->getValueAPF().bitcastToAPInt().getZExtValue(), SDLoc(N), MVT::i32);
+}]>;
+def : Pat<(f32 fpimm:$c), (FPLD (MOV32ri (fpimm_bits fpimm:$c)))>;
+
+def : Pat<(f32 (sint_to_fp (i32 ACCY:$x))), (FCFSI (FPLD ACCY:$x))>;
+def : Pat<(f32 (uint_to_fp (i32 ACCY:$x))), (FCFUI (FPLD ACCY:$x))>;
+def : Pat<(i32 (fp_to_sint FPR:$f)), (FPST (FCTSIZ FPR:$f))>;
+def : Pat<(i32 (fp_to_uint FPR:$f)), (FPST (FCTUIZ FPR:$f))>;
+
+let Defs = [SR] in {
+def FCMPEQ : DSCInst<(outs), (ins FPR:$a, FPR:$b), "fscmpeq\t$a,$b",
+                     [(DSCfcmpeq FPR:$a, FPR:$b)]>;
+def FCMPGT : DSCInst<(outs), (ins FPR:$a, FPR:$b), "fscmpgt\t$a,$b",
+                     [(DSCfcmpgt FPR:$a, FPR:$b)]>;
+def FCMPLT : DSCInst<(outs), (ins FPR:$a, FPR:$b), "fscmplt\t$a,$b",
+                     [(DSCfcmplt FPR:$a, FPR:$b)]>;
+}
+
+// Spills: X:(SP-k) at the slot's low word, which is even (FSMST.L and
+// FSMLD.L use the X:(Rn+xxxx) form).
+let mayStore = 1 in
+def STFfi : DSCInst<(outs), (ins FPR:$src, memsp:$a), "fsmst.l\t$src,$a", []>;
+let mayLoad = 1 in
+def LDFfi : DSCInst<(outs FPR:$dst), (ins memsp:$a), "fsmld.l\t$a,$dst", []>;

@@ -94,11 +94,18 @@ class CPU:
     READY = {0xE2B2: 0x0061,                    # OCCS_STAT: PLL locked, PLL clock selected
              0xE083: 0xC000, 0xE093: 0xC000, 0xE0A3: 0xC000}   # QSCIn_STAT: TDRE, TIDLE
 
+    TMR0_CNTR, TMR1_HOLD = 0xE145, 0xE154      # the board's cycle counter (cascaded)
+
     def xr(self, a):
         a &= M24
         r = self.READY.get(a)
         if r is not None:
             return r
+        if a == self.TMR0_CNTR:                 # reading CNTR latches channel 1 into HOLD
+            self._hold = self.cycles >> 16 & M16
+            return self.cycles & M16
+        if a == self.TMR1_HOLD:
+            return getattr(self, "_hold", 0)
         return self.x.get(a, 0)
 
     def xw(self, a, v):
@@ -372,23 +379,39 @@ class CPU:
             raise SimError(f"P:{pc:06x}: can't decode {' '.join(f'{w:04x}' for w in words)}")
         text = insn.text
         mn, _, rest = text.partition(" ")
-        hit = (len(insn), mn.lower(), rest.strip(), insn.entry.mnemonic, insn.entry.template)
+        hit = (len(insn), mn.lower(), rest.strip(), insn.entry.mnemonic, self._cost(mn.lower(), len(insn)))
         self.cache[pc] = hit
         return hit
 
+    # Timing model (an estimate, not measured): one cycle per program word,
+    # EFPU latencies from the EF manual's timing table, and approximate
+    # costs for flow control (extra cycles when a branch is taken).
+    _FLOW = {"jsr": 5, "bsr": 5, "rts": 8, "rti": 8, "rtsd": 5, "bra": 5, "brad": 3,
+             "jmp": 5, "do": 3}
+
+    @classmethod
+    def _cost(cls, mn, words):
+        if mn.startswith("fs"):
+            return {"fsdiv": 13, "fssqrt": 15}.get(mn, 2)
+        return cls._FLOW.get(mn, words)
+
     def step(self):
         pc = self.pc
-        n, mn, ops, emn, tmpl = self.fetch(pc)
+        n, mn, ops, emn, cost = self.fetch(pc)
         self.pc = pc + n
         self.steps += 1
+        self.cycles += cost
         if self.rep:
             # REP: this instruction runs rep times in all
             count, self.rep = self.rep, 0
+            self.cycles += cost * (count - 1)
             for _ in range(count):
                 self.exec(mn, ops, pc, n)
             self.pc = pc + n
         else:
             self.exec(mn, ops, pc, n)
+            if mn[0] == "b" and self.pc != pc + n and mn not in self._FLOW:
+                self.cycles += 2                # conditional branch taken
         self._loop_end(pc, n)
 
     def _loop_end(self, pc, n):
@@ -1280,8 +1303,9 @@ class CPU:
         end = self.pc + words
         while self.pc < end:
             pc = self.pc
-            n, mn, ops, _, _ = self.fetch(pc)
+            n, mn, ops, _, cost = self.fetch(pc)
             self.pc = pc + n
+            self.cycles += cost
             self.exec(mn, ops, pc, n)
         self.pc = target
 

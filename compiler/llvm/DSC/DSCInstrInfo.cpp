@@ -44,6 +44,14 @@ void DSCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   else if (DSC::ACCRegClass.contains(DestReg) &&
            DSC::AGURegClass.contains(SrcReg))
     Opc = DSC::MOVAL;
+  else if (DSC::FPRRegClass.contains(DestReg, SrcReg))
+    Opc = DSC::FMOV;
+  else if (DSC::FPRRegClass.contains(DestReg) &&
+           DSC::ACCYRegClass.contains(SrcReg))
+    Opc = DSC::FPLD;
+  else if (DSC::ACCYRegClass.contains(DestReg) &&
+           DSC::FPRRegClass.contains(SrcReg))
+    Opc = DSC::FPST;
   else
     llvm_unreachable("Impossible reg-to-reg copy");
 
@@ -400,8 +408,10 @@ bool DSCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
 static unsigned spillOpcode(const TargetRegisterClass *RC, bool Store) {
   if (DSC::DR16RegClass.hasSubClassEq(RC))
     return Store ? DSC::ST16fi : DSC::LD16fi;
-  if (DSC::ACCRegClass.hasSubClassEq(RC) || DSC::YRRegClass.hasSubClassEq(RC))
+  if (DSC::ACCYRegClass.hasSubClassEq(RC))
     return Store ? DSC::ST32fi : DSC::LD32fi;     // move.l Y,X:(SP-k) works too
+  if (DSC::FPRRegClass.hasSubClassEq(RC))
+    return Store ? DSC::STFfi : DSC::LDFfi;
   if (DSC::AGURegClass.hasSubClassEq(RC))
     return Store ? DSC::STAfi : DSC::LDAfi;
   llvm_unreachable("Cannot spill this register class");

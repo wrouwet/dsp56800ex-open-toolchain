@@ -50,6 +50,8 @@ public:
   }
 
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+  bool isFPImmLegal(const APFloat &Imm, EVT VT,
+                    bool ForCodeSize) const override;
   SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
 
   MachineBasicBlock *

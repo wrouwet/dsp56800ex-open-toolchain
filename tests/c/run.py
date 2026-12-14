@@ -95,7 +95,8 @@ def target_build(test, name, extra_c=()):
     # (libs: runtime, only what's referenced is assembled in)
     ds = "--delay-slots=" + os.environ.get(
         "DELAY_SLOTS", "size" if {"-Os", "-Oz"} & set(TFLAGS) else "speed")
-    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), ds, "-o", image, "-l", lst,
+    cpu = ["--cpu=56800ef"] if "-mcpu=56800ef" in TFLAGS else []
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), ds] + cpu + ["-o", image, "-l", lst,
         os.path.join(TOP, "runtime", "crt0.asm")] + program +
        [x for lib in libs for x in ("-L", lib)])
     syms = {}

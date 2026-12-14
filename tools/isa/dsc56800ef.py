@@ -99,8 +99,8 @@ def _base(s):
 
 def encode(text, evaluate):
     """Encode one EFPU instruction; evaluate(expr) -> int for offsets."""
-    mn, _, rest = text.strip().partition(" ")
-    mn = mn.lower()
+    parts = text.strip().split(None, 1)
+    mn, rest = parts[0].lower(), parts[1] if len(parts) > 1 else ""
     ops = [o.strip() for o in rest.split(",")] if rest.strip() else []
     if mn in _BY_NAME:
         form, op = _BY_NAME[mn]

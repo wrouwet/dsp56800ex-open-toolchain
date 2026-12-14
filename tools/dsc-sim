@@ -38,6 +38,8 @@ def regs(c):
     d = {k: c.acc[k] & sim56800.M36 for k in sim56800.ACCS}
     d.update(X0=c.x0, Y0=c.y0, Y1=c.y1, SR=c.sr, LC=c.lc)
     d.update(c.r)
+    if c.cpu == "56800ef":
+        d.update({f"F{i}": v for i, v in enumerate(c.f)}, FPCSR=c.fpcsr)
     return d
 
 

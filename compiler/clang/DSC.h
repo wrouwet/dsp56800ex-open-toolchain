@@ -24,6 +24,10 @@ namespace clang {
 namespace targets {
 
 class LLVM_LIBRARY_VISIBILITY DSCTargetInfo : public TargetInfo {
+  // 56800ex (default) or 56800ef: the DSP56800EF core adds the EFPU, and
+  // -mcpu=56800ef makes float arithmetic use it.
+  std::string CPU;
+
 public:
   DSCTargetInfo(const llvm::Triple &Triple, const TargetOptions &)
       : TargetInfo(Triple) {
@@ -57,7 +61,25 @@ public:
     return {};
   }
 
-  bool hasFeature(StringRef Feature) const override { return Feature == "dsc"; }
+  bool hasFeature(StringRef Feature) const override {
+    return Feature == "dsc" || (Feature == "efpu" && CPU == "56800ef");
+  }
+
+  bool isValidCPUName(StringRef Name) const override {
+    return Name == "56800ex" || Name == "56800ef" || Name == "generic" ||
+           Name == "mc56f83789";
+  }
+
+  void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override {
+    Values.append({"56800ex", "56800ef"});
+  }
+
+  bool setCPU(StringRef Name) override {
+    if (!isValidCPUName(Name))
+      return false;
+    CPU = Name.str();
+    return true;
+  }
 
   ArrayRef<const char *> getGCCRegNames() const override;
 

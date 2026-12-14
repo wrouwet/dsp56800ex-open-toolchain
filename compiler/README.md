@@ -84,6 +84,15 @@ lays out the sections itself (code in P memory, data in X memory). See
   structs of chars differently from clang); globals and stack slots are
   word-aligned by MinGlobalAlign and the frame lowering instead.
 
+- `-mcpu=56800ef` compiles for the DSP56800EF: float arithmetic,
+  compares, min/max, square root, multiply-add and int conversions use
+  the floating-point unit (F0-F7) instead of soft float, and
+  `__DSP56800EF__` is defined. Floats are still passed and returned in
+  A/B, so EX and EF code link together. Assemble the output with
+  `dsc-as --cpu=56800ef`; there is no EF chip here, so it is tested on the
+  simulator (`TFLAGS=-mcpu=56800ef tests/c/run_sim.py`,
+  docs/compiler-notes.md).
+
 ## Not done yet
 
 - An ELF object format and linker; MAC/fractional multiplies for DSP

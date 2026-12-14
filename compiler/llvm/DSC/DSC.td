@@ -8,8 +8,15 @@
 
 include "llvm/Target/Target.td"
 
+// The DSP56800EF core (MC56F80xxx) adds an embedded floating-point unit:
+// F0-F7 and FPCSR, single-precision arithmetic, compares and conversions.
+def FeatureEFPU : SubtargetFeature<"efpu", "HasEFPU", "true",
+                                   "DSP56800EF floating-point unit">;
+
 def : Processor<"generic", NoItineraries, []>;
+def : Processor<"56800ex", NoItineraries, []>;
 def : Processor<"mc56f83789", NoItineraries, []>;
+def : Processor<"56800ef", NoItineraries, [FeatureEFPU]>;
 
 include "DSCRegisterInfo.td"
 include "DSCCallingConv.td"

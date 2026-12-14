@@ -25,9 +25,8 @@ static StringRef cpuOrDefault(StringRef CPU) {
 DSCSubtarget::DSCSubtarget(const Triple &TT, const std::string &CPU,
                            const std::string &FS, const TargetMachine &TM)
     : DSCGenSubtargetInfo(TT, cpuOrDefault(CPU), cpuOrDefault(CPU), FS),
-      InstrInfo(*this), FrameLowering(*this), TLInfo(TM, *this),
-      TSInfo(std::make_unique<DSCSelectionDAGInfo>()) {
-  ParseSubtargetFeatures(cpuOrDefault(CPU), cpuOrDefault(CPU), FS);
-}
+      InstrInfo(initializeSubtargetDependencies(cpuOrDefault(CPU), FS)),
+      FrameLowering(*this), TLInfo(TM, *this),
+      TSInfo(std::make_unique<DSCSelectionDAGInfo>()) {}
 
 DSCSubtarget::~DSCSubtarget() = default;

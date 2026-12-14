@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""clang -mcpu=56800ef: float C becomes EFPU instructions (and the default
+CPU keeps soft float). Needs the built compiler (../llvm-build), skipped
+otherwise. The results themselves are checked on the simulator by
+tests/c/run_sim.py with TFLAGS=-mcpu=56800ef."""
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+CLANG = os.environ.get("CLANG", os.path.expanduser("~/mc56f83000-workspace/llvm-build/bin/clang"))
+
+
+def compile_c(src, cpu="56800ef"):
+    with tempfile.TemporaryDirectory() as d:
+        c = os.path.join(d, "t.c")
+        with open(c, "w") as f:
+            f.write(src)
+        out = subprocess.run([CLANG, "--target=dsc", f"-mcpu={cpu}", "-O2", "-ffreestanding",
+                              "-S", c, "-o", "-"], check=True, capture_output=True, text=True)
+    return [ln.split(None, 1)[0] for ln in out.stdout.splitlines()
+            if ln.startswith("\t") and not ln.strip().startswith(".")]
+
+
+@unittest.skipUnless(os.path.exists(CLANG), "llvm-build not built")
+class TestEFPUCodegen(unittest.TestCase):
+    def test_arith(self):
+        ops = compile_c("float f(float a, float b, float c) { return (a + b) * c / (a - b); }")
+        for mn in ("fsadd", "fssub", "fsmul", "fsdiv"):
+            self.assertIn(mn, ops)
+        self.assertFalse(any(o == "jsr" for o in ops))
+
+    def test_multiply_add(self):
+        self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
+        self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))
+        # c - a * b is not FSNMSUB (-0 instead of +0)
+        ops = compile_c("float f(float a, float b, float c) { return c - a * b; }")
+        self.assertNotIn("fsnmsub", ops)
+
+    def test_compares_and_conversions(self):
+        ops = compile_c("int f(float a, float b) { return a < b; }")
+        self.assertIn("fscmplt", ops)
+        ops = compile_c("long f(float a) { return (long)a; } float g(long x) { return x; }")
+        self.assertIn("fsctsiz", ops)
+        self.assertIn("fscfsi", ops)
+        ops = compile_c("float f(float a, float b) { return __builtin_elementwise_maxnum(a, b)"
+                        " + __builtin_elementwise_sqrt(a); }")
+        self.assertIn("fsmax", ops)
+        self.assertIn("fssqrt", ops)
+
+    def test_ex_stays_soft_float(self):
+        ops = compile_c("float f(float a, float b) { return a * b; }", cpu="56800ex")
+        self.assertFalse(any(re.match(r"fs", o) for o in ops))
+        self.assertIn("jsr", ops)
+
+    def test_macro(self):
+        ops = compile_c("#ifdef __DSP56800EF__\nint f(void) { return 1; }\n#endif\n")
+        self.assertTrue(ops)
+
+
+if __name__ == "__main__":
+    unittest.main()

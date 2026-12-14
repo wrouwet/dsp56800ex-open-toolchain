@@ -119,6 +119,23 @@ index 9405cf012..5c147ea20 100644
  std::unique_ptr<TargetCodeGenInfo>
  createBPFTargetCodeGenInfo(CodeGenModule &CGM);
  
+diff --git a/clang/lib/Driver/ToolChains/CommonArgs.cpp b/clang/lib/Driver/ToolChains/CommonArgs.cpp
+index 08c06951c..5fdc8f17b 100644
+--- a/clang/lib/Driver/ToolChains/CommonArgs.cpp
++++ b/clang/lib/Driver/ToolChains/CommonArgs.cpp
+@@ -758,6 +758,12 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
+       return A->getValue();
+     return "";
+ 
++  case llvm::Triple::dsc:
++    // -mcpu=56800ex (default) or 56800ef (with the floating-point unit).
++    if (const Arg *A = Args.getLastArg(options::OPT_mcpu_EQ))
++      return A->getValue();
++    return "";
++
+   case llvm::Triple::m68k:
+     return m68k::getM68kTargetCPU(Args);
+ 
 diff --git a/clang/lib/Sema/SemaDeclAttr.cpp b/clang/lib/Sema/SemaDeclAttr.cpp
 index 1b272b541..828e0478f 100644
 --- a/clang/lib/Sema/SemaDeclAttr.cpp

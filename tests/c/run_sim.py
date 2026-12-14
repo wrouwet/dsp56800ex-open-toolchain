@@ -3,7 +3,8 @@
 board: host gcc vs clang --target=dsc run by tools/isa/sim56800.py.
 
 Usage: tests/c/run_sim.py [TEST.c ...] [--cpu 56800ex|56800ef] [-v]
-TFLAGS as for run.py (extra target compiler flags).
+TFLAGS as for run.py (extra target compiler flags); TFLAGS=-mcpu=56800ef
+builds for the EF core and simulates its EFPU.
 """
 import argparse
 import importlib.machinery
@@ -26,6 +27,9 @@ loader.exec_module(run)
 
 # Tests that need peripherals the simulator doesn't model (timer interrupts).
 BOARD_ONLY = {"t_irq", "t_irq2"}
+# Tests of IEEE special values (Inf, NaN, denormals), which the EF's EFPU
+# replaces with its defaults (+-max, 0): tests/test_efpu.py checks those.
+EX_ONLY = {"t_ieee"}
 
 
 def sim_results(image, syms, cpu, max_steps=200_000_000):
@@ -50,7 +54,7 @@ def sim_results(image, syms, cpu, max_steps=200_000_000):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tests", nargs="*")
-    ap.add_argument("--cpu", default="56800ex")
+    ap.add_argument("--cpu", default="56800ef" if "-mcpu=56800ef" in run.TFLAGS else "56800ex")
     ap.add_argument("-v", action="store_true")
     a = ap.parse_args()
     tests = a.tests or sorted(os.path.join(HERE, f) for f in os.listdir(HERE)
@@ -61,6 +65,9 @@ def main():
         name = os.path.basename(test)[:-2]
         if name in BOARD_ONLY and not a.tests:
             print(f"{name}: skipped (board only)")
+            continue
+        if name in EX_ONLY and a.cpu == "56800ef" and not a.tests:
+            print(f"{name}: skipped (IEEE special values: not on the EFPU)")
             continue
         t0 = time.time()
         try:
