@@ -1344,4 +1344,26 @@ typedef struct {
 int16_t mc_ctune(const mc_ctune_t *t, dsp_pi_t *pi);
 int16_t mc_ctune_asm(const mc_ctune_t *t, dsp_pi_t *pi);
 
+/* Friction identification (the friction part of TI InstaSPIN-MOTION's and
+ * the servo vendors' mechanical identification): an LMS fit of the torque
+ * a speed loop needs at steady speed, t = tc sign(w) + kb w / 2^15
+ * (Coulomb plus viscous), giving mc_mff's tc and kb. Per call with the
+ * speed w and the torque command t (iq), at constant or slowly changing
+ * speeds of both signs:
+ *   s = 1 if w > wmin, -1 if w < -wmin, else 0,
+ *   p = sat16(tc s + floor(kb w / 2^15)),  e = sat16(t - p),
+ *   s != 0: tcl = sat32(tcl + s floor(e 2^16 / 2^shc)),
+ *           kbl = sat32(kbl + floor(2 e w / 2^shb)),
+ * with tc = tcl >> 16, kb = kbl >> 16 (Q15); returns e (also stored).
+ * Inside the stiction band |w| <= wmin nothing is learnt. shc, shb
+ * 0 .. 15 (larger is slower and less noisy); start with tcl = kbl = 0.
+ * Word offsets: 0 tcl, 2 kbl (longs), 4 shc, 5 shb, 6 wmin, 7 e. */
+typedef struct {
+    int32_t tcl, kbl;
+    int16_t shc, shb;
+    frac16 wmin, e;
+} mc_fid_t;
+frac16 mc_fid(mc_fid_t *f, frac16 w, frac16 t);
+frac16 mc_fid_asm(mc_fid_t *f, frac16 w, frac16 t);
+
 #endif

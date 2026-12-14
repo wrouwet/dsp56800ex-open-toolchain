@@ -3879,3 +3879,67 @@ ctn_store:
         asr     B
         move.w  B1,X:(R3+1)             ; ki = kix >> sh
         rts
+
+; frac16 mc_fid_asm(mc_fid_t *f, frac16 w, frac16 t)
+; mc_fid_t, word offsets: 0 tcl, 2 kbl (longs), 4 shc, 5 shb, 6 wmin, 7 e.
+; s in X0 (then A1 for its sign); t waits in N.
+mc_fid_asm:
+        lsra    R2
+        move.w  Y1,N                    ; t
+        move.w  X:(R2+6),A              ; wmin
+        move.w  Y0,B                    ; w
+        move.w  #0,X0                   ; s
+        cmp     A,B
+        ble     fid_notpos
+        move.w  #1,X0
+        bra     fid_s
+fid_notpos:
+        neg     A
+        cmp     A,B
+        bge     fid_s
+        move.w  #-1,X0
+fid_s:
+        move.w  X:(R2+3),Y1             ; kb
+        mpy     Y0,Y1,A                 ; 2 kb w
+        move.w  X:(R2+1),B              ; tc 2^16
+        tst.w   X0
+        beq     fid_p
+        bgt     fid_padd
+        sub     B,A
+        bra     fid_p
+fid_padd:
+        add     B,A
+fid_p:
+        move.w  A,Y1                    ; p = sat16(tc s + floor(kb w / 2^15))
+        move.w  N,B
+        sub     Y1,B
+        move.w  B,Y1                    ; e = sat16(t - p)
+        move.w  Y1,X:(R2+7)
+        tst.w   X0
+        beq     fid_ret                 ; stiction band
+        move.w  X0,A                    ; s, for the sign below
+        move.w  Y1,B                    ; e 2^16
+        move.w  X:(R2+4),X0             ; shc
+        rep     X0
+        asr     B                       ; floor(e 2^16 / 2^shc)
+        tst     A
+        move.l  X:(R2),A
+        blt     fid_tcneg
+        add     B,A
+        bra     fid_tc
+fid_tcneg:
+        sub     B,A
+fid_tc:
+        sat     A,A
+        move.l  A10,X:(R2)              ; tcl += s floor(e 2^16 / 2^shc)
+        mpy     Y0,Y1,B                 ; 2 e w
+        move.w  X:(R2+5),X0             ; shb
+        rep     X0
+        asr     B
+        move.l  X:(R2+2),A
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R2+2)            ; kbl
+fid_ret:
+        move.w  Y1,Y0
+        rts

@@ -3332,6 +3332,65 @@ int main(void)
             sh[1] != 3 || sat >= 0 || pb.kp != 32767)
             fail = 1;
     }
+    /* fid: random states and inputs against the definition (sums at the
+     * saturation limits); then a load needing t = 0.1 sign(w) + 0.3 w
+     * with +-0.02 noise in t, speeds +-0.2 .. +-0.8 held 500 samples
+     * each, 32 sweeps (128k samples), shc 12, shb 10: tc within 2 % of
+     * 0.1, kb within 1 % of 0.3; inside the stiction band nothing
+     * changes. */
+    {
+        long bad = 0;
+        uint32_t s = 7741;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_fid_t f = {(int32_t)((uint32_t)PLCG() << 16 ^ (uint32_t)PLCG()),
+                          (int32_t)((uint32_t)PLCG() << 16 ^ (uint32_t)PLCG()), (int16_t)(PLCG() & 15),
+                          (int16_t)(PLCG() & 15), (frac16)(PLCG() & 0x7fff), 0};
+            if ((r & 7) == 3)
+                f.tcl = 2147483647 - (PLCG() & 0xffff), f.kbl = -2147483647 + (PLCG() & 0xffff);
+            if ((r & 7) == 5)
+                f.wmin = (frac16)(PLCG() & 0xff);
+            for (int n = 0; n < 100; n++) {
+                frac16 w = (frac16)PLCG(), t = (frac16)PLCG();
+                if ((n & 15) == 9)
+                    w = t = -32768;
+                int sg = w > f.wmin ? 1 : w < -f.wmin ? -1 : 0;
+                double tc = floor(f.tcl / 65536.0), kb = floor(f.kbl / 65536.0);
+                double p = fmin(32767, fmax(-32768, tc * sg + floor(kb * w / 32768)));
+                double e = fmin(32767, fmax(-32768, t - p));
+                double tcl = f.tcl, kbl = f.kbl;
+                if (sg) {
+                    tcl = fmin(2147483647.0, fmax(-2147483648.0, tcl + sg * floor(e * 65536 / ldexp(1, f.shc))));
+                    kbl = fmin(2147483647.0, fmax(-2147483648.0, kbl + floor(2 * e * w / ldexp(1, f.shb))));
+                }
+                int y = mc_fid(&f, w, t);
+                bad += y != e || f.e != e || f.tcl != tcl || f.kbl != kbl;
+            }
+        }
+        mc_fid_t f = {0, 0, 12, 10, FRAC16(0.05), 0};
+        int frozen = 1;
+        for (int sw = 0; sw < 32; sw++)
+            for (int k = 0; k < 8; k++) {
+                static const double sp[8] = {0.2, -0.6, 0.8, -0.4, 0.4, -0.8, 0.6, -0.2};
+                double w = sp[(k + sw) & 7];
+                for (int n = 0; n < 500; n++) {
+                    double t = 0.1 * (w > 0 ? 1 : -1) + 0.3 * w + 0.02 * (PLCG() / 32768.0 - 0.5);
+                    mc_fid(&f, FRAC16(w), FRAC16(t));
+                }
+            }
+        mc_fid_t g = f;
+        for (int n = 0; n < 1000; n++) {
+            frac16 w = (frac16)(PLCG() % 1638);
+            mc_fid(&g, w, (frac16)PLCG());
+        }
+        frozen = g.tcl == f.tcl && g.kbl == f.kbl;
+#undef PLCG
+        double tc = (f.tcl >> 16) / 32768.0, kb = (f.kbl >> 16) / 32768.0;
+        printf("%-14s %ld mismatches (300k random); Coulomb 0.1 + viscous 0.3 with noise, 32 sweeps of +-0.2 .. "
+               "+-0.8: tc %.4f kb %.4f; stiction band frozen: %s\n", "fid", bad, tc, kb, frozen ? "yes" : "no");
+        if (bad || fabs(tc - 0.1) > 0.002 || fabs(kb - 0.3) > 0.003 || !frozen)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

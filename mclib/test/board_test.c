@@ -1595,6 +1595,36 @@ int main(void)
         TIME(sink = ASM(mc_ctune)(&t1, &p2), ca);
     }
     row("ctune", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_fid_t fc = {(int32_t)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()),
+                           (int32_t)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15),
+                           (int16_t)(rnd() & 15), (frac16)(rnd() & 0x7fff), 0},
+                     fa;
+            if ((r & 7) == 3)
+                fc.tcl = 2147483647L - (rnd() & 0x7fff), fc.kbl = -2147483647L + (rnd() & 0x7fff);
+            if ((r & 7) == 5)
+                fc.wmin = (frac16)(rnd() & 0xff);
+            fa = fc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 w = rnd(), t = rnd();
+                if ((n & 15) == 9)
+                    w = t = -32768;
+                cmp16(mc_fid(&fc, w, t), ASM(mc_fid)(&fa, w, t));
+                cmp16(fc.e, fa.e);
+                cmp16((frac16)fc.tcl, (frac16)fa.tcl);
+                cmp16((frac16)(fc.tcl >> 16), (frac16)(fa.tcl >> 16));
+                cmp16((frac16)fc.kbl, (frac16)fa.kbl);
+                cmp16((frac16)(fc.kbl >> 16), (frac16)(fa.kbl >> 16));
+            }
+        }
+        mc_fid_t f1 = {0, 0, 12, 10, 1638, 0}, f2 = f1;
+        TIME(sink = mc_fid(&f1, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_fid)(&f2, in3[i_].a, in3[i_].b), ca);
+    }
+    row("fid", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
