@@ -393,6 +393,8 @@ class CPU:
     def _cost(cls, mn, words):
         if mn.startswith("fs"):
             return {"fsdiv": 13, "fssqrt": 15}.get(mn, 2)
+        if mn.startswith("crd"):
+            return 2
         return cls._FLOW.get(mn, words)
 
     def step(self):
@@ -443,6 +445,8 @@ class CPU:
         if h is None:
             if mn.startswith("fs"):
                 return self.efpu(mn, ops)
+            if mn.startswith("crd"):
+                return self.cordic(mn, ops)
             m = re.fullmatch(r"b(cc|cs|ne|eq|ge|lt|gt|le|hi|ls|nn|nr|hs|lo)", mn)
             if m:
                 if self.cond(m.group(1)):
@@ -1349,3 +1353,7 @@ class CPU:
     def efpu(self, mn, ops):
         import efpu
         efpu.execute(self, mn, ops)
+
+    def cordic(self, mn, ops):
+        import cordic
+        cordic.execute(self, mn, ops)

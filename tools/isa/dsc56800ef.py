@@ -24,6 +24,13 @@ Memory (32-bit .l or 16-bit .w into Fd[15:0], upper half cleared):
     fsmld.l X:(Rn+xxxx),Fd   fsmst.l Fa,X:(Rn+xxxx)  (.w too; xxxx = signed
                                                      16-bit word offset)
 
+CORDIC engine (tools/isa/cordic.py), the same upper words as fspld and
+fspst with their own operation codes:
+
+    crdpld A10,CZ   upper 0x4388+h, lower Cd[14:12] 0x023
+    crdpst CX,A10   upper 0x4398+h, lower Cs[8:6]  0x02B
+                    (CX, CY, CZ, CDC = 0 .. 3)
+
 Rn is R0-R5, N or SP. The manual labels the 16-bit offset field
 "signed_offset[16:1]" in Appendix C and "[15:1]" in table 5-8, while the
 text defines the address as the base register plus the 16-bit signed offset
@@ -59,7 +66,9 @@ BASE_REGS = ["R0", "R1", "R2", "R3", "R4", "R5", "N", "SP"]
 MODES = {0: "(Rn)+", 2: "(Rn)-", 3: "(Rn)"}     # m[1:0]; 01 is not supported
 
 MNEMONICS = set(_BY_NAME) | {"fspld", "fspst", "fssld", "fssst",
-                             "fsmld.l", "fsmld.w", "fsmst.l", "fsmst.w"}
+                             "fsmld.l", "fsmld.w", "fsmst.l", "fsmst.w",
+                             "crdpld", "crdpst"}
+CRD_REGS = ["CX", "CY", "CZ", "CDC"]
 
 
 class EFError(Exception):
@@ -92,6 +101,13 @@ def _ireg(s):
     return _INT_NUM[r]
 
 
+def _creg(s):
+    r = s.strip().upper()
+    if r not in CRD_REGS:
+        raise EFError(f"expected CX, CY, CZ or CDC, got {s!r}")
+    return CRD_REGS.index(r)
+
+
 def _base(s):
     r = s.strip().upper()
     if r not in BASE_REGS:
@@ -120,6 +136,12 @@ def encode(text, evaluate):
             a, b = map(_freg, ops)
         upper = UPPER_CMP if form == "ab" else UPPER_OP
         return [upper, d << 12 | b << 9 | a << 6 | op]
+    if mn in ("crdpld", "crdpst"):
+        if len(ops) != 2:
+            raise EFError(f"{mn}: 2 operands")
+        if mn == "crdpld":
+            return [0x4388 + _ireg(ops[0]), _creg(ops[1]) << 12 | 0x023]
+        return [0x4398 + _ireg(ops[1]), _creg(ops[0]) << 6 | 0x02B]
     if mn in ("fspld", "fssld"):
         if len(ops) != 2:
             raise EFError(f"{mn}: 2 operands")
@@ -204,6 +226,8 @@ def decode(words):
         reg = INT_REGS[up & 7]
         if lo == 0x2025:
             return f"fssld {reg},FPCSR", Entry("fssld", "hhh,FPCSR")
+        if lo & 0xCFFF == 0x0023:
+            return f"crdpld {reg},{CRD_REGS[lo >> 12 & 3]}", Entry("crdpld", "hhh,Cd")
         if lo & 0x8FFF == 0x0022:
             return f"fspld {reg},F{lo >> 12 & 7}", Entry("fspld", "hhh,Fd")
         return None
@@ -211,6 +235,8 @@ def decode(words):
         reg = INT_REGS[up & 7]
         if lo == 0x00AD:
             return f"fssst FPCSR,{reg}", Entry("fssst", "FPCSR,hhh")
+        if lo & 0xFF3F == 0x002B:
+            return f"crdpst {CRD_REGS[lo >> 6 & 3]},{reg}", Entry("crdpst", "Cs,hhh")
         if lo & 0xFE3F == 0x002A:
             return f"fspst F{lo >> 6 & 7},{reg}", Entry("fspst", "Fa,hhh")
         return None

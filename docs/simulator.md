@@ -70,6 +70,26 @@ float32 for random normal operands (+ - * / sqrt, multiply-add,
 conversions), the other modes by bracketing the exact value, and the
 special cases of each instruction.
 
+## The CORDIC model
+
+The EF's CORDIC engine (CX, CY, CZ in Q5.27, the control register CDC;
+crdpld / crdpst move them to and from A10..D10 or Y) runs when CDC is
+written with SRT, or on CZ writes with SRTZ, for MAX_ITER / 2 + 2 cycles;
+a crdpld or crdpst issued before the end waits for it. The manual gives
+the operations, scalings and gain constants but not the datapath, so
+tools/isa/cordic.py is the textbook algorithm with stated assumptions:
+32-bit wrapping registers, arithmetic right shifts, rounded angle tables
+(circular angles in units of pi, hyperbolic in radians), hyperbolic
+iterations 4 and 13 done twice and counted in MAX_ITER. With 24
+iterations those reproduce the manual's 1/Kn and 1/Ln exactly, and every
+function of its tables is within about 2^-22 of the exact value; the
+last bits of real hardware may still differ.
+
+tests/test_cordic.py covers the encodings, the functions against math
+and a program through dsc-as; tests/c/t_crdeng.c runs
+include/dsc_cordic.h (the instructions on the EF, the same algorithm in
+C elsewhere) and must give the host's bits.
+
 ## Validation
 
     make sim-test                        # tests/c on the simulator

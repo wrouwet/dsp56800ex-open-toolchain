@@ -429,6 +429,11 @@ makes f32 a legal type in the FPR class:
   latter for other targets; tests/c/t_half.c). SelectionDAG scheduling
   doesn't order arithmetic against FPCSR writes by itself, so code that
   switches rounding modes passes its results through EFPU_ORDER(x).
+- **CORDIC**: no compiler support beyond inline asm. include/dsc_cordic.h
+  has the functions of the manual's tables (sincos, atan2 with the
+  magnitude, sinh/cosh/exp, atanh, sqrt and ln) as crdpld / crdpst on the
+  EF and as the same algorithm in C elsewhere. The CORDIC registers are
+  not saved by the compiler: an interrupt handler that uses them must.
 - **dsc-as**: no EFPU instruction is moved into a delay slot (whether the
   coprocessor may run there isn't documented, and the filler doesn't
   track F registers: a store of F0 hopped over the FSPLD that set it

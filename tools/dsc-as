@@ -283,10 +283,10 @@ def _ds_info(text):
     mn, _, ops = text.replace("\t", " ").strip().partition(" ")
     if not mn or mn.startswith(".") or _DS_BAD_MN.match(mn) or re.search(r"\bP:", ops, re.I):
         return None
-    # EFPU instructions (56800ef) stay put and stop the search: their F
-    # registers aren't tracked here, and whether the coprocessor may run in
-    # a delay slot isn't documented.
-    if mn.lower().startswith("fs"):
+    # EFPU and CORDIC instructions (56800ef) stay put and stop the search:
+    # their registers aren't tracked here, and whether a coprocessor may run
+    # in a delay slot isn't documented.
+    if mn.lower().startswith(("fs", "crd")):
         return None
     # Two-stage instructions (multiplies...) need a NOP before some next
     # instructions, which after the slots run at the target or the caller,
