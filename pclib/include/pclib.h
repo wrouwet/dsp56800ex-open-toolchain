@@ -1264,4 +1264,29 @@ typedef struct {
 int16_t pc_arcdet(pc_arcdet_t *c, frac16 x);
 int16_t pc_arcdet_asm(pc_arcdet_t *c, frac16 x);
 
+/* DC injection control for grid-tied inverters (IEEE 1547 / VDE-AR-N 4105
+ * / G99 limits of about 0.5 % DC in the output current; sensor offsets and
+ * unequal switch drops cause it). x is the output current, sampled 2^m
+ * times per grid period (m 0 .. 14, sampling locked to the grid by a PLL).
+ * Per call:
+ *   acc += x;  k += 1;  k < 2^m: return u >> 16;
+ *   period end: k = 0,  dc = acc >> m (the period's mean, floor),  acc = 0,
+ *     u = clamp(u - 2 ki dc, -umax 2^16, umax 2^16)   (exact, no sat32),
+ *     |dc| > dclim: cnt = min(cnt + 1, 32767), else cnt = 0,
+ *     cnt >= ntrip: trip = 1 (latched: disconnect).
+ * Returns u >> 16, the voltage offset to add to the modulator reference.
+ * ki >= 0 (Q15, per period), 0 <= umax. Start with acc = k = u = cnt =
+ * trip = 0. Word offsets: 0 acc (long), 2 u (long), 4 m, 5 k, 6 ki,
+ * 7 umax, 8 dclim, 9 ntrip, 10 cnt, 11 trip, 12 dc. */
+typedef struct {
+    int32_t acc;
+    frac32 u;
+    int16_t m, k;
+    frac16 ki, umax, dclim;
+    int16_t ntrip, cnt, trip;
+    frac16 dc;
+} pc_dcinj_t;
+frac16 pc_dcinj(pc_dcinj_t *d, frac16 x);
+frac16 pc_dcinj_asm(pc_dcinj_t *d, frac16 x);
+
 #endif

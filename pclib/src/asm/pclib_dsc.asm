@@ -3362,3 +3362,63 @@ arc_chk:
 arc_out:
         move.w  X:(R2+13),Y0
         rts
+
+; frac16 pc_dcinj_asm(pc_dcinj_t *d, frac16 x)
+; pc_dcinj_t, word offsets: 0 acc (long), 2 u (long), 4 m, 5 k, 6 ki,
+; 7 umax, 8 dclim, 9 ntrip, 10 cnt, 11 trip, 12 dc. u - 2 ki dc is exact in
+; the 36-bit accumulator, so the clamp to +-umax 2^16 needs no sat32.
+pc_dcinj_asm:
+        lsra    R2
+        move.l  X:(R2),A
+        move.w  Y0,B
+        asr16   B,B                     ; x at bit 0
+        add     B,A
+        move.l  A10,X:(R2)              ; acc += x
+        move.w  X:(R2+5),X0
+        inc.w   X0                      ; k + 1
+        move.w  X0,X:(R2+5)
+        move.w  X:(R2+4),Y1             ; m
+        move.w  #1,B
+        rep     Y1
+        asl     B                       ; 2^m
+        cmp.w   X0,B
+        bgt     dcj_out
+        move.w  #0,X:(R2+5)             ; period end
+        rep     Y1
+        asr     A                       ; acc >> m, at bit 0
+        move.w  A0,Y0                   ; dc
+        move.w  Y0,X:(R2+12)
+        clr     A
+        move.l  A10,X:(R2)              ; acc = 0
+        move.l  X:(R2+2),A
+        move.w  X:(R2+6),X0             ; ki
+        mac     -X0,Y0,A                ; u - 2 ki dc
+        move.w  X:(R2+7),B              ; umax 2^16
+        cmp     B,A
+        tgt     B,A
+        neg     B
+        cmp     B,A
+        tlt     B,A
+        move.l  A10,X:(R2+2)
+        move.w  Y0,B
+        abs     B                       ; |dc| 2^16
+        move.w  X:(R2+8),A              ; dclim
+        move.w  X:(R2+10),Y1            ; cnt
+        cmp     A,B
+        ble     dcj_quiet
+        cmp.w   #32767,Y1
+        beq     dcj_chk
+        inc.w   Y1
+        bra     dcj_cnt
+dcj_quiet:
+        move.w  #0,Y1
+dcj_cnt:
+        move.w  Y1,X:(R2+10)
+dcj_chk:
+        move.w  X:(R2+9),B              ; ntrip
+        cmp.w   Y1,B
+        bgt     dcj_out
+        move.w  #1,X:(R2+11)
+dcj_out:
+        move.w  X:(R2+3),Y0             ; u >> 16
+        rts

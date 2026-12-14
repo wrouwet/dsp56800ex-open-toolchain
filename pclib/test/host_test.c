@@ -3509,6 +3509,75 @@ int main(void)
         if (bad || trips[0] || trips[1] || !trips[2] || when < 0 || when >= 10)
             fail = 1;
     }
+    /* dcinj: random valid states against the definition; then an
+     * inverter whose output has 1 % DC (sensor offset) plus 2 x the
+     * correction voltage, 64 samples per period, ki 0.125 (loop gain 0.25
+     * per period), limit 0.5 % for 10 periods: the DC must fall below
+     * 2 LSB without a trip; with umax too small for the offset, or ki 0,
+     * it must trip after exactly 10 periods. */
+    {
+        long bad = 0;
+        uint32_t s = 1547;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            pc_dcinj_t d = {0, 0, (int16_t)((r & 15) == 5 ? 14 : PLCG() % 6), 0, (frac16)(PLCG() & 0x7fff),
+                            (frac16)(PLCG() & 0x7fff), (frac16)PLCG(), (int16_t)(PLCG() % 10), (int16_t)(PLCG() % 20),
+                            (int16_t)(PLCG() & 1), 0};
+            d.k = (int16_t)(PLCG() % (1 << d.m));
+            if ((r & 15) == 5)
+                d.k = (int16_t)(16383 - PLCG() % 8);
+            d.acc = (int32_t)((double)d.k * (int16_t)PLCG());
+            d.u = (frac32)(((int64_t)d.umax << 16) * (int16_t)PLCG() / 32768);
+            if ((r & 7) == 3)
+                d.cnt = 32767, d.ntrip = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 x = (frac16)((r & 2) ? PLCG() : (int16_t)PLCG() >> 4);
+                if ((n & 31) == 17)
+                    x = -32768;
+                double acc = d.acc + (double)x, u = d.u;
+                int k = d.k + 1, cnt = d.cnt, trip = d.trip, dc = d.dc;
+                if (k >= 1 << d.m) {
+                    k = 0;
+                    dc = (int)floor(acc / (1 << d.m));
+                    acc = 0;
+                    u = fmin(d.umax * 65536.0, fmax(-d.umax * 65536.0, u - 2.0 * d.ki * dc));
+                    cnt = abs(dc) > d.dclim ? (cnt < 32767 ? cnt + 1 : 32767) : 0;
+                    if (cnt >= d.ntrip)
+                        trip = 1;
+                }
+                int y = pc_dcinj(&d, x);
+                bad += y != floor(u / 65536) || d.trip != trip || d.acc != acc || d.k != k || d.cnt != cnt ||
+                       d.u != u || d.dc != dc;
+            }
+        }
+#undef PLCG
+        double fin = 0;
+        int when = -1, trips[3], tper[3];
+        for (int sc = 0; sc < 3; sc++) {
+            pc_dcinj_t d = {0, 0, 6, 0, sc == 2 ? 0 : FRAC16(0.125), sc == 1 ? FRAC16(0.001) : FRAC16(0.1),
+                            FRAC16(0.005), 10, 0, 0, 0};
+            frac16 v = 0;
+            tper[sc] = -1;
+            for (int per = 0; per < 200; per++) {
+                for (int k = 0; k < 64; k++) {
+                    double i = 0.5 * sin(2 * M_PI * k / 64) + 0.01 + 2 * v / 32768.0;
+                    v = pc_dcinj(&d, FRAC16(i));
+                }
+                if (d.trip && tper[sc] < 0)
+                    tper[sc] = per + 1;
+                if (sc == 0 && when < 0 && abs(d.dc) <= FRAC16(0.0005))
+                    when = per + 1;
+            }
+            trips[sc] = d.trip;
+            if (sc == 0)
+                fin = fabs((double)d.dc);
+        }
+        printf("%-14s %ld mismatches (300k random); 1 %% DC: below 0.05 %% after %d periods, %.0f LSB after 200, "
+               "%s; umax too small: trip after %d periods; ki 0: after %d\n", "dcinj", bad, when, fin,
+               trips[0] ? "TRIP" : "no trip", tper[1], tper[2]);
+        if (bad || trips[0] || fin > 2 || when < 0 || tper[1] != 10 || tper[2] != 10)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }
