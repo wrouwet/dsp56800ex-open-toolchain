@@ -55,6 +55,24 @@ void dsp_biquad_f32_asm(dsp_biquad_f32_t *s, const float *in, float *out, int16_
 float dsp_lpf1_f32(float *y, float k, float x);
 float dsp_lpf1_f32_asm(float *y, float k, float x);
 
+/* Goertzel: the power of one frequency in a block of n samples,
+ * coef = 2 cos(2 pi k / N):  s = x + coef s1 - s2 for every sample, then
+ *   power = s1^2 + s2^2 - coef s1 s2
+ * (|X(k)|^2 of the DFT bin). */
+float dsp_goertzel_f32(const float *x, int16_t n, float coef);
+float dsp_goertzel_f32_asm(const float *x, int16_t n, float coef);
+
+/* LMS adaptive FIR: y = sum w[j] z[j] with z the input history (z[0] = x,
+ * the newest), e = d - y, then w[j] += (mu e) z[j]. Returns e. */
+typedef struct {
+    float *w;           /* taps, adapted */
+    float *z;           /* taps floats of history, zeroed by the caller */
+    int16_t taps;
+    float mu;
+} dsp_lms_f32_t;
+float dsp_lms_f32(dsp_lms_f32_t *s, float x, float d);
+float dsp_lms_f32_asm(dsp_lms_f32_t *s, float x, float d);
+
 /* PID, parallel form, with a filtered derivative and the integrator
  * clamped (anti-windup):
  *   i = clamp(ki e + i, lo, hi)
@@ -155,6 +173,19 @@ typedef struct {
 } mc_bemf_f32_t;
 float mc_bemf_f32(mc_bemf_f32_t *o);
 
+/* Sliding-mode observer in the stationary frame (sensorless FOC): a
+ * current model driven by the applied voltage and a switching term,
+ *   iest += kv (v - z) - kr iest        (kv = Ts / L, kr = R Ts / L)
+ *   z = k sat((iest - i) / phi)          (sat: clamp to -1 .. 1)
+ *   e += kf (z - e)                      (the back-EMF, low-passed)
+ * Returns the rotor angle atan2(-e.alpha, e.beta) (uncompensated for the
+ * filter's phase lag). k above the back-EMF peak, phi the boundary layer. */
+typedef struct {
+    float kv, kr, k, phi, kf;
+    f32_2ph_t iest, z, e;       /* state, zero to start */
+} mc_smo_f32_t;
+float mc_smo_f32(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i);
+
 /* MTPA for an interior PMSM: id = k - sqrt(k^2 + iq^2), k = psi / (2 (Lq - Ld)). */
 float mc_mtpa_f32(float k, float iq);
 float mc_mtpa_f32_asm(float k, float iq);
@@ -187,9 +218,11 @@ typedef struct {
     float e1, e2, e3, u1, u2, u3;
 } pc_3p3z_f32_t;
 float pc_3p3z_f32(pc_3p3z_f32_t *c, float e);
+float pc_3p3z_f32_asm(pc_3p3z_f32_t *c, float e);
 
 /* Running RMS: ms += k (x^2 - ms), returns sqrt(ms). */
 float pc_rms_f32(float *ms, float k, float x);
+float pc_rms_f32_asm(float *ms, float k, float x);
 
 /* Power factor correction current reference: iref = vpi * vin / vrms^2
  * (vpi the voltage loop's output), 0 when vrms is below vmin. */

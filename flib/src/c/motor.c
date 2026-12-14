@@ -140,3 +140,25 @@ float mc_fw_f32(mc_fw_f32_t *f, const f32_dq_t *u)
     m = dsp_sqrt_f32(m);
     return mc_pi_f32(&f->pi, f->ulim - m);
 }
+
+static float smo_axis(float *iest, float *z, float *e, const mc_smo_f32_t *o, float v, float i)
+{
+    float d = *iest - i;
+    float r = d / o->phi;
+    r = clamp_(r, -1.0f, 1.0f);
+    float zz = o->k * r;
+    float n = o->kv * (v - zz);
+    float m = o->kr * *iest;
+    *iest = *iest + n;
+    *iest = *iest - m;
+    *z = zz;
+    *e = o->kf * (zz - *e) + *e;
+    return *e;
+}
+
+float mc_smo_f32(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i)
+{
+    float ea = smo_axis(&o->iest.alpha, &o->z.alpha, &o->e.alpha, o, v->alpha, i->alpha);
+    float eb = smo_axis(&o->iest.beta, &o->z.beta, &o->e.beta, o, v->beta, i->beta);
+    return dsp_atan2_f32(-ea, eb);
+}

@@ -44,30 +44,33 @@ The EX column is measured on the board (soft float, C only).
 
 | Function | What | EF C | EF asm | EX C (soft float) |
 |---|---|---:|---:|---:|
-| `dsp_dot_f32` | dot product (16 elements) | 207 | 130 | 60608 |
-| `dsp_fir_f32` | FIR, 9 taps (per sample) | 262 | 101 | 34154 |
-| `dsp_biquad_f32` | biquad cascade, TDF-II, 2 sections (per sample) | 125 | 85 | 37577 |
-| `dsp_lpf1_f32` | first-order low-pass | 35 | 35 | 4507 |
-| `dsp_pid_f32` | PID, filtered derivative, clamped integrator | 66 | 66 | 16246 |
-| `dsp_sincos_f32` | sin and cos, error < 3e-7 | 141 | 139 | 52756 |
-| `dsp_atan2_f32` | atan2, error < 3e-7 | 223 | | 70612 |
-| `dsp_sqrt_f32` | square root (FSSQRT) | 42 | | 5880 |
-| `mc_clarke_f32` | Clarke | 38 | 38 | 4362 |
-| `mc_park_f32` | Park | 51 | 53 | 14330 |
-| `mc_park_inv_f32` | inverse Park | 51 | 53 | 14314 |
-| `mc_svm_f32` | SVM, min-max injection | 90 | 89 | 14062 |
-| `mc_pi_f32` | PI with clamped integrator | 46 | 46 | 8197 |
-| `mc_ramp_f32` | rate limiter | 49 | | 946 |
-| `mc_pll_f32` | angle-tracking PLL | 268 | | 69239 |
-| `mc_foc_f32` | FOC current step (Clarke, Park, 2 PI, circle limit, inverse Park, SVM) | 451 | | 126003 |
-| `mc_bemf_f32` | back-EMF observer in the estimated dq frame, angle error | 424 | | 120855 |
-| `mc_mtpa_f32` | MTPA for an interior PMSM | 75 | 42 | 13446 |
-| `mc_fw_f32` | field weakening by the voltage loop | 106 | 85 | 18135 |
-| `pc_2p2z_f32` | 2-pole 2-zero compensator | 70 | 70 | 18980 |
-| `pc_3p3z_f32` | 3-pole 3-zero compensator | 128 | | 26624 |
-| `pc_rms_f32` | running RMS | 78 | | 13604 |
-| `pc_pfc_iref_f32` | PFC current reference | 69 | | 28906 |
-| `pc_mppt_po_f32` | MPPT, perturb and observe | 108 | | 5109 |
+| `dsp_dot_f32` | dot product (16 elements) | 130 | 130 | 60588 |
+| `dsp_fir_f32` | FIR, 9 taps (per sample) | 226 | 105 | 34091 |
+| `dsp_biquad_f32` | biquad cascade, TDF-II, 2 sections (per sample) | 125 | 85 | 37552 |
+| `dsp_lpf1_f32` | first-order low-pass | 35 | 35 | 4471 |
+| `dsp_goertzel_f32` | Goertzel, power of one bin (per sample) | 11 | 11 | 4600 |
+| `dsp_lms_f32` | LMS adaptive FIR, 8 taps | 374 | 230 | 65235 |
+| `dsp_pid_f32` | PID, filtered derivative, clamped integrator | 66 | 66 | 16333 |
+| `dsp_sincos_f32` | sin and cos, error < 3e-7 | 141 | 139 | 52640 |
+| `dsp_atan2_f32` | atan2, error < 3e-7 | 220 |  | 70440 |
+| `dsp_sqrt_f32` | square root (FSSQRT) | 39 |  | 5880 |
+| `mc_clarke_f32` | Clarke | 38 | 38 | 4340 |
+| `mc_park_f32` | Park | 51 | 53 | 14352 |
+| `mc_park_inv_f32` | inverse Park | 51 | 53 | 14336 |
+| `mc_svm_f32` | SVM, min-max injection | 90 | 89 | 13856 |
+| `mc_pi_f32` | PI with clamped integrator | 46 | 46 | 8158 |
+| `mc_ramp_f32` | rate limiter | 45 |  | 926 |
+| `mc_pll_f32` | angle-tracking PLL | 244 |  | 69043 |
+| `mc_foc_f32` | FOC current step (Clarke, Park, 2 PI, circle limit, inverse Park, SVM) | 414 |  | 125636 |
+| `mc_bemf_f32` | back-EMF observer in the estimated dq frame, angle error | 366 |  | 121302 |
+| `mc_smo_f32` | sliding-mode observer, rotor angle | 389 |  | 148796 |
+| `mc_mtpa_f32` | MTPA for an interior PMSM | 75 | 42 | 13596 |
+| `mc_fw_f32` | field weakening by the voltage loop | 106 | 85 | 18265 |
+| `pc_2p2z_f32` | 2-pole 2-zero compensator | 70 | 70 | 18921 |
+| `pc_3p3z_f32` | 3-pole 3-zero compensator | 94 | 88 | 26575 |
+| `pc_rms_f32` | running RMS | 75 | 52 | 13581 |
+| `pc_pfc_iref_f32` | PFC current reference | 60 |  | 28957 |
+| `pc_mppt_po_f32` | MPPT, perturb and observe | 95 |  | 5085 |
 
 ## Building and testing
 
