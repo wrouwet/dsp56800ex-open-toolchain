@@ -1322,4 +1322,26 @@ typedef struct {
 int16_t mc_angchk(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w);
 int16_t mc_angchk_asm(mc_angchk_t *c, uint16_t th1, uint16_t th2, frac16 w);
 
+/* Current-loop PI tuning from identified parameters (the technique-based
+ * tuning of NXP's MCAT, ST's motor profiler and TI InstaSPIN: the PI zero
+ * cancels the R-L pole, leaving a first-order loop of bandwidth wc):
+ *   kp = L wc,  ki = R wc Ts  (per unit: voltage over current scale),
+ * here from r = R (Q15), l 2^lsh = L / Ts (Q15 times 2^lsh, lsh 0..15,
+ * e.g. mc_lid's result) and wc = wc Ts (Q15, rad per sample). Writes the
+ * kp, ki and sh of a dsp_pi_t (dsp_pi's gain k 2^sh, sh 0..3):
+ *   kpx = floor(2 l wc / 2^(16 - lsh)),  kix = floor(2 r wc / 2^16),
+ *   sh = the least of 0..3 with kpx >> sh <= 32767 (3 if none),
+ *   kp = min(kpx >> sh, 32767),  ki = kix >> sh.
+ * Returns sh, or -1 if kp saturated (a gain of 8 or more needed: lower wc
+ * or scale the loop). r, l, wc 0..32767; the integrator, limits and the
+ * rest of the dsp_pi_t are left alone. Word offsets: 0 r, 1 l, 2 lsh,
+ * 3 wc. */
+typedef struct {
+    frac16 r, l;
+    int16_t lsh;
+    frac16 wc;
+} mc_ctune_t;
+int16_t mc_ctune(const mc_ctune_t *t, dsp_pi_t *pi);
+int16_t mc_ctune_asm(const mc_ctune_t *t, dsp_pi_t *pi);
+
 #endif

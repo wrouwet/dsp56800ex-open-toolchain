@@ -47,6 +47,7 @@ mathematics.
 | `mc_catch` | catch spin (flying start): back-EMF angle and speed with the inverter off, decides spinning or standstill |
 | `mc_stall` | sensorless observer plausibility and stall detection: back-EMF amplitude against the one the estimated speed implies, leaky fault counter |
 | `mc_angchk` | position sensor plausibility (IEC 61800-5-2 style): encoder or resolver angle against a sensorless observer, mean offset (misalignment), leaky mismatch counter with latched fault, no judgement below wmin |
+| `mc_ctune` | current-loop PI tuning from identified R and L (NXP MCAT, ST motor profiler, TI InstaSPIN): kp = L wc, ki = R wc Ts so the PI zero cancels the R-L pole, written into a `dsp_pi_t` with the shift chosen for the gain, saturation reported |
 | `mc_ophase` | open-phase detection: low-passed mean absolute current of each phase against the average of the three, counter per phase, latched fault bits |
 | `mc_ipd` | initial rotor position at standstill from six voltage pulses (inductive saliency): d axis from the second harmonic of the peak currents, polarity from the first (saturation) |
 | `mc_hfi` | square-wave high-frequency injection demodulation: angle error, polarity signal, fundamental current (sensorless at standstill) |
@@ -153,6 +154,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | brake | 317 | 102 |
 | jid (per sample) | 104 | 80 |
 | angchk | 314 | 99 |
+| ctune | 152 | 121 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -221,6 +223,7 @@ the host):
 | brake | exact against the definition (200k random inputs and states); DC bus fed by a regenerating drive: held below 0.8501 (von 0.85) while the resistor is cool; with sustained regeneration the thermal image blocks the chopper after 51372 calls (the bus rises) and releases it after cooling |
 | jid | exact against the definition (200k random states, phase ends included); simulated drive with load torque, friction and +-4 LSB speed noise: J = 1000, 2000, 4000 estimated within 0.05 % |
 | angchk | exact against the definition (300k random inputs and states, counter at 32767); encoder 5 degrees off against an observer with +-3 degrees of noise, tol 20 degrees, nmax 50: no fault, offset found within 0.005 degree; frozen encoder at 200 counts per call: fault after 72 calls (23 to pass tol, then nmax); below wmin a random observer angle never faults |
+| ctune | exact against the definition (300k random parameters, the PI's other fields untouched); R 0.1 with L / Ts 4 (sh 0) and 100 (sh 3), wc Ts 0.05: a current step on a Q15 R-L plant under dsp_pi reaches 63 % in 20 samples (1 / wc Ts), no overshoot; L / Ts 1000 at wc Ts 0.1 reported as saturated |
 | zvd | exact against the definition (300 x 1000 random); step into a resonance with zeta 0.05: residual vibration 62.4 % unshaped, 0.01 % with ZV or ZVD; with the resonance 20 % off ZV 21.9 %, ZVD 7.0 % |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |

@@ -3277,6 +3277,61 @@ int main(void)
         if (bad || f0 || fabs(off) > 0.1 || when < 70 || when > 76 || slow)
             fail = 1;
     }
+    /* ctune: random parameters against the definition (pi's other
+     * fields untouched); then R 0.1, L / Ts 4 and 100, wc Ts 0.05: the
+     * gains, and a Q15 R-L plant under dsp_pi with them: a current step
+     * reaches 63 % in 1 / (wc Ts) = 20 samples (+-2) without overshoot;
+     * L / Ts 1000 at wc Ts 0.1 must report saturation. */
+    {
+        long bad = 0;
+        uint32_t s = 2207;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            mc_ctune_t t = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15),
+                            (frac16)(PLCG() & 0x7fff)};
+            if ((r & 7) == 1)
+                t.wc = (frac16)(PLCG() & 0x3ff);
+            dsp_pi_t p = {1, 2, 3, 4, 5, 6, 7};
+            int y = mc_ctune(&t, &p);
+            double kpx = floor(2.0 * t.l * t.wc / ldexp(1, 16 - t.lsh)), kix = floor(2.0 * t.r * t.wc / 65536);
+            int sh = 0;
+            while (floor(kpx / ldexp(1, sh)) > 32767 && sh < 3)
+                sh++;
+            double kp = floor(kpx / ldexp(1, sh)), ki = floor(kix / ldexp(1, sh));
+            int want = kp > 32767 ? -1 : sh;
+            bad += y != want || p.kp != fmin(kp, 32767) || p.ki != ki || p.sh != sh || p.upper != 4 ||
+                   p.lower != 5 || p.pad != 6 || p.integ != 7;
+        }
+#undef PLCG
+        int t63[2], over[2], kp[2], ki[2], sh[2];
+        for (int sc = 0; sc < 2; sc++) {
+            double lpu = sc ? 100 : 4;
+            mc_ctune_t t = {FRAC16(0.1), sc ? 25600 : 16384, sc ? 7 : 3, FRAC16(0.05)};
+            dsp_pi_t p = {0, 0, 0, 32767, -32768, 0, 0};
+            sh[sc] = mc_ctune(&t, &p);
+            kp[sc] = p.kp, ki[sc] = p.ki;
+            double i = 0, peak = 0;
+            t63[sc] = -1;
+            for (int k = 0; k < 400; k++) {
+                frac16 v = dsp_pi(&p, (frac16)(FRAC16(0.2) - FRAC16(i)));
+                i += (v / 32768.0 - 0.1 * i) / lpu;
+                peak = fmax(peak, i);
+                if (t63[sc] < 0 && i >= 0.2 * (1 - exp(-1)))
+                    t63[sc] = k + 1;
+            }
+            over[sc] = peak > 0.2 * 1.01;
+        }
+        mc_ctune_t big = {FRAC16(0.1), 31250, 15, FRAC16(0.1)};
+        dsp_pi_t pb = {0, 0, 0, 0, 0, 0, 0};
+        int sat = mc_ctune(&big, &pb);
+        printf("%-14s %ld mismatches (300k random); L/Ts 4: kp %d ki %d sh %d, 63 %% after %d samples%s; L/Ts 100: "
+               "kp %d sh %d, 63 %% after %d%s; L/Ts 1000: %s\n", "ctune", bad, kp[0], ki[0], sh[0], t63[0],
+               over[0] ? " OVERSHOOT" : "", kp[1], sh[1], t63[1], over[1] ? " OVERSHOOT" : "",
+               sat < 0 ? "saturated" : "not flagged");
+        if (bad || abs(t63[0] - 20) > 2 || abs(t63[1] - 20) > 2 || over[0] || over[1] || sh[0] != 0 ||
+            sh[1] != 3 || sat >= 0 || pb.kp != 32767)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }
