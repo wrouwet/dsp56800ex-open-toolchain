@@ -1319,4 +1319,48 @@ typedef struct {
 frac16 pc_soh(pc_soh_t *h, frac16 i, int16_t rest, frac16 s);
 frac16 pc_soh_asm(pc_soh_t *h, frac16 i, int16_t rest, frac16 s);
 
+/* Software frequency response analyzer (TI's SFRA for digital power,
+ * the loop-gain measurement of power-supply bench analysers done by the
+ * controller itself): a sine is injected at one point of the loop and
+ * two signals are correlated with it, giving one Bode point of x2 / x1
+ * (plant: x1 the control output after the injection, x2 the feedback;
+ * loop gain: x1 after, x2 before the injection, negated). Per sample,
+ * with the two signals measured in that sample:
+ *   done: return 0,
+ *   dsp_sincos(th) -> sc;  d = floor(amp sc.sin / 2^15),
+ *   cnt >= nskip: s1 = sat32(s1 + floor(2 x1 sc.sin / 2^sh)), c1 the same
+ *     with sc.cos, s2 and c2 with x2,
+ *   cnt += 1;  cnt == nskip + n: done = 1;
+ *   th += dth (wraps);  returns d (add it at the injection point).
+ * th, dth are Q15 angles (1.0 = pi: dth = 2 f / fs); nskip samples let
+ * the loop settle, n should be a whole number of periods (65536 / dth),
+ * sh >= log2(n) keeps the sums from saturating. To measure a point: set
+ * dth (and amp), th = cnt = done = 0 and the four sums 0.
+ * Word offsets: 0 th, 1 dth, 2 amp, 3 sh, 4 nskip, 5 n, 6 cnt, 7 done,
+ * 8 sc (sin, cos), 10 s1, 12 c1, 14 s2, 16 c2 (longs). */
+typedef struct {
+    frac16 th, dth, amp;
+    int16_t sh, nskip, n, cnt, done;
+    dsp_sincos_t sc;
+    frac32 s1, c1, s2, c2;
+} pc_sfra_t;
+frac16 pc_sfra(pc_sfra_t *s, frac16 x1, frac16 x2);
+frac16 pc_sfra_asm(pc_sfra_t *s, frac16 x1, frac16 x2);
+
+/* The result: x_k = a_k sin(wt + phi_k) gives (s_k, c_k) proportional to
+ * a_k (cos phi_k, sin phi_k). The four sums are scaled together by 2^k
+ * (k from -2 up, the largest |sum| brought into 2^29 .. 2^30; all zero:
+ * k = 0 and everything 0) and their upper words taken, h(v) = floor(v
+ * 2^k / 2^16); then
+ *   m_i = dsp_sqrt(2 (h(s_i)^2 + h(c_i)^2))   (|(s_i, c_i)| 2^k / 2^16),
+ *   ph  = dsp_atan2(h(c2), h(s2)) - dsp_atan2(h(c1), h(s1))   (wraps),
+ * so the gain is m2 / m1 and the phase of x2 against x1 ph (Q15, 1.0 =
+ * pi). m1, m2 < 2^14. Word offsets: 0 m1, 1 m2, 2 ph, 3 k. */
+typedef struct {
+    frac16 m1, m2, ph;
+    int16_t k;
+} pc_sfra_res_t;
+void pc_sfra_get(const pc_sfra_t *s, pc_sfra_res_t *r);
+void pc_sfra_get_asm(const pc_sfra_t *s, pc_sfra_res_t *r);
+
 #endif

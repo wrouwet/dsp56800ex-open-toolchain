@@ -3488,3 +3488,187 @@ soh_clr:
 soh_ret:
         move.w  X:(R2+7),Y0
         rts
+
+; frac16 pc_sfra_asm(pc_sfra_t *s, frac16 x1, frac16 x2)
+; pc_sfra_t, word offsets: 0 th, 1 dth, 2 amp, 3 sh, 4 nskip, 5 n, 6 cnt,
+; 7 done, 8 sc (sin, cos), 10 s1, 12 c1, 14 s2, 16 c2 (longs). x1 in N,
+; x2 in R0, the struct in R1; dsp_sincos_asm (A, B, X0, Y0, Y1) gets sc's
+; byte address in R2. A sum's store through the limiter is the sat32.
+pc_sfra_asm:
+        tfra    R2,R1
+        lsra    R1
+        move.w  X:(R1+7),B
+        tst.w   B
+        bne     sfa_off
+        move.w  Y0,N                    ; x1
+        move.w  Y1,R0                   ; x2
+        adda    #8,R2
+        adda    #8,R2                   ; &sc (bytes)
+        move.w  X:(R1),Y0               ; th
+        jsr     dsp_sincos_asm
+        move.w  X:(R1+6),A              ; cnt
+        move.w  X:(R1+4),B              ; nskip
+        cmp     B,A
+        blt     sfa_count
+        move.w  X:(R1+3),Y1             ; sh
+        move.w  N,X0                    ; x1
+        move.w  X:(R1+8),Y0             ; sin
+        mpy     X0,Y0,B
+        rep     Y1
+        asr     B
+        move.l  X:(R1+10),A
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R1+10)           ; s1
+        move.w  X:(R1+9),Y0             ; cos
+        mpy     X0,Y0,B
+        rep     Y1
+        asr     B
+        move.l  X:(R1+12),A
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R1+12)           ; c1
+        move.w  R0,X0                   ; x2
+        move.w  X:(R1+8),Y0
+        mpy     X0,Y0,B
+        rep     Y1
+        asr     B
+        move.l  X:(R1+14),A
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R1+14)           ; s2
+        move.w  X:(R1+9),Y0
+        mpy     X0,Y0,B
+        rep     Y1
+        asr     B
+        move.l  X:(R1+16),A
+        add     B,A
+        sat     A,A
+        move.l  A10,X:(R1+16)           ; c2
+sfa_count:
+        move.w  X:(R1+6),X0
+        inc.w   X0
+        move.w  X0,X:(R1+6)             ; cnt + 1
+        move.w  X:(R1+4),A
+        move.w  X:(R1+5),B
+        add     B,A                     ; nskip + n
+        cmp     X0,A
+        bne     sfa_th
+        move.w  #1,X:(R1+7)
+sfa_th:
+        move.w  X:(R1),A
+        move.w  X:(R1+1),B
+        add     B,A                     ; th + dth, wraps in A1
+        move.w  A1,X:(R1)
+        move.w  X:(R1+2),X0             ; amp
+        move.w  X:(R1+8),Y0
+        mpy     X0,Y0,A
+        move.w  A1,Y0                   ; d = amp sin >> 15
+        rts
+sfa_off:
+        move.w  #0,Y0
+        rts
+
+; void pc_sfra_get_asm(const pc_sfra_t *s, pc_sfra_res_t *r)
+; The h values go to r as scratch (0 hs1, 1 hc1, 2 hs2, 3 hc2) and are
+; replaced by m1, m2, ph, k. k in R1, a1 in N across dsp_atan2_asm (which
+; uses R0) and dsp_sqrt_asm.
+pc_sfra_get_asm:
+        lsra    R2
+        lsra    R3
+        clr     A
+        move.l  X:(R2+10),B
+        abs     B
+        cmp     B,A
+        tlt     B,A
+        move.l  X:(R2+12),B
+        abs     B
+        cmp     B,A
+        tlt     B,A
+        move.l  X:(R2+14),B
+        abs     B
+        cmp     B,A
+        tlt     B,A
+        move.l  X:(R2+16),B
+        abs     B
+        cmp     B,A
+        tlt     B,A                     ; the largest |sum|
+        tst     A
+        beq     sfg_zero
+        move.w  #0,Y1                   ; k
+        move.l  #$40000000,B
+sfg_down:
+        cmp     B,A
+        blt     sfg_up0
+        asr     A
+        dec.w   Y1
+        bra     sfg_down
+sfg_up0:
+        asr     B                       ; 2^29
+sfg_up:
+        cmp     B,A
+        bge     sfg_hs
+        asl     A
+        inc.w   Y1
+        bra     sfg_up
+sfg_hs:
+        move.w  Y1,R1                   ; k
+        move.l  X:(R2+10),A
+        jsr     sfg_h
+        move.w  A1,X:(R3)               ; hs1
+        move.l  X:(R2+12),A
+        jsr     sfg_h
+        move.w  A1,X:(R3+1)             ; hc1
+        move.l  X:(R2+14),A
+        jsr     sfg_h
+        move.w  A1,X:(R3+2)             ; hs2
+        move.l  X:(R2+16),A
+        jsr     sfg_h
+        move.w  A1,X:(R3+3)             ; hc2
+        move.w  X:(R3+1),Y0
+        move.w  X:(R3),Y1
+        jsr     dsp_atan2_asm
+        move.w  Y0,N                    ; a1
+        move.w  X:(R3+3),Y0
+        move.w  X:(R3+2),Y1
+        jsr     dsp_atan2_asm
+        move.w  Y0,A
+        move.w  N,X0
+        sub     X0,A                    ; a2 - a1, wraps in A1
+        move.w  A1,N                    ; ph
+        move.w  X:(R3),Y0
+        mpy     Y0,Y0,A
+        move.w  X:(R3+1),Y0
+        mac     Y0,Y0,A                 ; 2 (hs1^2 + hc1^2)
+        jsr     dsp_sqrt_asm
+        move.w  Y0,X:(R3)               ; m1
+        move.w  X:(R3+2),Y0
+        mpy     Y0,Y0,A
+        move.w  X:(R3+3),Y0
+        mac     Y0,Y0,A
+        jsr     dsp_sqrt_asm
+        move.w  Y0,X:(R3+1)             ; m2
+        move.w  N,X:(R3+2)              ; ph
+        move.w  R1,Y0
+        move.w  Y0,X:(R3+3)             ; k
+        rts
+sfg_zero:
+        move.w  #0,X:(R3)
+        move.w  #0,X:(R3+1)
+        move.w  #0,X:(R3+2)
+        move.w  #0,X:(R3+3)
+        rts
+; A = A 2^k (k in Y1, -2 .. 30): the upper word is then floor(v 2^k / 2^16)
+sfg_h:
+        tst.w   Y1
+        blt     sfg_hneg
+        rep     Y1
+        asl     A
+        rts
+sfg_hneg:
+        asr     A
+        cmp.w   #-1,Y1
+        beq     sfg_hret
+        asr     A
+sfg_hret:
+        rts
