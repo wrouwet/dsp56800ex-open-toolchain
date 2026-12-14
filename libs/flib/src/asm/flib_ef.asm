@@ -403,3 +403,126 @@ mc_fw_f32_asm:
         fssub   F3,F2,F3
         fspst   F3,A10                  ; e
         bra     mc_pi_f32_asm
+
+; float dsp_goertzel_f32_asm(const float *x, int16_t n, float coef)
+dsp_goertzel_f32_asm:
+        fspld   A10,F0                  ; coef
+        move.l  #0,A
+        fspld   A10,F1                  ; s1
+        fspld   A10,F2                  ; s2
+        tst.w   Y0
+        ble     .gz_end
+        lsra    R2
+        do      Y0,.gz_loop
+        fsmld.l X:(R2)+,F3              ; x
+        fsmadd  F0,F1,F3                ; s = coef s1 + x
+        fssub   F3,F2,F3                ; s = s - s2
+        fsfld   F1,F2                   ; s2 = s1
+        fsfld   F3,F1                   ; s1 = s
+.gz_loop:
+.gz_end:
+        fsmul   F1,F1,F3                ; p = s1 s1
+        fsmadd  F2,F2,F3                ; p = s2 s2 + p
+        fsmul   F0,F1,F4                ; c = coef s1
+        fsmul   F4,F2,F4
+        fssub   F3,F4,F3                ; p - c s2
+        fspst   F3,A10
+        rts
+
+; float dsp_lms_f32_asm(dsp_lms_f32_t *s, float x, float d)
+; s: w (words 0-1), z (2-3), taps (4), mu (6). The history shift runs
+; forward with the previous value in F2 (the same as C's backward copy).
+dsp_lms_f32_asm:
+        lsra    R2
+        fspld   A10,F2                  ; x: goes into z[0]
+        fspld   B10,F1                  ; d
+        move.l  X:(R2+2),R1
+        lsra    R1                      ; z
+        move.l  X:(R2),R3
+        lsra    R3                      ; w
+        move.w  X:(R2+4),Y0             ; taps
+        tfra    R1,R0
+        do      Y0,.lms_shift
+        fsmld.l X:(R0),F3
+        fsmst.l F2,X:(R0+0)
+        adda    #2,R0
+        fsfld   F3,F2
+.lms_shift:
+        move.l  #0,A
+        fspld   A10,F6                  ; y
+        tfra    R1,R0
+        tfra    R3,N
+        do      Y0,.lms_fir
+        fsmld.l X:(R3)+,F4              ; w
+        fsmld.l X:(R0)+,F5              ; z
+        fsmadd  F4,F5,F6                ; y = w z + y
+.lms_fir:
+        fssub   F1,F6,F1                ; e = d - y
+        fsmld.l X:(R2+6),F7
+        fsmul   F7,F1,F7                ; g = mu e
+        tfra    R1,R0
+        tfra    N,R3
+        do      Y0,.lms_upd
+        fsmld.l X:(R0)+,F4              ; z
+        fsmld.l X:(R3),F5               ; w
+        fsmadd  F7,F4,F5                ; w = g z + w
+        fsmst.l F5,X:(R3+0)
+        adda    #2,R3
+.lms_upd:
+        fspst   F1,A10
+        rts
+
+; float pc_3p3z_f32_asm(pc_3p3z_f32_t *c, float e)
+; c: b0..b3 a1..a3 (0..12), lo (14), hi (16), e1 e2 e3 (18..22), u1 u2 u3 (24..28)
+pc_3p3z_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; e
+        fsmld.l X:(R2+0),F1
+        fsmul   F1,F0,F2                ; u = b0 e
+        fsmld.l X:(R2+2),F1
+        fsmld.l X:(R2+18),F3            ; e1
+        fsmadd  F1,F3,F2
+        fsmld.l X:(R2+4),F1
+        fsmld.l X:(R2+20),F4            ; e2
+        fsmadd  F1,F4,F2
+        fsmld.l X:(R2+6),F1
+        fsmld.l X:(R2+22),F5            ; e3
+        fsmadd  F1,F5,F2
+        fsmld.l X:(R2+8),F1
+        fsmld.l X:(R2+24),F5            ; u1
+        fsmul   F1,F5,F6
+        fssub   F2,F6,F2                ; u - a1 u1
+        fsmld.l X:(R2+10),F1
+        fsmld.l X:(R2+26),F6            ; u2
+        fsmul   F1,F6,F7
+        fssub   F2,F7,F2                ; u - a2 u2
+        fsmld.l X:(R2+12),F1
+        fsmld.l X:(R2+28),F7            ; u3
+        fsmul   F1,F7,F7
+        fssub   F2,F7,F2                ; u - a3 u3
+        fsmld.l X:(R2+14),F1
+        fsmax   F2,F1,F2
+        fsmld.l X:(R2+16),F1
+        fsmin   F2,F1,F2                ; clamp
+        fsmst.l F4,X:(R2+22)            ; e3 = e2
+        fsmst.l F3,X:(R2+20)            ; e2 = e1
+        fsmst.l F0,X:(R2+18)            ; e1 = e
+        fsmst.l F6,X:(R2+28)            ; u3 = u2
+        fsmst.l F5,X:(R2+26)            ; u2 = u1
+        fsmst.l F2,X:(R2+24)            ; u1 = u
+        fspst   F2,A10
+        rts
+
+; float pc_rms_f32_asm(float *ms, float k, float x)
+pc_rms_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; k
+        fspld   B10,F1                  ; x
+        fsmul   F1,F1,F1                ; sq = x x
+        fsmld.l X:(R2),F2               ; ms
+        fssub   F1,F2,F1                ; d = sq - ms
+        fsmadd  F0,F1,F2                ; ms = k d + ms (>= 0)
+        fsmst.l F2,X:(R2+0)
+        fssqrt  F2,F2
+        fspst   F2,A10
+        rts

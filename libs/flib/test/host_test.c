@@ -207,6 +207,60 @@ int main(void)
         check("mppt", worst, 0, 0.25);
     }
 
+    /* Goertzel: a sine in bin 5 of 64 (amplitude 0.7, plus a sine in bin
+     * 12): power (A N / 2)^2; bin 9 (empty) next to nothing */
+    {
+        float x[64];
+        for (int k = 0; k < 64; k++)
+            x[k] = (float)(0.7 * sin(2 * M_PI * 5 * k / 64.0 + 0.3) + 0.2 * sin(2 * M_PI * 12 * k / 64.0));
+        double want = pow(0.7 * 64 / 2, 2);
+        check("goertzel", dsp_goertzel_f32(x, 64, (float)(2 * cos(2 * M_PI * 5 / 64.0))), want, want * 1e-4);
+        check("goertzel empty", dsp_goertzel_f32(x, 64, (float)(2 * cos(2 * M_PI * 9 / 64.0))), 0, want * 1e-5);
+    }
+
+    /* LMS identifies an unknown 4-tap FIR from white input */
+    {
+        static const double h[4] = {0.5, -0.3, 0.2, 0.1};
+        float w[4] = {0}, z[4] = {0};
+        double hist[4] = {0};
+        dsp_lms_f32_t l = {w, z, 4, 0.05f};
+        for (int k = 0; k < 4000; k++) {
+            double xv = urand(-1, 1);
+            for (int j = 3; j > 0; j--) hist[j] = hist[j - 1];
+            hist[0] = (float)xv;
+            double d = h[0] * hist[0] + h[1] * hist[1] + h[2] * hist[2] + h[3] * hist[3];
+            dsp_lms_f32(&l, (float)xv, (float)d);
+        }
+        for (int j = 0; j < 4; j++)
+            check("lms w", w[j], h[j], 1e-4);
+    }
+
+    /* Sliding-mode observer on a simulated PMSM (same discrete current
+     * model, back-EMF 0.25 rotating at 0.01 rad per sample): the angle
+     * follows the rotor with the filter's lag, the EMF amplitude holds. */
+    {
+        mc_smo_f32_t o = {0.05f, 0.002f, 0.5f, 0.05f, 0.1f, {0, 0}, {0, 0}, {0, 0}};
+        double ia = 0, ib = 0, th = 0, w = 0.01, E = 0.25, lagmax = 0, lagmin = 10, amp = 0;
+        for (int k = 0; k < 6000; k++) {
+            th += w;
+            double ea = -E * sin(th), eb = E * cos(th);
+            double va = 0.3 * cos(th + 0.5), vb = 0.3 * sin(th + 0.5);
+            f32_2ph_t v = {(float)va, (float)vb}, i = {(float)ia, (float)ib};
+            double a = mc_smo_f32(&o, &v, &i);
+            ia += 0.05 * (va - ea) - 0.002 * ia;
+            ib += 0.05 * (vb - eb) - 0.002 * ib;
+            if (k > 3000) {
+                double lag = remainder(th - a, 2 * M_PI);
+                lagmax = fmax(lagmax, lag), lagmin = fmin(lagmin, lag);
+                amp = hypot(o.e.alpha, o.e.beta);
+            }
+        }
+        /* first-order filter lag at w: atan(w (1 - kf) / kf) ~ 0.09 rad */
+        check("smo lag", (lagmax + lagmin) / 2, atan(0.01 * 0.9 / 0.1), 0.03);
+        check("smo lag ripple", lagmax - lagmin, 0, 0.05);
+        check("smo emf", amp, E, 0.03);
+    }
+
     printf("sincos worst %.3g, atan2 worst %.3g\n", worst_sin, worst_atan);
     printf("%s (%d failures)\n", fails ? "FAIL" : "all ok", fails);
     return fails != 0;

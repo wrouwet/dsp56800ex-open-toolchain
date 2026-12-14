@@ -287,24 +287,22 @@ int main(void)
     }
     {
         pc_3p3z_f32_t c = {0.9f, -1.2f, 0.4f, 0.05f, -1.1f, 0.15f, 0.02f, -2.0f, 2.0f,
-                           0, 0, 0, 0, 0, 0};
+                           0, 0, 0, 0, 0, 0}, ca = c;
         b0 = bad;
-        for (int16_t i = 0; i < N; i++) {
-            float u = pc_3p3z_f32(&c, xa[i]);
-            cmpf(u, u);
-        }
+        for (int16_t i = 0; i < N; i++)
+            cmpf(pc_3p3z_f32(&c, xa[i]), ASM(pc_3p3z_f32)(&ca, xa[i]));
         TIME(sink = pc_3p3z_f32(&c, xa[i_]), t);
-        row("3p3z", t, t, loop, bad - b0);
+        TIME(sink = ASM(pc_3p3z_f32)(&ca, xa[i_]), ta);
+        row("3p3z", t, ta, loop, bad - b0);
     }
     {
-        float ms = 0;
+        float ms = 0, msa = 0;
         b0 = bad;
-        for (int16_t i = 0; i < N; i++) {
-            float r = pc_rms_f32(&ms, 0.02f, xa[i]);
-            cmpf(r, r);
-        }
+        for (int16_t i = 0; i < N; i++)
+            cmpf(pc_rms_f32(&ms, 0.02f, xa[i]), ASM(pc_rms_f32)(&msa, 0.02f, xa[i]));
         TIME(sink = pc_rms_f32(&ms, 0.02f, xa[i_]), t);
-        row("rms", t, t, loop, bad - b0);
+        TIME(sink = ASM(pc_rms_f32)(&msa, 0.02f, xa[i_]), ta);
+        row("rms", t, ta, loop, bad - b0);
     }
     b0 = bad;
     for (int16_t i = 0; i < N; i++) {
@@ -360,6 +358,42 @@ int main(void)
         }
         TIME(sink = pc_mppt_po_f32(&m, xc[i_], xa[i_]), t);
         row("mppt p&o", t, t, loop, bad - b0);
+    }
+
+    b0 = bad;
+    for (int16_t n = 0; n <= N; n += 7)
+        cmpf(dsp_goertzel_f32(xa, n, 1.2f), ASM(dsp_goertzel_f32)(xa, n, 1.2f));
+    t = cycles();
+    sink = dsp_goertzel_f32(xa, N, 1.2f);
+    t = cycles() - t;
+    ta = cycles();
+    sink = ASM(dsp_goertzel_f32)(xa, N, 1.2f);
+    ta = cycles() - ta;
+    row("goertzel(/smp)", t, ta, 0, bad - b0);
+    {
+        float wc[8] = {0}, zc[8] = {0}, wa[8] = {0}, za[8] = {0};
+        dsp_lms_f32_t lc = {wc, zc, 8, 0.02f}, la = {wa, za, 8, 0.02f};
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            float d = xa[i] * 0.5f - xb[i] * 0.25f;
+            cmpf(dsp_lms_f32(&lc, xb[i], d), ASM(dsp_lms_f32)(&la, xb[i], d));
+        }
+        for (int16_t j = 0; j < 8; j++)
+            cmpf(wc[j], wa[j]);
+        TIME(sink = dsp_lms_f32(&lc, xa[i_], xb[i_]), t);
+        TIME(sink = ASM(dsp_lms_f32)(&la, xa[i_], xb[i_]), ta);
+        row("lms (8 taps)", t, ta, loop, bad - b0);
+    }
+    {
+        mc_smo_f32_t o = {0.05f, 0.002f, 0.5f, 0.05f, 0.1f, {0, 0}, {0, 0}, {0, 0}};
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            f32_2ph_t cur = {xa[i] * 0.1f, xb[i] * 0.1f};
+            float a = mc_smo_f32(&o, &v2[i], &cur);
+            cmpf(a, a);
+        }
+        TIME(sink = mc_smo_f32(&o, &v2[i_], &v2[(i_ + 1) & (N - 1)]), t);
+        row("smo", t, t, loop, bad - b0);
     }
 
     printf("total mismatches %ld\n", (long)bad);

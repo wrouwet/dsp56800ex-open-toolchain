@@ -67,3 +67,35 @@ float dsp_pid_f32(dsp_pid_f32_t *p, float e)
     u = u + d;
     return clamp_(u, p->lo, p->hi);
 }
+
+float dsp_goertzel_f32(const float *x, int16_t n, float coef)
+{
+    float s1 = 0.0f, s2 = 0.0f;
+    for (int16_t i = 0; i < n; i++) {
+        float s = coef * s1 + x[i];
+        s = s - s2;
+        s2 = s1;
+        s1 = s;
+    }
+    float p = s1 * s1;
+    p = s2 * s2 + p;
+    float c = coef * s1;
+    return p - c * s2;
+}
+
+float dsp_lms_f32(dsp_lms_f32_t *s, float x, float d)
+{
+    float *w = s->w, *z = s->z;
+    int16_t n = s->taps;
+    for (int16_t j = n - 1; j > 0; j--)
+        z[j] = z[j - 1];
+    z[0] = x;
+    float y = 0.0f;
+    for (int16_t j = 0; j < n; j++)
+        y = w[j] * z[j] + y;
+    float e = d - y;
+    float g = s->mu * e;
+    for (int16_t j = 0; j < n; j++)
+        w[j] = g * z[j] + w[j];
+    return e;
+}
