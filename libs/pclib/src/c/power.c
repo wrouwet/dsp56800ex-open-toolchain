@@ -1,8 +1,8 @@
 /* pc_pmeas, pc_pmeas_get, pc_thd, pc_droop, pc_cccv, pc_prechg, pc_lclad, pc_soc,
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
- * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj (see
- * pclib.h). */
+ * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh
+ * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
 
@@ -618,4 +618,32 @@ frac16 pc_dcinj(pc_dcinj_t *d, frac16 x)
     if (d->cnt >= d->ntrip)
         d->trip = 1;
     return (frac16)(d->u >> 16);
+}
+
+frac16 pc_soh(pc_soh_t *h, frac16 i, int16_t rest, frac16 s)
+{
+    h->q = (int32_t)((uint32_t)h->q + (uint32_t)(int32_t)i);
+    if (!rest)
+        return h->soh;
+    if (!h->valid) {
+        h->s0 = s;
+        h->valid = 1;
+        h->q = 0;
+        return h->soh;
+    }
+    int32_t ds = (int32_t)s - h->s0;
+    if ((ds < 0 ? -ds : ds) < h->dsmin)
+        return h->soh;
+    h->s0 = s;
+    int32_t qh = h->q >> h->sh;
+    qh = qh > 32767 ? 32767 : qh < -32768 ? -32768 : qh;
+    frac16 est = dsp_div((frac16)qh, (frac16)ds);
+    h->est = est;
+    if (est > 0) {
+        h->soh = (frac16)(h->soh + ((est - h->soh) >> h->kf));
+        if (h->n < 32767)
+            h->n++;
+    }
+    h->q = 0;
+    return h->soh;
 }

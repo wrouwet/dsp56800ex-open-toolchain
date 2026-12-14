@@ -831,3 +831,53 @@ pc_mppt_po_f32_asm:
         fsmst.l F4,X:(R2)
         fspst   F4,A10
         rts
+
+; float mc_smo_f32_asm(mc_smo_f32_t *o, const f32_2ph_t *v, const f32_2ph_t *i)
+; o: kv (0), kr (2), k (4), phi (6), kf (8), iest (10), z (14), e (18).
+; One axis per call of .smo_ax: R1 = o (+2 for beta), R3 = &v, R0 = &i
+; of that axis; returns e in F0, keeps F7.
+mc_smo_f32_asm:
+        lsra    R2
+        lsra    R3
+        move.l  A10,R0
+        lsra    R0
+        tfra    R2,R1
+        jsr     .smo_ax
+        fsfld   F0,F7                   ; ea
+        adda    #2,R2,R1
+        adda    #2,R3
+        adda    #2,R0
+        jsr     .smo_ax                 ; eb
+        fsneg   F7,F7
+        fspst   F7,A10                  ; y = -ea
+        fspst   F0,B10                  ; x = eb
+        jmp     dsp_atan2_f32_asm
+.smo_ax:
+        fsmld.l X:(R1+10),F0            ; iest
+        fsmld.l X:(R0),F1               ; i
+        fssub   F0,F1,F1                ; d = iest - i
+        fsmld.l X:(R2+6),F2             ; phi
+        fsdiv   F1,F2,F1                ; r = d / phi
+        move.l  #$bf800000,B
+        fspld   B10,F2                  ; -1
+        fsmax   F1,F2,F1
+        fsneg   F2,F2                   ; 1
+        fsmin   F1,F2,F1
+        fsmld.l X:(R2+4),F2             ; k
+        fsmul   F2,F1,F1                ; zz = k r
+        fsmld.l X:(R3),F2               ; v
+        fssub   F2,F1,F2                ; v - zz
+        fsmld.l X:(R2),F3               ; kv
+        fsmul   F3,F2,F2                ; n
+        fsmld.l X:(R2+2),F3             ; kr
+        fsmul   F3,F0,F3                ; m = kr iest
+        fsadd   F0,F2,F0                ; iest + n
+        fssub   F0,F3,F0                ; - m
+        fsmst.l F0,X:(R1+10)
+        fsmst.l F1,X:(R1+14)            ; z = zz
+        fsmld.l X:(R1+18),F0            ; e
+        fssub   F1,F0,F2                ; zz - e
+        fsmld.l X:(R2+8),F3             ; kf
+        fsmadd  F3,F2,F0                ; e = kf (zz - e) + e
+        fsmst.l F0,X:(R1+18)
+        rts

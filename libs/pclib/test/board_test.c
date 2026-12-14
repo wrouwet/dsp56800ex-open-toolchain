@@ -1551,6 +1551,41 @@ int main(void)
         TIME((d2.k = 63, sink = ASM(pc_dcinj)(&d2, in3[i_].a)), ca);
     }
     row("dcinj (end)", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_soh_t hc = {(int32_t)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()) >> (rnd() & 15),
+                           (int16_t)(rnd() & 15), (frac16)((uint16_t)rnd() % 4000 + 1), (int16_t)(rnd() & 15),
+                           (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 1), (frac16)(rnd() & 0x7fff),
+                           (int16_t)((uint16_t)rnd() % 20), 0},
+                     ha;
+            if ((r & 7) == 3)
+                hc.n = 32767;
+            ha = hc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 i = (r & 2) ? rnd() : (frac16)(rnd() >> 6);
+                int16_t rest = (rnd() & 3) == 0;
+                frac16 sv = (frac16)(rnd() & 0x7fff);
+                if ((n & 15) == 9)
+                    i = -32768;
+                cmp16(pc_soh(&hc, i, rest, sv), ASM(pc_soh)(&ha, i, rest, sv));
+                cmp16((frac16)hc.q, (frac16)ha.q);
+                cmp16((frac16)(hc.q >> 16), (frac16)(ha.q >> 16));
+                cmp16(hc.s0, ha.s0);
+                cmp16(hc.valid, ha.valid);
+                cmp16(hc.n, ha.n);
+                cmp16(hc.est, ha.est);
+            }
+        }
+        pc_soh_t h1 = {0, 10, 6554, 2, 29491, 1, 32767, 0, 0}, h2 = h1;
+        TIME(sink = pc_soh(&h1, in3[i_].a, 0, 0), cc);
+        TIME(sink = ASM(pc_soh)(&h2, in3[i_].a, 0, 0), ca);
+        row("soh", cc, ca, loop, bad - b0);
+        TIME((h1.q = -20000000L, h1.s0 = 29491, sink = pc_soh(&h1, 0, 1, 9830)), cc);
+        TIME((h2.q = -20000000L, h2.s0 = 29491, sink = ASM(pc_soh)(&h2, 0, 1, 9830)), ca);
+    }
+    row("soh (window)", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
