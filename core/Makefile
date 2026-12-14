@@ -1,6 +1,7 @@
 # dsp56800ex core library (math, filters, controllers, PLLs, modulation): C and 56800EX assembly (see README.md).
 #   make host-test    every function against double precision (gcc)
 #   make              build/board_test.bin for the MC56F83000-EVK
+#   make sim-test     board-test on the instruction-set simulator (no board)
 #   make board-test   run it on the board: C vs asm bit for bit, board vs
 #                     host checksum, cycles per call
 # The board build needs a built dsp56800ex-open-toolchain: by default this
@@ -55,10 +56,14 @@ board-test: build/board_test.bin build/board_test_host
 	$(PYTHON) ../tools/board_run.py $(TOOLCHAIN) build/board_test.bin build/board_test.lst \
 	    $$(build/board_test_host | sed -n 's/^checksum //p')
 
+sim-test: build/board_test.bin build/board_test_host
+	$(PYTHON) ../tools/sim_run.py $(TOOLCHAIN) build/board_test.bin build/board_test.lst \
+	    $$(build/board_test_host | sed -n 's/^checksum //p')
+
 build:
 	mkdir -p $@
 
 clean:
 	rm -rf build
 
-.PHONY: all host-test board-test clean
+.PHONY: all host-test board-test sim-test clean
