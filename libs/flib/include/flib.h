@@ -97,6 +97,17 @@ void dsp_sincos_f32_asm(float theta, f32_sincos_t *out);
 float dsp_atan2_f32(float y, float x);
 float dsp_atan2_f32_asm(float y, float x);
 
+/* The same two on the DSP56800EF's CORDIC engine (one 24-iteration run,
+ * Q5.27 inside): error below 5e-7 and 2.5e-7 relative (magnitude).
+ * The C is the engine's algorithm as the toolchain's simulator models it;
+ * the silicon's internal rounding is undocumented, so on hardware the
+ * last bits may differ. atan2: |x|, |y| below 2^125; atan2(-0, -x) = +pi;
+ * mag (if not null) = sqrt(x^2 + y^2). */
+void dsp_sincos_crd_f32(float theta, f32_sincos_t *out);
+void dsp_sincos_crd_f32_asm(float theta, f32_sincos_t *out);
+float dsp_atan2_crd_f32(float y, float x, float *mag);
+float dsp_atan2_crd_f32_asm(float y, float x, float *mag);
+
 /* Square root (FSSQRT on the EF; a correctly rounded integer method in
  * soft float otherwise), 0 for x <= 0. */
 float dsp_sqrt_f32(float x);

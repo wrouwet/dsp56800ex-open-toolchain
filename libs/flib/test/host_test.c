@@ -40,6 +40,33 @@ int main(void)
         float s = (float)urand(0, 1000);
         check("sqrt", dsp_sqrt_f32(s), sqrtf(s), 0);
     }
+    {
+        /* the CORDIC kernels */
+        double ws = 0, wa = 0, wm = 0;
+        for (int k = 0; k < 200000; k++) {
+            float th = (float)urand(-M_PI, M_PI);
+            f32_sincos_t sc;
+            dsp_sincos_crd_f32(th, &sc);
+            ws = fmax(ws, fmax(fabs(sc.sin - sin(th)), fabs(sc.cos - cos(th))));
+            check("sin crd", sc.sin, sin(th), 5e-7);
+            check("cos crd", sc.cos, cos(th), 5e-7);
+            double sc_ = ldexp(1, (int)urand(-40, 40));
+            float y = (float)(urand(-10, 10) * sc_), x = (float)(urand(-10, 10) * sc_), m;
+            float a = dsp_atan2_crd_f32(y, x, &m);
+            wa = fmax(wa, fabs(a - atan2(y, x)));
+            wm = fmax(wm, fabs(m / hypot(x, y) - 1));
+            check("atan2 crd", a, atan2(y, x), 5e-7);
+            check("mag crd", m / hypot(x, y), 1, 2.5e-7);
+        }
+        float m;
+        check("atan2 crd(0,0)", dsp_atan2_crd_f32(0, 0, &m), 0, 0);
+        check("mag crd(0,0)", m, 0, 0);
+        check("atan2 crd(0,-1)", dsp_atan2_crd_f32(0, -1, NULL), M_PI, 5e-7);
+        check("atan2 crd(-1,0)", dsp_atan2_crd_f32(-1, 0, NULL), -M_PI / 2, 5e-7);
+        check("atan2 crd(1e30,-3e30)", dsp_atan2_crd_f32(1e30f, -3e30f, &m), atan2(1e30, -3e30), 5e-7);
+        check("mag crd(1e30,-3e30)", m / hypot(1e30, 3e30), 1, 2.5e-7);
+        printf("CORDIC: sincos worst %.3g, atan2 worst %.3g, magnitude worst %.3g relative\n", ws, wa, wm);
+    }
     check("atan2(0,0)", dsp_atan2_f32(0, 0), 0, 0);
     check("atan2(0,-1)", dsp_atan2_f32(0, -1), M_PI, 3e-7);
     check("atan2(1,0)", dsp_atan2_f32(1, 0), M_PI / 2, 3e-7);

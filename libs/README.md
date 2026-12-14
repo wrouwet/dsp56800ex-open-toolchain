@@ -8,7 +8,7 @@ the way NXP's RTCESL splits its libraries:
 | [core](core) | `dsp_` | shared math, transforms, modulation, filters, controllers, ramps, PLLs |
 | [mclib](mclib) | `mc_` | motor control: sensing, observers, sensors, start-up, field weakening, identification, drives |
 | [pclib](pclib) | `pc_` | power control: PFC, DC-DC, inverters and grid, protection, MPPT, batteries, metering |
-| [flib](flib) | `dsp_`/`mc_`/`pc_` + `_f32` | single precision for the DSP56800EF (floating-point unit): filters, math, FOC, compensators |
+| [flib](flib) | `dsp_`/`mc_`/`pc_` + `_f32` | single precision for the DSP56800EF (floating-point unit): filters, math (also on the CORDIC engine), FOC, compensators |
 
 Every function exists as portable C and as hand-written 56800EX assembly
 (the `_asm` variant), and the two give the same bits. flib, the

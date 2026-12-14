@@ -881,3 +881,144 @@ mc_smo_f32_asm:
         fsmadd  F3,F2,F0                ; e = kf (zz - e) + e
         fsmst.l F0,X:(R1+18)
         rts
+
+; ---- the CORDIC engine (src/c/cordic.c) ----
+; Both write CDC last with SRTZ clear: a CZ write starts nothing.
+
+; void dsp_sincos_crd_f32_asm(float theta, f32_sincos_t *out)
+; rotate (1/Kn, 0) by theta / pi in Q5.27, folded to -1/2 .. 1/2
+dsp_sincos_crd_f32_asm:
+        lsra    R2
+        fspld   A10,F0                  ; theta
+        move.l  #$4c22f983,A
+        fspld   A10,F1                  ; 2^27 / pi
+        fsmul   F0,F1,F0
+        fsctsiz F0,F0
+        fspst   F0,B10                  ; z
+        move.l  #$04DBA76D,A
+        crdpld  A10,CX                  ; 1 / Kn
+        clr     A
+        crdpld  A10,CY
+        move.w  #0,Y1                   ; cos sign
+        move.l  #$04000000,A            ; 1/2
+        cmp.l   A,B
+        ble     .scc_notpos
+        asl     A
+        sub     B,A                     ; z = 1 - z
+        tfr     A,B
+        move.w  #1,Y1
+        bra     .scc_run
+.scc_notpos:
+        neg     A
+        cmp.l   A,B
+        bge     .scc_run
+        asl     A
+        sub     B,A                     ; z = -1 - z
+        tfr     A,B
+        move.w  #1,Y1
+.scc_run:
+        crdpld  B10,CZ
+        move.l  #$1801,A                ; rotation, 24 iterations, start
+        crdpld  A10,CDC
+        move.l  #$32000000,A
+        fspld   A10,F2                  ; 2^-27
+        crdpst  CY,A10                  ; waits for the run
+        fspld   A10,F0
+        fscfsi  F0,F0
+        fsmul   F0,F2,F0
+        crdpst  CX,A10
+        tst.w   Y1
+        beq     .scc_cos
+        neg     A
+.scc_cos:
+        fspld   A10,F1
+        fscfsi  F1,F1
+        fsmul   F1,F2,F1
+        fsmst.l F0,X:(R2+0)
+        fsmst.l F1,X:(R2+2)
+        rts
+
+; float dsp_atan2_crd_f32_asm(float y, float x, float *mag)
+; scale by a power of 2 to the larger in 0.5 .. 1, Q5.27, fold the left
+; half plane, then a vectoring run
+dsp_atan2_crd_f32_asm:
+        fspld   A10,F0                  ; y
+        fspld   B10,F1                  ; x
+        fsabs   F0,F2
+        fsabs   F1,F3
+        fsmax   F2,F3,F2
+        fspst   F2,A10
+        move.l  #$7F800000,B
+        and.l   B,A                     ; m: the larger exponent field
+        tst.l   A
+        beq     .ac_zero
+        move.l  #$7E800000,B
+        sub     A,B
+        fspld   B10,F2                  ; s = 2^(126 - e)
+        move.l  #$00800000,B
+        add     B,A
+        fspld   A10,F7                  ; 1 / s
+        move.l  #$4d000000,A
+        fspld   A10,F3                  ; 2^27
+        fsmul   F0,F2,F0
+        fsmul   F1,F2,F1
+        fsmul   F0,F3,F0
+        fsmul   F1,F3,F1
+        fsctsiz F0,F0
+        fsctsiz F1,F1
+        fspst   F0,B10                  ; cy
+        fspst   F1,A10                  ; cx
+        crdpld  B10,CY
+        move.w  #0,Y1                   ; right half plane
+        tst.l   A
+        bge     .ac_right
+        neg     A                       ; atan2(y, -x) = +-pi - atan2(y, x)
+        move.w  #1,Y1
+        tst.l   B
+        bge     .ac_right
+        move.w  #-1,Y1
+.ac_right:
+        crdpld  A10,CX
+        clr     A
+        crdpld  A10,CZ
+        move.l  #$3801,A                ; vectoring, 24 iterations, start
+        crdpld  A10,CDC
+        move.l  #$32c90fdb,A
+        fspld   A10,F5                  ; pi / 2^27
+        crdpst  CZ,A10                  ; waits for the run
+        tst.w   Y1
+        beq     .ac_angle
+        neg     A
+        move.l  #$08000000,B
+        tst.w   Y1
+        bgt     .ac_add
+        neg     B
+.ac_add:
+        add     B,A
+.ac_angle:
+        fspld   A10,F0
+        fscfsi  F0,F0
+        fsmul   F0,F5,F0
+        move.l  R2,B
+        tst.l   B
+        beq     .ac_ret
+        lsra    R2
+        crdpst  CX,B10
+        fspld   B10,F1
+        fscfsi  F1,F1
+        move.l  #$319b74ee,B
+        fspld   B10,F2                  ; 1 / (Kn 2^27)
+        fsmul   F1,F2,F1
+        fsmul   F1,F7,F1
+        fsmst.l F1,X:(R2+0)
+.ac_ret:
+        fspst   F0,A10
+        rts
+.ac_zero:
+        move.l  R2,B                    ; A = 0: the result and *mag
+        tst.l   B
+        beq     .ac_ret0
+        lsra    R2
+        move.l  A10,X:(R2)
+.ac_ret0:
+        rts

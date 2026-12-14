@@ -53,6 +53,8 @@ The EX column is measured on the board (soft float, C only).
 | `dsp_pid_f32` | PID, filtered derivative, clamped integrator | 66 | 66 | 16333 |
 | `dsp_sincos_f32` | sin and cos, error < 3e-7 | 141 | 139 | 52640 |
 | `dsp_atan2_f32` | atan2, error < 3e-7 | 220 | 173 | 70539 |
+| `dsp_sincos_crd_f32` | sin and cos on the CORDIC engine, error < 5e-7 | 1062 | 96 | 11485 |
+| `dsp_atan2_crd_f32` | atan2 and magnitude on the CORDIC engine, error < 5e-7 | 1258 | 142 | 22911 |
 | `dsp_sqrt_f32` | square root (FSSQRT) | 39 |  | 5880 |
 | `mc_clarke_f32` | Clarke | 38 | 38 | 4340 |
 | `mc_park_f32` | Park | 51 | 53 | 14352 |
@@ -71,6 +73,15 @@ The EX column is measured on the board (soft float, C only).
 | `pc_rms_f32` | running RMS | 75 | 52 | 13581 |
 | `pc_pfc_iref_f32` | PFC current reference | 60 |  | 28957 |
 | `pc_mppt_po_f32` | MPPT, perturb and observe | 96 | 82 | 5109 |
+
+The `_crd` kernels use the EF's CORDIC engine (one 24-iteration run in
+Q5.27). Their C is the engine's algorithm in integer arithmetic, as the
+toolchain's simulator models it, so the C and the assembly agree bit for
+bit on the simulator; the engine's internal rounding isn't documented,
+so on EF silicon the asm's last bits may differ from the C. The C has a
+use of its own on the EX: integer only, it is 4.6 times faster than the
+soft-float polynomial sin/cos. atan2 also returns the magnitude
+sqrt(x^2 + y^2), which an observer would otherwise get from FSSQRT.
 
 Without an asm entry: sqrt is one FSSQRT already; the ramp, the PFC
 reference and the FOC step compile to EFPU code that hand-writing
