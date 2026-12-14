@@ -73,6 +73,7 @@ The EX column is measured on the board (soft float, C only).
 | `pc_rms_f32` | running RMS | 75 | 52 | 13581 |
 | `pc_pfc_iref_f32` | PFC current reference | 60 |  | 28957 |
 | `pc_mppt_po_f32` | MPPT, perturb and observe | 96 | 82 | 5109 |
+| `pc_sfra_f32` | frequency response analyzer, per sample (rotating phasor, no sine evaluation) | 119 |  | 48166 |
 
 The `_crd` kernels use the EF's CORDIC engine (one 24-iteration run in
 Q5.27). Their C is the engine's algorithm in integer arithmetic, as the
@@ -84,7 +85,7 @@ soft-float polynomial sin/cos. atan2 also returns the magnitude
 sqrt(x^2 + y^2), which an observer would otherwise get from FSSQRT.
 
 Without an asm entry: sqrt is one FSSQRT already; the ramp, the PFC
-reference and the FOC step compile to EFPU code that hand-writing
+reference, the frequency response analyzer and the FOC step compile to EFPU code that hand-writing
 doesn't beat (the FOC step is built from the other kernels).
 
 ## Building and testing

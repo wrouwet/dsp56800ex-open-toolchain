@@ -254,4 +254,31 @@ typedef struct {
 float pc_mppt_po_f32(pc_mppt_f32_t *m, float v, float i);
 float pc_mppt_po_f32_asm(pc_mppt_f32_t *m, float v, float i);
 
+/* Software frequency response analyzer (pclib's pc_sfra in float): a
+ * sine is injected and two loop signals are correlated with it, for one
+ * Bode point of x2 / x1. The sine is a rotating phasor (c, s), turned by
+ * (dc, ds) = (cos w, sin w) each sample and pulled back to radius 1, so
+ * there is no table and no polynomial:
+ *   done: return 0,
+ *   d = amp s,
+ *   cnt >= nskip: s1 = x1 s + s1, c1 = x1 c + c1, s2 = x2 s + s2,
+ *                 c2 = x2 c + c2,
+ *   cnt += 1;  cnt == nskip + n: done = 1,
+ *   cn = c dc - s ds,  sn = s dc + c ds,  r = cn cn + sn sn,
+ *   g = 1.5 - 0.5 r,  c = cn g,  s = sn g;   returns d.
+ * Each * and + rounds once (in this order). pc_sfra_f32_start sets up a
+ * point (w in rad per sample, 0 < w < pi); n should cover whole periods;
+ * nskip + n <= 32767. pc_sfra_f32_get gives gain |X2| / |X1| and the
+ * phase of x2 against x1 in -pi .. pi (0, 0 if x1 had no response).
+ * C only: the compiler's EFPU code is as short as hand-written. */
+typedef struct {
+    float c, s, dc, ds, amp;
+    float s1, c1, s2, c2;
+    int16_t nskip, n, cnt, done;
+} pc_sfra_f32_t;
+typedef struct { float gain, phase; } pc_sfra_f32_res_t;
+void pc_sfra_f32_start(pc_sfra_f32_t *f, float w, float amp, int16_t nskip, int16_t n);
+float pc_sfra_f32(pc_sfra_f32_t *f, float x1, float x2);
+void pc_sfra_f32_get(const pc_sfra_f32_t *f, pc_sfra_f32_res_t *r);
+
 #endif

@@ -1,4 +1,5 @@
 /* flib against double precision on the host. */
+#include <complex.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +71,45 @@ int main(void)
     check("atan2(0,0)", dsp_atan2_f32(0, 0), 0, 0);
     check("atan2(0,-1)", dsp_atan2_f32(0, -1), M_PI, 3e-7);
     check("atan2(1,0)", dsp_atan2_f32(1, 0), M_PI / 2, 3e-7);
+
+    {
+        /* sfra: a first-order low-pass y = 0.9 y + 0.1 u, u = injection +
+         * 0.05 noise, y read with 0.02 noise, at 6 frequencies (fs/512 ..
+         * fs/16), 4 periods of settling and 8192 samples: gain within
+         * 0.3 %, phase within 0.2 degree; the phasor's radius stays within
+         * 1e-6 of 1 over 100k samples */
+        double wg = 0, wp = 0, rad = 0;
+        for (int fi = 0; fi < 6; fi++) {
+            double w = 2 * M_PI / (512 >> fi);
+            pc_sfra_f32_t f;
+            pc_sfra_f32_start(&f, (float)w, 0.2f, (int16_t)(4 * (512 >> fi)), 8192);
+            double yv = 0;
+            float d = 0;
+            while (!f.done) {
+                double u = d + 0.05 * (urand(0, 1) - 0.5);
+                yv = 0.9 * yv + 0.1 * u;
+                double yn = yv + 0.02 * (urand(0, 1) - 0.5);
+                d = pc_sfra_f32(&f, (float)u, (float)yn);
+            }
+            pc_sfra_f32_res_t res;
+            pc_sfra_f32_get(&f, &res);
+            double complex z = cexp(I * w), H = 0.1 * z / (z - 0.9);
+            wg = fmax(wg, fabs(res.gain / cabs(H) - 1));
+            wp = fmax(wp, fabs(res.phase - carg(H)) * 180 / M_PI);
+        }
+        pc_sfra_f32_t f;
+        pc_sfra_f32_start(&f, 0.0123f, 1.0f, 0, 32767);
+        for (int k = 0; k < 100000; k++) {
+            if (f.done)
+                f.cnt = f.done = 0;
+            pc_sfra_f32(&f, 0, 0);
+            rad = fmax(rad, fabs(hypot(f.c, f.s) - 1));
+        }
+        check("sfra gain", wg, 0, 0.003);
+        check("sfra phase (deg)", wp, 0, 0.2);
+        check("sfra radius", rad, 0, 1e-6);
+        printf("sfra gain within %.3f %%, phase within %.3f deg; phasor radius within %.2g\n", wg * 100, wp, rad);
+    }
 
     /* filters against double */
     float x[64], y[64], h[7] = {0.05f, -0.1f, 0.3f, 0.5f, 0.3f, -0.1f, 0.05f}, z[6] = {0};
