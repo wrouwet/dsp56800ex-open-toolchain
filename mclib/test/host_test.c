@@ -206,6 +206,37 @@ int main(void)
             fail = 1;
     }
 
+    /* sin/cos encoder: tracks with offset and gain errors (corrected by the
+     * calibration), the counter's edges early or late by up to a fifth of a
+     * quadrant; interpolated position against the true one (atan2's error,
+     * a few LSB of the period), count always consistent, signal loss. */
+    {
+        double worst = 0;
+        int cbad = 0, fbad = 0;
+        mc_sinenc_t e = {FRAC16(0.05), FRAC16(-0.03), (frac16)(16384 / 0.8), (frac16)(16384 / 0.9),
+                         FRAC16(0.1), 0, 0, 0};
+        for (int k = 0; k < 200000; k++) {
+            double turns = k * 0.0137 - 300.0;          /* signal periods, both signs of count */
+            double ph = 2 * M_PI * turns;
+            frac16 s = FRAC16(0.8 * 0.6 * sin(ph) + 0.05), c = FRAC16(0.9 * 0.6 * cos(ph) - 0.03);
+            double qpos = turns * 4 + 0.2 * sin(k * 0.7);       /* counter, jittered edges */
+            uint16_t cnt = (uint16_t)(int64_t)floor(qpos + 4096);
+            if (mc_sinenc(&e, s, c, cnt))
+                fbad++;
+            double got = (e.cnt >> 2) + (uint16_t)e.phi / 65536.0;
+            double want = fmod(turns + 1024, 16384);
+            worst = fmax(worst, fabs(remainder(got - want, 16384)) * 65536);
+            if (((uint16_t)e.phi >> 14) != (e.cnt & 3))
+                cbad++;
+        }
+        mc_sinenc(&e, FRAC16(0.05), FRAC16(-0.03), 0);          /* both tracks at their offsets */
+        int ok = mc_sinenc(&e, FRAC16(0.05), FRAC16(0.5), 0) == 0;    /* amplitude^2 0.35 > 0.1 */
+        printf("%-14s position within %.1f LSB of a period (1/65536), count/angle mismatches %d, "
+               "false faults %d\n", "sinenc", worst, cbad, fbad);
+        if (worst > 8 || cbad || fbad || mc_sinenc(&e, FRAC16(0.05), FRAC16(-0.03), 0) != 1 || !ok)
+            fail = 1;
+    }
+
     /* I2t: heating against a double first-order model (random currents and
      * steps, three time constants); trip time at 1.5x nominal against
      * tau ln(I^2 / (I^2 - lim)); hysteresis. */

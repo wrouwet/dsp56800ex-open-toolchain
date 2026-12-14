@@ -454,6 +454,21 @@ int main(void)
 
     b0 = bad;
     {
+        mc_sinenc_t ec = {FRAC16(0.05), FRAC16(-0.03), 20480, 18204, FRAC16(0.1), 0, 0, 0}, ea = ec;
+        for (int16_t i = 0; i < N; i++) {
+            uint16_t cnt = (uint16_t)(in3[i].c >> 4);
+            cmp16(mc_sinenc(&ec, in3[i].a, in3[i].b, cnt), ASM(mc_sinenc)(&ea, in3[i].a, in3[i].b, cnt));
+            cmp16((frac16)ec.cnt, (frac16)ea.cnt);
+            cmp16(ec.phi, ea.phi);
+            cmp16(ec.amp2, ea.amp2);
+        }
+        TIME(sink = mc_sinenc(&ec, in3[i_].a, in3[i_].b, (uint16_t)i_), cc);
+        TIME(sink = ASM(mc_sinenc)(&ea, in3[i_].a, in3[i_].b, (uint16_t)i_), ca);
+    }
+    row("sinenc", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
         /* random phases around random neutrals, several blank / tmax, then
          * 33000 samples without crossings (saturating counters) */
         mc_bldc_t lc = {0, 0, 0, 0, 40, 2, 9}, la = lc;
