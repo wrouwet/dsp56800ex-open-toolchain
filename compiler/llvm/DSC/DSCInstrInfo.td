@@ -517,9 +517,14 @@ def TFRA  : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src), "tfra\t$src,$dst", []>;
 // Moves between the data ALU and the AGU.
 def MOVLA : DSCInst<(outs AGU:$dst), (ins ACC:$src), "move.l\t$src,$dst", []>;
 def MOVAL : DSCInst<(outs ACCf:$dst), (ins AGU:$src), "move.l\t$src,$dst", []>;
-// Byte address <-> word address.
+// Byte address <-> word address. The shift right is ASRA, arithmetic: loop
+// strength reduction can step a pointer below its object (even below
+// address 0, wrapping to 24 bits), and only an arithmetic shift keeps such
+// an intermediate pointer's word address right (LSRA made X:(Rn+d) miss,
+// tests/c/t_efpu.c at -Os). Valid pointers are below 2^23, where the two
+// agree.
 let Constraints = "$src = $dst" in
-def LSRA  : DSCInst<(outs AGU:$dst), (ins AGU:$src), "lsra\t$dst", []>;
+def LSRA  : DSCInst<(outs AGU:$dst), (ins AGU:$src), "asra\t$dst", []>;
 def ASLA  : DSCInst<(outs AGU:$dst), (ins AGUSP:$src), "asla\t$src,$dst", []>;
 def ADDAri : DSCInst<(outs AGUSP:$dst), (ins AGUSP:$src, imm32:$imm),
                      "adda\t$imm,$src,$dst", []>;

@@ -292,13 +292,29 @@ bool DSCHWLoops::tryLoop(MachineLoop *L) {
   }
   if (LoopR != Inc->getOperand(0).getReg())
     return false;
-  int64_t Init;
-  if (!constantOf(InitR, Init))
-    return false;
+  int64_t Init = 0;
+  // A down-counter from n (a 16-bit value, sign- or zero-extended), tested
+  // for zero after each decrement: the count is n itself (the loop is only
+  // entered with n >= 1, as rotated loops are guarded).
+  Register DownCount;
+  if (!constantOf(InitR, Init)) {
+    MachineInstr *IDef = InitR.isVirtual() ? MRI->getVRegDef(InitR) : nullptr;
+    while (IDef && IDef->isCopy() && IDef->getOperand(1).getReg().isVirtual())
+      IDef = MRI->getVRegDef(IDef->getOperand(1).getReg());
+    if (Bound || K != 0 || Step != -1 || !OnNext || !IDef ||
+        (IDef->getOpcode() != DSC::SEXT16 && IDef->getOpcode() != DSC::ZEXT16))
+      return false;
+    DownCount = IDef->getOperand(1).getReg();
+    if (!DownCount.isVirtual())
+      return false;
+  }
 
   DebugLoc DL = Cmp->getDebugLoc();
   Register Count;
-  if (!Bound) {
+  if (DownCount) {
+    Count = DownCount;
+    MRI->constrainRegClass(Count, &DSC::DR16RegClass);
+  } else if (!Bound) {
     if ((K - Init) % Step)
       return false;
     int64_t N = (K - Init) / Step + (OnNext ? 0 : 1);

@@ -545,13 +545,13 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10, ram=frozenset()):
         rpc = P_RAM + layout.symbols()["__ramtext_x"]     # the other location counter
         ram_base, ram_end, in_ram = rpc, rpc, False
         loc = None                      # current .loc: (path, file, line, is_stmt)
-        prev = None                     # previous instruction, for hazards
+        prev = prev2 = None             # previous two instructions, for hazards
         for ln in lines:
             text = ln.text.strip()
             if (section == "text" and ln.path in ram) != in_ram:
                 pc, rpc = rpc, pc       # switch between flash and RAM code
                 in_ram = not in_ram
-                prev = None
+                prev = prev2 = None
             ln.addr = pc
             ln.xaddr = None
             ln.words = []
@@ -666,7 +666,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10, ram=frozenset()):
             if low in (".p2align", ".align", ".balign"):
                 continue                        # P memory is word-addressed
             if text.lower().startswith((".org", ".word", ".asciz")):
-                prev = None
+                prev = prev2 = None
             m = re.match(r"^([A-Za-z_][\w.]*)\s*=\s*(.+)$", text) or \
                 re.match(r"^\.equ\s+([A-Za-z_][\w.]*)\s*,\s*(.+)$", text, re.I)
             if m:
@@ -705,7 +705,8 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10, ram=frozenset()):
                     "doesn't work on the chip (reads 0 / writes nothing); go through an "
                     "address register with TFRA")
             cur = (mn.upper(), ops.strip())
-            ln.nops = hazards.nops_between(prev, cur) if hazard_nops else 0
+            ln.nops = hazards.nops_between(prev, cur, prev2) if hazard_nops else 0
+            prev2 = prev if not ln.nops else ("NOP", "")
             prev = cur
             pc += ln.nops
             try:
@@ -733,7 +734,7 @@ def assemble(lines, defines, hazard_nops=True, xbase=0x10, ram=frozenset()):
                     ln.words += [0xE700] * k
                     ln.nops += k
                     pc += k
-                    prev = ("NOP", "")
+                    prev2, prev = prev, ("NOP", "")
             ln.loc = loc
             pc += n
             text_end, ram_end = (text_end, max(ram_end, pc)) if in_ram else (max(text_end, pc), ram_end)

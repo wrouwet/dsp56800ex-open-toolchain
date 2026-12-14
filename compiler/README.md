@@ -38,7 +38,7 @@ lays out the sections itself (code in P memory, data in X memory). See
   bits (24 used).
 - **All data pointers are byte addresses.** Byte accesses use the `.BP`
   instructions directly; word and long accesses shift the pointer right once
-  (`lsra`). Globals are accessed by absolute address and frame slots via
+  (`asra`). Globals are accessed by absolute address and frame slots via
   `X:(SP-k)`, so neither needs the shift.
 - In the assembly, data labels are word addresses (like everywhere in
   dsc-as); the compiler writes a byte pointer to a global as `sym*2`.

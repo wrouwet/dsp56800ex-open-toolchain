@@ -25,8 +25,17 @@ unnecessary):
                            word past its target, and a MOVE to or from P
                            memory does nothing.
 
-nops_between(prev, cur) returns how many NOPs go between two instructions,
-given as (mnemonic, operand text) pairs.
+  Bcc/BRSET/BRCLR -> DO/DOSLC within two instructions
+                           2 NOPs right after, 1 with one instruction
+                           between. Measured on the MC56F83789 (docs/
+                           hardware-findings.md 13): a DO that is the first
+                           or second instruction after a not-taken Bcc skips
+                           its body and leaves LF set; with two instructions
+                           (NOPs too) between, it loops.
+
+nops_between(prev, cur, prev2) returns how many NOPs go between two
+instructions, given as (mnemonic, operand text) pairs; prev2 is the
+instruction before prev (or None).
 """
 import re
 
@@ -88,7 +97,7 @@ def _writes(mn, ops, reg):
 _PCREL_BRANCH = re.compile(r"(BRA|BRAD|BSR|B(CC|CS|NE|EQ|GE|LT|GT|LE|HI|LS|NN|NR))")
 
 
-def nops_between(prev, cur):
+def nops_between(prev, cur, prev2=None):
     if prev is None:
         pm = po = None
     else:
@@ -102,6 +111,11 @@ def nops_between(prev, cur):
     if _is_cond_branch(pm) and not pm.startswith("J") and \
             (_PCREL_BRANCH.fullmatch(cm) or "P:" in co.upper()):
         n = max(n, 1)
+    if cm in ("DO", "DOSLC"):
+        if _is_cond_branch(pm) and not pm.startswith("J"):
+            n = max(n, 2)
+        elif prev2 is not None and _is_cond_branch(prev2[0]) and not prev2[0].startswith("J"):
+            n = max(n, 1)
     if pm in TWO_STAGE and cm in TWO_STAGE:
         d = _dest(pm, po)
         if d and any(_overlap(d, s) for s in _mul_sources(cm, co)):

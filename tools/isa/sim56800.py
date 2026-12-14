@@ -596,6 +596,10 @@ class CPU:
     def i_lsra(self, ops):
         self.r[ops.upper()] >>= 1
 
+    def i_asra(self, ops):
+        r = ops.upper()
+        self.r[r] = (s24(self.r[r]) >> 1) & M24
+
     # arithmetic on accumulators / registers
     def _dst_is_acc(self, d):
         return d.upper() in ACCS

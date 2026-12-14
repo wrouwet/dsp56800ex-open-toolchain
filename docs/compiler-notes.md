@@ -10,7 +10,9 @@
   - byte address = word address << 1, bit 0 selects the byte (0 = low byte,
     little-endian), used by the `.BP` instructions (MOVE.BP, MOVEU.BP, ...).
     Byte pointers reach the lower 2^23 words only, never P space.
-  - Conversion: `ASLA` (word to byte), `LSRA` (byte to word).
+  - Conversion: `ASLA` (word to byte), `ASRA` (byte to word; arithmetic,
+    so a pointer stepped below its object, even below 0 by loop strength
+    reduction, still converts right; LSRA, logical, did not).
 - Long words: even word address, low word first. Through SP the effective
   address is the odd (upper) word. Misaligned long accesses trap.
   *(manual 3.4.5.4, 3.5.3)*
@@ -331,8 +333,11 @@ README.md has the cycle counts):
   accumulator are single instructions. Every pair of FF1 registers encodes
   (manual, table A-8).
 - **DSCHWLoops**: an innermost single-block loop without calls, whose
-  counter has a computable trip count (a constant, or a sign-extended
-  16-bit bound with init 0 and step 2^k), becomes `DO count,END`. Before
+  counter has a computable trip count (a constant, a sign-extended
+  16-bit bound with init 0 and step 2^k, or a down-counter from a sign- or
+  zero-extended 16-bit n tested for zero after each decrement, the shape
+  loop strength reduction gives `for (i = 0; i < n; i++)`), becomes
+  `DO count,END`. Before
   register allocation the preheader gets DOSETUP (a terminator, so copies
   at the end of the block come before it) and the loop ends with DOEND.
   After block placement the DO goes right before the body, at the end of

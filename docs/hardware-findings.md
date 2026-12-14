@@ -221,3 +221,28 @@ For X0, Y0 or Y1 it counts the 16 bits as the top half of a 32-bit value
 with a zero low word (tests/c/t_clb.c): every value gives the 16-bit count,
 including 0xFFFF (15), except 0, which gives 31 rather than 15. The
 compiler's 16-bit `clz` masks the count with 15 for that reason.
+
+## 13. DO right after a not-taken conditional branch skips the loop
+
+A `DO` (and, untested, `DOSLC`) that is the **first or second instruction
+after a not-taken 1-word `Bcc`** does not run its body: LC and LA are
+loaded, LF is set, but execution continues after the loop end, with LF
+still set. The next DO then counts as nested (OMR.NL) and things fall
+apart from there (tests/c/t_doalign.c, measured on the MC56F83789, a
+2-word body counted 0 times for n = 5):
+
+| Between the `blt` (not taken) and the `do` | Body runs |
+|---|---|
+| nothing | no |
+| `nop` | no |
+| `asra R2` | no |
+| `asra R2`, `nop` | yes |
+| `nop`, `nop` | yes |
+| (no branch before, `asra R2`) | yes |
+
+Found when hardware loops spread to loops of the form `if (n < 1) skip;
+asra; do n` (tests/c/t_hwloop.c at -Os failed on the chip, passed on the
+simulator; at -O2 the same code happened to work at a different address).
+The manual says nothing about it. `dsc-as` keeps two instructions between
+a conditional branch and a DO (`tools/isa/hazards.py`: 2 NOPs right
+after, 1 with one instruction between).
