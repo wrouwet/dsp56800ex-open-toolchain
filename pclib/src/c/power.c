@@ -1,4 +1,4 @@
-/* pc_pmeas, pc_pmeas_get, pc_droop, pc_cccv, pc_prechg, pc_lclad, pc_soc,
+/* pc_pmeas, pc_pmeas_get, pc_thd, pc_droop, pc_cccv, pc_prechg, pc_lclad, pc_soc,
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet (see pclib.h). */
@@ -29,6 +29,36 @@ void pc_pmeas_get(const pc_pmeas_t *m, pc_power_t *out)
     out->vrms = rms(m->vv);
     out->irms = rms(m->ii);
     out->p = dsp_q30_to_q15(m->vi);
+}
+
+static int32_t mulr31(int32_t a, int32_t b)
+{
+    return (int32_t)(((int64_t)a * b + (1LL << 30)) >> 31);
+}
+
+static frac16 rms64(int64_t ms)
+{
+    int64_t x = ms * 2;                         /* Q30 -> Q31, saturated */
+    return dsp_sqrt(x > 2147483647 ? 2147483647 : (frac32)x);
+}
+
+int16_t pc_thd(pc_thd_t *t, frac16 x, const dsp_sincos_t *sc)
+{
+    t->sa += dsp_mul(x, sc->sin) >> t->m;
+    t->sb += dsp_mul(x, sc->cos) >> t->m;
+    t->sq += dsp_mul(x, x) >> t->m;
+    if (++t->k < (1 << t->m))
+        return 0;
+    t->k = 0;
+    /* 2 (A^2 + B^2) in Q30 from the Q30 sums: rounded Q31 squares (MPY32 /
+     * MAC32 with OMR.R set) times 4 */
+    int64_t f2 = 4 * ((int64_t)mulr31(t->sa, t->sa) + mulr31(t->sb, t->sb));
+    int64_t h2 = (int64_t)t->sq - f2;
+    t->frms = rms64(f2);
+    t->rms = rms64(t->sq);
+    t->thd = dsp_div(rms64(h2 > 0 ? h2 : 0), t->frms);
+    t->sa = t->sb = t->sq = 0;
+    return 1;
 }
 
 static frac16 droop_one(frac32 *acc, frac16 x, int16_t sh, frac16 x0, frac16 k)

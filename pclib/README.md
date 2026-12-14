@@ -32,6 +32,7 @@ mathematics.
 | `pc_ilbal` | interleaved converter current sharing: per-phase duty trim against the phase average (2 or 4 phases) |
 | `pc_shed` | phase shedding for interleaved converters: phases added at once when the load needs them, dropped after a dwell time below the threshold minus hysteresis, active phases spread evenly over the period |
 | `pc_pmeas`, `pc_pmeas_get` | Vrms, Irms and active power by running means |
+| `pc_thd` | total harmonic distortion over one grid-synchronised period: fundamental rms, total rms, THD |
 | `pc_droop` | P-f and Q-V droop with low-passed powers (grid-forming, parallel converters) |
 | `pc_lclad` | LCL filter active damping without a capacitor current sensor: virtual resistor from the low-passed difference of the capacitor voltage, taken off the inverter voltage |
 | `pc_cccv` | CC-CV charger control: two PIs, the lower output wins, the other tracks it |
@@ -106,6 +107,8 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | shed (4 phases) | 246 | 160 |
 | pmeas (sh 5) | 308 | 201 |
 | pmeas_get | 660 | 561 |
+| thd (per sample, 128 / period) | 94 | 83 |
+| thd (the sample that ends a period) | 1424 | 1149 |
 | droop (sh 4) | 348 | 150 |
 | lclad | 228 | 66 |
 | cccv | 1087 | 165 |
@@ -177,6 +180,7 @@ the host):
 | ilbal | 0 mismatches against the definition (200k random cases, 1/2/4 phases, every shift); four phases with gains 0.8 .. 1.2: current spread 0.1200 -> 0.0403, ratio 0.336 against the predicted 1/3 |
 | shed | exact against the definition (300k random inputs and states, 1 to 8 phases, counter at 32767); load ramp 0 to 1 and back with 4 phases of 0.25: added at 0.25, 0.5, 0.75 with no delay, dropped 50 calls (dwell) after the load falls below 0.73, 0.48, 0.23, six changes in all (no chatter); 3-phase offsets 0, 1/3, 2/3 |
 | pmeas | Vrms, Irms, P within 0.0011 at 200 samples per period |
+| thd | 128 samples per period: fundamental and total rms within 0.0001, THD within 0.0001 (0.01 %) from 0 to 75 %, saturated above 100 %; full-scale square wave 48.32 % (exact 48.34 %) |
 | droop | steady f, v within 0.92 LSB; the filter reaches 63 % after 64 samples at sh 6 |
 | lclad | exact against the definition (300k random inputs and states); lossless LCL with the resonance at fs / 10, step of the inverter voltage: capacitor-voltage ringing after 150 samples 0.999 of the initial without damping, 0.0012 with kd 0.5 (kd 2 is unstable through the sample delay) |
 | cccv | simulated charge: i within 0.0004 of the set current (CC), v on the set voltage (CV) with 0.0003 overshoot, current tapering |

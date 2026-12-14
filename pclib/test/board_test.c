@@ -79,6 +79,36 @@ int main(void)
 
     b0 = bad;
     {
+        /* m 3: a result every 8 samples; random inputs, full-scale ones too */
+        pc_thd_t tc = {3, 0, 0, 0, 0, 0, 0, 0}, ta = tc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 x = i % 24 < 8 ? (frac16)-32768 : in3[i].a;
+            cmp16(pc_thd(&tc, x, &sc[i]), ASM(pc_thd)(&ta, x, &sc[i]));
+            cmp16(tc.frms, ta.frms);
+            cmp16(tc.rms, ta.rms);
+            cmp16(tc.thd, ta.thd);
+            if (tc.sa != ta.sa || tc.sb != ta.sb || tc.sq != ta.sq || tc.k != ta.k)
+                bad++;
+        }
+        pc_thd_t uc = {7, 0, 0, 0, 0, 0, 0, 0}, ua = uc;
+        TIME(sink = pc_thd(&uc, in3[i_].a, &sc[i_]), cc);
+        TIME(sink = ASM(pc_thd)(&ua, in3[i_].a, &sc[i_]), ca);
+        row("thd (m 7)", cc, ca, loop, bad - b0);
+        /* the end of a period alone */
+        uint32_t ce = cycles();
+        uc.k = 127;
+        sink = pc_thd(&uc, 1000, &sc[0]);
+        ce = cycles() - ce;
+        uint32_t ae = cycles();
+        ua.k = 127;
+        sink = ASM(pc_thd)(&ua, 1000, &sc[0]);
+        ae = cycles() - ae;
+        printf("%-12s C %4lu  asm %4lu  cycles (the call that ends a period)\n", "thd end",
+               (unsigned long)ce, (unsigned long)ae);
+    }
+
+    b0 = bad;
+    {
         pc_pmeas_t mc = {0, 0, 0, 5}, ma = mc;
         pc_pmeas_t fc = {0, 0, 0, 0}, fa = fc;
         pc_power_t oc, oa;

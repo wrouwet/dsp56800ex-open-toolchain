@@ -64,6 +64,88 @@ pc_pmeas_get_asm:
         move.w  Y0,X:(R3+2)             ; p
         rts
 
+; int16_t pc_thd_asm(pc_thd_t *t, frac16 x, const dsp_sincos_t *sc)
+; Word offsets: 0 m, 1 k, 2 sa, 4 sb, 6 sq (longs), 8 frms, 9 rms, 10 thd.
+; r(v) = dsp_sqrt_asm(sat32(2 v)): ASL, then SAT to 32 bits. dsp_sqrt_asm
+; and dsp_div_asm leave R0-R5 alone; sq - f2 waits on the stack.
+pc_thd_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R2),X0               ; m
+        move.w  X:(R3),Y1               ; sin
+        mpy     Y0,Y1,B
+        asr     B                       ; x sin (Q30, fits 32 bits)
+        asrr.l  X0,B                    ; >> m
+        move.l  X:(R2+2),A
+        add     A,B
+        move.l  B10,X:(R2+2)            ; sa
+        move.w  X:(R3+1),Y1             ; cos
+        mpy     Y0,Y1,B
+        asr     B
+        asrr.l  X0,B
+        move.l  X:(R2+4),A
+        add     A,B
+        move.l  B10,X:(R2+4)            ; sb
+        mpy     Y0,Y0,B
+        asr     B
+        asrr.l  X0,B
+        move.l  X:(R2+6),A
+        add     A,B
+        move.l  B10,X:(R2+6)            ; sq
+        move.w  X:(R2+1),B
+        inc.w   B                       ; k + 1
+        move.w  #1,Y1
+        asll.w  X0,Y1                   ; n = 2^m
+        cmp     Y1,B
+        bge     thd_end
+        move.w  B1,X:(R2+1)
+        move.w  #0,Y0
+        rts
+thd_end:
+        move.w  #0,X0
+        move.w  X0,X:(R2+1)             ; k = 0
+        adda    #2,SP
+        move.l  C10,X:(SP)
+        move.l  X:(R2+2),A              ; sa
+        move.l  X:(R2+4),C              ; sb
+        mpy32   A,A,B
+        mac32   C,C,B                   ; rounded Q31 squares (OMR.R set)
+        move.l  X:(SP),C
+        suba    #2,SP
+        asl     B
+        asl     B
+        tfr     B,A                     ; f2 = 4 (sa^2 + sb^2)
+        move.l  X:(R2+6),B
+        sub     A,B                     ; sq - f2
+        tst     B
+        bge     thd_h2
+        clr     B
+thd_h2:
+        adda    #2,SP
+        move.l  B10,X:(SP)              ; h2
+        asl     A
+        sat     A,A
+        jsr     dsp_sqrt_asm
+        move.w  Y0,X:(R2+8)             ; frms
+        move.l  X:(R2+6),A
+        asl     A
+        sat     A,A
+        jsr     dsp_sqrt_asm
+        move.w  Y0,X:(R2+9)             ; rms
+        move.l  X:(SP),A
+        suba    #2,SP
+        asl     A
+        sat     A,A
+        jsr     dsp_sqrt_asm            ; harmonic rms
+        move.w  X:(R2+8),Y1
+        jsr     dsp_div_asm
+        move.w  Y0,X:(R2+10)            ; thd
+        clr     A
+        move.l  A10,X:(R2+2)
+        move.l  A10,X:(R2+4)
+        move.l  A10,X:(R2+6)
+        move.w  #1,Y0
+        rts
 ; frac16 pc_mppt_po_asm(pc_mppt_t *m, frac16 v, frac16 i)
 ; pc_mppt_t, word offsets: 0 vref, 1 step, 2 vmin, 3 vmax, 4 pprev, 5 vprev.
 pc_mppt_po_asm:

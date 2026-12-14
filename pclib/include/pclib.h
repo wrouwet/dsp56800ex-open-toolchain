@@ -913,6 +913,28 @@ void pc_pmeas_asm(pc_pmeas_t *m, frac16 v, frac16 i);
 void pc_pmeas_get(const pc_pmeas_t *m, pc_power_t *out);
 void pc_pmeas_get_asm(const pc_pmeas_t *m, pc_power_t *out);
 
+/* Total harmonic distortion over one fundamental period (power quality
+ * meters, IEC 61000-4-7 style grid-synchronised sampling): n = 2^m
+ * samples per period (m 2 .. 12, sampling locked to the grid by a PLL),
+ * sc the fundamental's sin and cos at each sample (e.g. from the PLL's
+ * angle). Per sample, rounded toward minus infinity:
+ *   sa += (x sin) >> m,  sb += (x cos) >> m,  sq += (x x) >> m   (Q30)
+ * and after n samples (returning 1; 0 otherwise), with
+ * rq(u) = (u u + 2^30) >> 31 (a rounded Q31 square) and
+ * r(v) = dsp_sqrt(sat32(2 v)):
+ *   f2 = 4 (rq(sa) + rq(sb))  mean square of the fundamental (Q30)
+ *   frms = r(f2), rms = r(sq), thd = dsp_div(r(max(sq - f2, 0)), frms)
+ * (thd Q15: 1.0 = 100 %, saturated at 32767), then the sums restart.
+ * Word offsets: 0 m, 1 k, 2 sa, 4 sb, 6 sq (longs), 8 frms, 9 rms, 10 thd. */
+typedef struct {
+    int16_t m;                  /* log2 of samples per period */
+    int16_t k;                  /* sample index, 0 to start */
+    frac32 sa, sb, sq;          /* sums, 0 to start */
+    frac16 frms, rms, thd;      /* results */
+} pc_thd_t;
+int16_t pc_thd(pc_thd_t *t, frac16 x, const dsp_sincos_t *sc);
+int16_t pc_thd_asm(pc_thd_t *t, frac16 x, const dsp_sincos_t *sc);
+
 /* ---- droop control (grid-forming inverters, parallel converters; TI
  * DigitalPower, microgrid P-f / Q-V droop) ---- */
 /* P and Q are low-passed as in dsp_ema (Q31, 2^sh samples), then

@@ -77,6 +77,48 @@ int main(void)
         }
     }
 
+    /* THD: 128 samples per period (m 7), synchronised; fundamental 0.5
+     * plus harmonics for THD 0 .. 120 %; frms, rms and thd against the
+     * exact values (quantisation of the inputs and truncated sums). A
+     * full-scale square wave: THD 48.3 %. */
+    {
+        static const double h[][3] = {{0, 0, 0}, {0.03, 0, 0}, {0.1, 0.05, 0}, {0.2, 0.1, 0.05},
+                                      {0.3, 0.2, 0.1}};
+        double wf = 0, wr = 0, wt = 0;
+        for (int c = 0; c < 6; c++) {
+            pc_thd_t t = {7, 0, 0, 0, 0, 0, 0, 0};
+            double a1 = c < 5 ? 0.5 : 0.25, want_t = 0, want_r = 0;
+            const double *hh = h[c < 5 ? c : 4];
+            double scale = c < 5 ? 1.0 : 1.2;          /* > 100 %: harmonics bigger than the fundamental */
+            int done = 0;
+            for (int k = 0; k < 128 * 3; k++) {
+                double ph = 2 * M_PI * k / 128.0 + 0.3;
+                double x = a1 * sin(ph) + scale * (hh[0] * sin(3 * ph) + hh[1] * sin(5 * ph + 1) + hh[2] * sin(7 * ph + 2));
+                dsp_sincos_t sc = {FRAC16(sin(ph)), FRAC16(cos(ph))};
+                done += pc_thd(&t, FRAC16(x), &sc);
+            }
+            double hr = scale * sqrt(hh[0] * hh[0] + hh[1] * hh[1] + hh[2] * hh[2]) / sqrt(2);
+            want_t = hr / (a1 / sqrt(2));
+            want_r = sqrt(a1 * a1 / 2 + hr * hr);
+            wf = fmax(wf, fabs(q(t.frms) - a1 / sqrt(2)));
+            wr = fmax(wr, fabs(q(t.rms) - want_r));
+            wt = fmax(wt, fabs(q(t.thd) - fmin(want_t, 32767 / 32768.0)));
+            if (done != 3)
+                fail = 1;
+        }
+        pc_thd_t t = {7, 0, 0, 0, 0, 0, 0, 0};
+        for (int k = 0; k < 128; k++) {
+            double ph = 2 * M_PI * (k + 0.5) / 128.0;
+            dsp_sincos_t sc = {FRAC16(sin(ph)), FRAC16(cos(ph))};
+            pc_thd(&t, k < 64 ? 32767 : -32768, &sc);
+        }
+        double sq = sqrt(M_PI * M_PI / 8 - 1);         /* square wave THD */
+        printf("%-14s 128 samples/period: frms %.4f, rms %.4f, THD %.4f off at most (0 .. >100 %%); "
+               "square wave THD %.4f (%.4f)\n", "thd", wf, wr, wt, q(t.thd), sq);
+        if (wf > 0.0005 || wr > 0.0005 || wt > 0.0005 || fabs(q(t.thd) - sq) > 0.001)
+            fail = 1;
+    }
+
     /* MPPT P&O on a single-diode PV curve (V, I per unit, Isc 0.9, open
      * circuit near 0.85): Vref must end up oscillating around the maximum
      * power voltage, within a few steps. */
