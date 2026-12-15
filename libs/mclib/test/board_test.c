@@ -1708,6 +1708,30 @@ int main(void)
         TIME(sink = ASM(mc_dcbrake)(&d2, 1, in3[i_].a), ca);
     }
     row("dcbrake", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        mc_therm_t tc = {8192, 27984, 1000, 224, 110, 14, 14, 28, 4096, 25395, 22938, 0, 0, 0, 0, 0}, ta;
+        ta = tc;
+        for (int16_t i = 0; i < N; i++) {
+            frac16 w = (i & 3) == 2 ? (frac16)-32768 : in3[i].c;
+            cmp16(mc_therm(&tc, in3[i].a, in3[i].b, w), ASM(mc_therm)(&ta, in3[i].a, in3[i].b, w));
+            cmp16(tc.tf, ta.tf);
+            cmp16(tc.trip, ta.trip);
+            cmp16((int16_t)tc.rw, (int16_t)ta.rw);
+            cmp16((int16_t)tc.rf, (int16_t)ta.rf);
+            if ((i & 15) == 15) {
+                frac16 *fc = &tc.kcu, *fa = &ta.kcu;
+                for (int16_t j = 0; j < 11; j++)
+                    fc[j] = fa[j] = (j & 1) ? rnd() : (frac16)(rnd() & 0x3ff);
+                tc.rw = ta.rw = (int32_t)(((uint32_t)rnd() << 16) | (uint16_t)rnd());
+                tc.rf = ta.rf = (int32_t)(((uint32_t)rnd() << 16) | (uint16_t)rnd());
+            }
+        }
+        TIME(sink = mc_therm(&tc, in3[i_].a, in3[i_].b, in3[i_].c), cc);
+        TIME(sink = ASM(mc_therm)(&ta, in3[i_].a, in3[i_].b, in3[i_].c), ca);
+    }
+    row("therm", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

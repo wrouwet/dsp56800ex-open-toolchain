@@ -3575,6 +3575,87 @@ int main(void)
             restart || b.st != 1)
             fail = 1;
     }
+    /* therm: random inputs and states against the definition; then the
+     * fixed-point model against the same two-node model in double
+     * precision (1.0 = 200 C, ambient 25 C, one call a second): rated
+     * current 0.5 at speed 0.5 for 4 hours settles within 0.2 K of it;
+     * then 10 minutes of twice the rated current at standstill (no fan)
+     * trip at 155 C within 1 % of the double model's time, and cooling down
+     * clears the trip below 140 C, again within 1 %. */
+    {
+        long bad = 0;
+        uint32_t s = 9127;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+#define S16(x) fmax(fmin((x), 32767.0), -32768.0)
+#define P16(a, b) floor(2.0 * (a) * (b) / 65536)
+        for (int k = 0; k < 300000; k++) {
+            mc_therm_t t;
+            frac16 *f = &t.kcu;
+            for (int j = 0; j < 14; j++)
+                f[j] = (frac16)((k & 3) == 1 ? (PLCG() & 0x1ff) : PLCG());
+            t.trip = PLCG() & 1;
+            t.rw = (int32_t)(((uint32_t)PLCG() << 16) | (uint32_t)(PLCG() & 0xffff));
+            t.rf = (int32_t)(((uint32_t)PLCG() << 16) | (uint32_t)(PLCG() & 0xffff));
+            frac16 id = (frac16)PLCG(), iq = (frac16)PLCG(), w = (frac16)PLCG();
+            if ((k & 7) == 3)
+                id = iq = w = -32768;
+            mc_therm_t o = t;
+            int y = mc_therm(&t, id, iq, w);
+            double dw = floor(o.rw / 65536.0), df = floor(o.rf / 65536.0);
+            double tt = S16(o.ta + dw);
+            double isq = S16(floor((2.0 * id * id + 2.0 * iq * iq) / 65536));
+            double g = S16(P16(o.kcu, isq)), h = S16(P16(g, o.alpha));
+            double pcu = S16(floor((2.0 * h * tt + g * 65536) / 65536));
+            double pfe = S16(P16(o.kfe, S16(P16(w, w))));
+            double p = S16(pcu + pfe);
+            double kc = S16(floor((2.0 * o.kv * S16(fabs((double)w)) + o.kfa * 65536.0) / 65536));
+            double d = S16(dw - df);
+            double rw = fmax(fmin(o.rw + 2.0 * o.kw * p - 2.0 * o.kwf * d, 2147483647.0), -2147483648.0);
+            double rf = fmax(fmin(o.rf + 2.0 * o.kfw * d - 2.0 * kc * df, 2147483647.0), -2147483648.0);
+            double tw = S16(o.ta + floor(rw / 65536)), tf = S16(o.ta + floor(rf / 65536));
+            int trip = tw >= o.tlim ? 1 : tw < o.thys ? 0 : o.trip;
+            bad += y != tw || t.tw != tw || t.tf != tf || t.rw != rw || t.rf != rf || t.trip != trip;
+        }
+#undef P16
+#undef S16
+#undef PLCG
+        /* the scenario: winding time constant about 300 s, frame 40 min
+         * without and 20 min with the fan */
+        mc_therm_t t = {8192, FRAC16(0.854), 1000, 224, 110, 14, 14, 28, FRAC16(0.125), FRAC16(0.775),
+                        FRAC16(0.7), 0, 0, 0, 0, 0};
+        double xw = 0, xf = 0;          /* rises, the same model in double */
+        int trip_f = -1, trip_d = -1, clr_f = -1, clr_d = -1, dtrip = 0;
+        double ss_err = 0;
+        for (int k = 0; k < 4 * 3600 + 30000; k++) {
+            int phase = k < 4 * 3600 ? 0 : k < 4 * 3600 + 600 ? 1 : 2;
+            double i = phase == 0 ? 0.5 : phase == 1 ? 1.0 : 0, w = phase == 0 ? 0.5 : 0;
+            frac16 fi = i >= 1 ? 32767 : FRAC16(i);
+            int y = mc_therm(&t, fi, 0, FRAC16(w));
+            double ta = t.ta / 32768.0, ii = fi / 32768.0;
+            double pd = t.kcu / 32768.0 * ii * ii * (1 + t.alpha / 32768.0 * (ta + xw)) +
+                        t.kfe / 32768.0 * w * w;
+            double kc = t.kfa + t.kv * w;
+            double nw = xw + (t.kw * pd - t.kwf * (xw - xf)) / 32768;
+            xf = xf + (t.kfw * (xw - xf) - kc * xf) / 32768;
+            xw = nw;
+            if (k == 4 * 3600 - 1)
+                ss_err = fabs(y / 32768.0 - (ta + xw)) * 200;
+            if (phase == 1 && trip_f < 0 && t.trip)
+                trip_f = k - 4 * 3600;
+            if (phase == 1 && !dtrip && ta + xw >= t.tlim / 32768.0)
+                dtrip = 1, trip_d = k - 4 * 3600;
+            if (phase == 2 && clr_f < 0 && !t.trip)
+                clr_f = k - 4 * 3600 - 600;
+            if (phase == 2 && dtrip && ta + xw < t.thys / 32768.0)
+                dtrip = 0, clr_d = k - 4 * 3600 - 600;
+        }
+        printf("%-14s %ld mismatches (300k random); rated load 4 h: %.3f K from the double model; 2x overload "
+               "trips after %d s (double %d), clears after %d s cooling (double %d)\n", "therm", bad, ss_err,
+               trip_f, trip_d, clr_f, clr_d);
+        if (bad || ss_err > 0.2 || trip_f < 0 || trip_d < 0 || clr_f < 0 || clr_d < 0 ||
+            fabs(trip_f - trip_d) > 0.01 * trip_d || fabs(clr_f - clr_d) > 0.01 * clr_d)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

@@ -1442,4 +1442,43 @@ typedef struct {
 frac16 mc_dcbrake(mc_dcbrake_t *b, int16_t cmd, frac16 w);
 frac16 mc_dcbrake_asm(mc_dcbrake_t *b, int16_t cmd, frac16 w);
 
+
+/* Two-node motor thermal model (winding and frame; the drive's thermal
+ * motor protection, as Siemens' and ABB's motor temperature models, more
+ * faithful than mc_i2t's single node when the winding heats much faster
+ * than the frame): copper loss with the resistance's temperature
+ * coefficient, iron loss growing with the square of the speed, and
+ * frame-to-ambient cooling that improves with speed (shaft-mounted fan).
+ * Temperatures are Q15 on a scale of the caller's choosing (with 1.0 =
+ * 200 C, copper's 0.00427 / K at 0 C is alpha = 0.854). Per call, with
+ * dw = rw >> 16 and df = rf >> 16 (the rises above ambient) from the
+ * previous call and all products 2 a b >> 16 (floor):
+ *   tt  = sat16(ta + dw)                      winding temperature
+ *   isq = sat16((2 id id + 2 iq iq) >> 16)
+ *   g   = sat16(2 kcu isq >> 16),  h = sat16(2 g alpha >> 16)
+ *   pcu = sat16((2 h tt + g 2^16) >> 16)      g (1 + alpha tt)
+ *   pfe = sat16(2 kfe sat16(2 w w >> 16) >> 16)
+ *   p   = sat16(pcu + pfe)
+ *   kc  = sat16((2 kv sat16(|w|) + kfa 2^16) >> 16)
+ *   d   = sat16(dw - df)
+ *   rw  = sat32(rw + 2 kw p - 2 kwf d)
+ *   rf  = sat32(rf + 2 kfw d - 2 kc df)
+ *   tw  = sat16(ta + (rw >> 16)),  tf = sat16(ta + (rf >> 16))
+ *   trip: 1 when tw >= tlim, 0 again when tw < thys
+ * In steady state kw p = kwf d and kfw d = kc df; the winding's time
+ * constant is about 32768 / kwf calls, the frame's 32768 / kc (call it
+ * at a slow rate, e.g. once a second, so that the coefficients of time
+ * constants of minutes to hours are not a few LSB). ta is the ambient (or coolant) temperature,
+ * updated by the caller. Returns tw. Word offsets: 0 kcu, 1 alpha, 2 kfe,
+ * 3 kw, 4 kwf, 5 kfw, 6 kfa, 7 kv, 8 ta, 9 tlim, 10 thys, 11 trip, 12 tw,
+ * 13 tf, 14 rw, 16 rf (longs). */
+typedef struct {
+    frac16 kcu, alpha, kfe, kw, kwf, kfw, kfa, kv, ta, tlim, thys;
+    int16_t trip;
+    frac16 tw, tf;
+    frac32 rw, rf;
+} mc_therm_t;
+frac16 mc_therm(mc_therm_t *t, frac16 id, frac16 iq, frac16 w);
+frac16 mc_therm_asm(mc_therm_t *t, frac16 id, frac16 iq, frac16 w);
+
 #endif

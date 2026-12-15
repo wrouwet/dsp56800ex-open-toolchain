@@ -76,6 +76,7 @@ mathematics.
 | `mc_sinenc` | sin/cos encoder interpolation: offset and gain correction, angle within the signal period, the quadrature count made consistent with it (16 bits per period), signal-loss detection |
 | `mc_i2t` | motor overload protection: I^2 t thermal image (first-order heating), trip with hysteresis |
 | `mc_brake` | brake chopper for DC-bus overvoltage: hysteretic enable, proportional duty, resistor thermal image that blocks it while hot |
+| `mc_therm` | two-node motor thermal model (winding and frame): copper loss with the resistance's temperature coefficient, iron loss with the speed squared, frame cooling that improves with speed (shaft fan), winding over-temperature trip with hysteresis |
 | `mc_jid` | inertia identification: alternating torque steps, least-squares speed slopes per phase, J from the slope difference (load and friction cancel) |
 | `mc_ato` | angle tracking observer (resolver, sin/cos encoder): angle and speed |
 | `mc_abg` | alpha-beta-gamma tracking filter for an encoder angle: position, speed and acceleration (32-bit states), no speed lag at constant acceleration |
@@ -163,6 +164,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | gfd | 237 | 123 |
 | spdlim | 178 | 112 |
 | dcbrake (braking) | 76 | 70 |
+| therm | 1232 | 131 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -236,6 +238,7 @@ the host):
 | gfd | exact against the definition (300k random inputs and states, saturating sums, counters at 32767); 0.8 currents at 50 Hz with +-0.01 noise per phase: no trip in 1 s; a 5 % earth leak: slow trip only, after 0.054 s; a 50 % earth short: fast trip 2 samples after the sum crosses ihi |
 | spdlim | exact against the definition (300k random inputs and states, -1 inputs, counter at 32767); inertia model, limit 0.6: a +-0.5 torque command settles at 0.6 without overshoot; an overhauling load of 0.9 is held at 0.656 (below the 0.7 trip) by braking; one of 1.2, beyond full braking, trips |
 | dcbrake | exact against the definition (300k random states, commands and speeds); coasting motor from 0.5, 200-call demagnetising wait, ramp to 0.6 in 0.01 steps: zero for exactly 200 calls, at the injection current at call 259, stopped, holding current exactly 100 calls after the speed fell below wstop; a dropped command gives 0 and a new one starts over |
+| therm | exact against the definition (300k random inputs and states, -1 inputs, sums at the saturation limits); against the same model in double precision (1.0 = 200 C, ambient 25 C, one call a second): rated load 4 h ends 0.013 K from it; 10 min of twice the rated current at standstill trip at 155 C after 275 s (double 275), and cooling clears the trip below 140 C after 204 s (double 206) |
 | zvd | exact against the definition (300 x 1000 random); step into a resonance with zeta 0.05: residual vibration 62.4 % unshaped, 0.01 % with ZV or ZVD; with the resonance 20 % off ZV 21.9 %, ZVD 7.0 % |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |
