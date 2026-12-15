@@ -15,10 +15,16 @@
  * Special inputs (NaN, Inf, a zero or negative argument to logf) give the
  * IEEE special results on the EX (soft float); the EF has no infinities
  * or NaNs in its arithmetic, so there they are bit patterns at most.
- * powf runs in double (software, so it is the slow one: see bench/float):
+ * powf has two cores, with the C99 special cases (negative x to an
+ * integer power keeps the sign of an odd one; to a non-integer power it
+ * is NaN). On the EX (and a host build) it runs in software double:
  * correctly rounded except within about 2^-20 ulp of a halfway point,
- * with the C99 special cases (negative x to an integer power keeps the
- * sign of an odd one; to a non-integer power it is NaN).
+ * and slow (bench/float). On the EF it runs in hi + lo float pairs on
+ * the EFPU, 26 times faster: within 0.5 + 2^-12 ulp (99.999 % correctly
+ * rounded), results below 2^-126 flushed to 0. So powf is the one
+ * function whose bits differ between the EX and the EF; both cores are
+ * callable by name (__powf_d, __powf_f) and give the same bits on every
+ * target.
  *
  * DSC_MATH_NAME lets a host test build the library under other names. */
 #ifndef DSC_MATH_H

@@ -111,47 +111,59 @@ int main(void)
         if (w > 3)
             fails++;
     }
-    /* powf against powl (80-bit): correctly rounded but within ~2^-20 ulp
-     * of a halfway point, so the worst error stays at 0.5 ulp (+ 1e-5);
-     * ranges: moderate, x near 1 with large y, results near the overflow
-     * and in the denormals, integer powers of negative x */
+    /* powf against powl (80-bit). The double core (the EX's): correctly
+     * rounded except within ~2^-20 ulp of a halfway point, so the worst
+     * error stays at 0.5 ulp (+ 1e-5). The float-pair core (the EF's):
+     * within 0.5 + 2^-12 ulp, results below 2^-126 flushed to 0. Ranges:
+     * moderate, x near 1 with large y, results near the overflow and in
+     * the denormals, integer powers of negative x. */
     {
-        double w = 0;
-        float wx = 0, wy = 0;
-        long n = 0;
-        for (int i = 0; i < 1600000; i++) {
-            float x, y;
-            switch (i & 7) {
-            case 0: case 1: x = urand(1e-3f, 1e3f), y = urand(-20.0f, 20.0f); break;
-            case 2: x = urand(0.0f, 4.0f), y = urand(-60.0f, 60.0f); break;
-            case 3: x = 1.0f + urand(-1e-3f, 1e-3f), y = urand(-1e5f, 1e5f); break;
-            case 4: x = urand(1.5f, 3e4f), y = 127.9f / log2f(x) * urand(0.98f, 1.0f); break;
-            case 5: x = urand(1.5f, 3e4f), y = -149.0f / log2f(x) * urand(0.94f, 1.0f); break;
-            case 6: x = urand(-30.0f, 30.0f), y = (float)((int)urand(-25.0f, 25.0f)); break;
-            default: x = urand(0.9f, 1.1f), y = urand(-800.0f, 800.0f); break;
+        for (int core = 0; core < 2; core++) {
+            float (*fn)(float, float) = core ? dsc___powf_f : dsc___powf_d;
+            double w = 0, bound = core ? 0.50025 : 0.50001;
+            float wx = 0, wy = 0;
+            long n = 0, flushed = 0, cr = 0;
+            rs = 1;
+            for (int i = 0; i < 1600000; i++) {
+                float x, y;
+                switch (i & 7) {
+                case 0: case 1: x = urand(1e-3f, 1e3f), y = urand(-20.0f, 20.0f); break;
+                case 2: x = urand(0.0f, 4.0f), y = urand(-60.0f, 60.0f); break;
+                case 3: x = 1.0f + urand(-1e-3f, 1e-3f), y = urand(-1e5f, 1e5f); break;
+                case 4: x = urand(1.5f, 3e4f), y = 127.9f / log2f(x) * urand(0.98f, 1.0f); break;
+                case 5: x = urand(1.5f, 3e4f), y = -149.0f / log2f(x) * urand(0.94f, 1.0f); break;
+                case 6: x = urand(-30.0f, 30.0f), y = (float)((int)urand(-25.0f, 25.0f)); break;
+                default: x = urand(0.9f, 1.1f), y = urand(-800.0f, 800.0f); break;
+                }
+                if (x == 0)
+                    continue;
+                long double ref = powl(x, y);
+                if (!isfinite((double)ref) || fabsl(ref) > 3.4028234e38L)
+                    continue;
+                float got = fn(x, y);
+                double u;
+                if (fabsl(ref) < 1.17549435e-38L) {     /* denormal: ulp 2^-149 */
+                    if (core) {
+                        flushed += got != 0;
+                        continue;
+                    }
+                    u = (double)(fabsl((long double)got - ref) / 1.40129846e-45L);
+                } else {
+                    int e;
+                    frexpl(ref, &e);
+                    u = (double)(fabsl((long double)got - ref) / ldexpl(1.0L, e - 24));
+                }
+                n++;
+                cr += got == (float)ref;
+                if (u > w)
+                    w = u, wx = x, wy = y;
             }
-            if (x == 0)
-                continue;
-            long double ref = powl(x, y);
-            if (!isfinite((double)ref) || fabsl(ref) > 3.4028234e38L)
-                continue;
-            float got = dsc_powf(x, y);
-            double u;
-            if (fabsl(ref) < 1.17549435e-38L)       /* denormal: ulp 2^-149 */
-                u = (double)(fabsl((long double)got - ref) / 1.40129846e-45L);
-            else {
-                int e;
-                frexpl(ref, &e);
-                u = (double)(fabsl((long double)got - ref) / ldexpl(1.0L, e - 24));
-            }
-            n++;
-            if (u > w)
-                w = u, wx = x, wy = y;
+            printf("powf, %s core (%ld points): worst %.6f ulp (at %g ^ %g), %.4f %% correctly rounded%s%s\n",
+                   core ? "float-pair" : "double", n, w, (double)wx, (double)wy, 100.0 * cr / n,
+                   flushed ? ", denormal not flushed" : "", w > bound || flushed ? "  FAIL" : "");
+            if (w > bound || flushed)
+                fails++;
         }
-        printf("powf (%ld points): worst %.6f ulp (at %g ^ %g)%s\n", n, w, (double)wx, (double)wy,
-               w > 0.50001 ? "  FAIL" : "");
-        if (w > 0.50001)
-            fails++;
         /* special cases: the same bits as glibc's powf (C99 Annex F) */
         static const float sv[] = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 2.0f, -2.0f, 3.0f, -3.0f, 0.25f,
                                    1e-45f, -1e-45f, 1e30f, -1e30f, INFINITY, -INFINITY, NAN, 1.5f, -1.5f,
@@ -159,7 +171,7 @@ int main(void)
         int bad = 0;
         for (unsigned i = 0; i < sizeof sv / sizeof sv[0]; i++)
             for (unsigned j = 0; j < sizeof sv / sizeof sv[0]; j++) {
-                float a = dsc_powf(sv[i], sv[j]), b = powf(sv[i], sv[j]);
+                float a = dsc___powf_d(sv[i], sv[j]), b = powf(sv[i], sv[j]);
                 if (!(ub(a) == ub(b) || (isnan(a) && isnan(b)))) {
                     if (bad++ < 5)
                         printf("  powf(%g, %g): %a, glibc %a\n", (double)sv[i], (double)sv[j], (double)a,

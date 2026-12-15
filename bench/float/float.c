@@ -206,7 +206,9 @@ int main(void)
     LIBM("logf", bm_logf(out[i]));
     LIBM("atan2f", bm_atan2f(xb[i], xa[i + 1]));
     LIBM("sqrtf", bm_sqrtf(out[i]));
-    LIBM("powf", bm_powf(out[i], xb[i]));
+    /* both powf cores by name: powf itself is the float-pair one on the EF */
+    LIBM("powf_d", bm___powf_d(out[i], xb[i]));
+    LIBM("powf_f", bm___powf_f(out[i], xb[i]));
 #undef LIBM
     return 0;
 }

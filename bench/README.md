@@ -261,7 +261,8 @@ simulator columns with each other, not with the board:
 | logf | 11490 | 5151 | 188 |
 | atan2f | 6562 | 3039 | 171 |
 | sqrtf (EF: FSSQRT) | 1729 | 1065 | 20 |
-| powf (in software double) | 49089 | 22810 | 22815 |
+| powf, double core (the EX's) | 49624 | 23065 | 22839 |
+| powf, float-pair core (the EF's) | 77782 | 35084 | 876 |
 
 The integer side is the same core, so the EX and EF simulator columns
 agree there. On the same timing model the EFPU runs these float kernels
@@ -270,7 +271,9 @@ FSMAX / FSMIN, docs/compiler-notes.md). On EF silicon the absolute
 figures will be higher than the model's: for the integer benchmarks the
 board measured 1.0 to 1.6 times the model's cycles.
 
-powf is the exception: it computes in double, which is software on
-every DSC core, so the EF runs it no faster than the EX. It buys correct
-rounding (float's exp(y log x) loses |y ln x| 2^-24 of relative
-accuracy).
+powf needs more than float precision (float's exp(y log x) loses
+|y ln x| 2^-24 of relative accuracy), so it has two cores. The double
+one is software on every DSC core and correctly rounded; the float-pair
+one (hi + lo pairs, exact products by splitting) is within 0.5 + 2^-12
+ulp and is what powf runs on the EF, 26 times faster there. In soft
+float the pairs cost more than double, so the EX keeps the double core.
