@@ -1412,4 +1412,27 @@ typedef struct {
 int16_t pc_sremu(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout);
 int16_t pc_sremu_asm(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout);
 
+/* Rate of change of frequency (ROCOF) relay, the loss-of-mains protection
+ * of grid codes (G99 / G98: 1 Hz/s over 500 ms; IEEE 1547 RoCoF ride-
+ * through; VDE-AR-N 4105) next to pc_gprot's frequency windows. A
+ * filtered differentiator: the frequency minus its own low-pass,
+ *   fl = fl + floor((f 2^16 - fl) / 2^sh)                 (Q31),
+ *   d  = sat16(floor((f 2^16 - fl) / 2^16))  (stored, returned),
+ * which for f ramping by s per call settles at s (2^sh - 1); then a
+ * definite-time trip,
+ *   |d| > thr: cnt = min(cnt + 1, 32767), else cnt = 0;  cnt >= n: trip = 1
+ * (latched; the caller clears it). Feed f from a PLL or dsp_zcd once per
+ * calculation period. Start with fl = f 2^16 (no start-up step) and
+ * cnt = trip = 0; sh 0..15, thr >= 0. Word offsets: 0 fl (long), 2 sh,
+ * 3 thr, 4 n, 5 cnt, 6 trip, 7 d. */
+typedef struct {
+    frac32 fl;
+    int16_t sh;
+    frac16 thr;
+    int16_t n, cnt, trip;
+    frac16 d;
+} pc_rocof_t;
+frac16 pc_rocof(pc_rocof_t *r, frac16 f);
+frac16 pc_rocof_asm(pc_rocof_t *r, frac16 f);
+
 #endif

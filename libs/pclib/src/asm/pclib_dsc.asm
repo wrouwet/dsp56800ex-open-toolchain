@@ -3785,3 +3785,43 @@ sre_dcm:
 sre_out:
         move.w  Y0,X:(R2+4)             ; tsr
         rts
+
+; frac16 pc_rocof_asm(pc_rocof_t *r, frac16 f)
+; pc_rocof_t, word offsets: 0 fl (long), 2 sh, 3 thr, 4 n, 5 cnt, 6 trip,
+; 7 d. f in Y0 (f 2^16 in B); d in Y1, cnt in X0.
+pc_rocof_asm:
+        lsra    R2
+        move.l  X:(R2),A                ; fl
+        move.w  Y0,B
+        sub     A,B                     ; f 2^16 - fl
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2)              ; fl
+        move.w  Y0,B
+        sub     A,B
+        move.w  B,Y1                    ; d = sat16((f 2^16 - fl) >> 16)
+        move.w  Y1,X:(R2+7)
+        move.w  Y1,B
+        abs     B
+        move.w  X:(R2+3),A              ; thr
+        move.w  X:(R2+5),X0             ; cnt
+        cmp     A,B
+        ble     rcf_quiet
+        cmp.w   #32767,X0
+        beq     rcf_chk
+        inc.w   X0
+        bra     rcf_cnt
+rcf_quiet:
+        move.w  #0,X0
+rcf_cnt:
+        move.w  X0,X:(R2+5)
+rcf_chk:
+        move.w  X:(R2+4),B              ; n
+        cmp     X0,B
+        bgt     rcf_out
+        move.w  #1,X:(R2+6)
+rcf_out:
+        move.w  Y1,Y0
+        rts

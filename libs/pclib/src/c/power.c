@@ -2,7 +2,7 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra, pc_avp, pc_sremu
+ * pc_sfra, pc_avp, pc_sremu, pc_rocof
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -744,4 +744,21 @@ int16_t pc_sremu(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout)
     s->dcm = t < tmax;
     s->tsr = (int16_t)(t < tmax ? t : tmax);
     return s->tsr;
+}
+
+frac16 pc_rocof(pc_rocof_t *r, frac16 f)
+{
+    int64_t x = (int64_t)f * 65536;
+    r->fl = (frac32)(r->fl + ((x - r->fl) >> r->sh));
+    frac16 d = sre_sat16((int32_t)((x - r->fl) >> 16));
+    r->d = d;
+    int32_t a = d < 0 ? -(int32_t)d : d;
+    if (a > r->thr) {
+        if (r->cnt < 32767)
+            r->cnt++;
+    } else
+        r->cnt = 0;
+    if (r->cnt >= r->n)
+        r->trip = 1;
+    return d;
 }
