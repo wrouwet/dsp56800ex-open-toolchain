@@ -4148,3 +4148,90 @@ dcb_fast:
 dcb_ret:
         move.w  X:(R2+8),Y0
         rts
+
+; frac16 mc_therm_asm(mc_therm_t *t, frac16 id, frac16 iq, frac16 w)
+; mc_therm_t, word offsets: 0 kcu, 1 alpha, 2 kfe, 3 kw, 4 kwf, 5 kfw,
+; 6 kfa, 7 kv, 8 ta, 9 tlim, 10 thys, 11 trip, 12 tw, 13 tf, 14 rw,
+; 16 rf (longs; the high words dw, df at 15, 17). id in Y0, iq in Y1, w in
+; A1; g, pfe, kc wait in R1, R0, R3.
+mc_therm_asm:
+        lsra    R2
+        move.w  A1,X0                   ; w
+        mpy     Y0,Y0,B
+        mac     Y1,Y1,B
+        move.w  B,Y1                    ; isq
+        move.w  X:(R2),Y0               ; kcu
+        mpy     Y0,Y1,B
+        move.w  B,Y1                    ; g
+        move.w  Y1,R1
+        mpy     X0,X0,B
+        move.w  B,Y0                    ; w2
+        move.w  X:(R2+2),Y1             ; kfe
+        mpy     Y0,Y1,B
+        move.w  B,Y0                    ; pfe
+        move.w  Y0,R0
+        move.w  X0,B
+        abs     B
+        move.w  B,Y0                    ; |w|, saturated
+        move.w  X:(R2+7),Y1             ; kv
+        move.w  X:(R2+6),B              ; kfa << 16
+        mac     Y0,Y1,B
+        move.w  B,Y0                    ; kc
+        move.w  Y0,R3
+        move.w  X:(R2+15),A             ; dw
+        move.w  X:(R2+8),B              ; ta
+        add     B,A
+        move.w  A,X0                    ; tt
+        move.w  R1,Y1                   ; g
+        move.w  X:(R2+1),Y0             ; alpha
+        mpy     Y0,Y1,A
+        move.w  A,Y0                    ; h
+        move.w  Y1,A                    ; g << 16
+        mac     X0,Y0,A
+        move.w  A,Y0                    ; pcu
+        move.w  R0,Y1                   ; pfe
+        move.w  Y0,A
+        add     Y1,A
+        move.w  A,Y0                    ; p
+        move.l  X:(R2+14),A             ; rw
+        move.w  X:(R2+3),Y1             ; kw
+        mac     Y0,Y1,A
+        move.w  X:(R2+15),B             ; dw
+        move.w  X:(R2+17),Y1            ; df
+        sub     Y1,B
+        move.w  B,Y0                    ; d
+        move.w  X:(R2+4),X0             ; kwf
+        mpy     X0,Y0,B
+        sub     B,A
+        sat     A,A
+        move.l  A10,X:(R2+14)
+        move.l  X:(R2+16),A             ; rf
+        move.w  X:(R2+5),X0             ; kfw
+        mac     X0,Y0,A
+        move.w  R3,X0                   ; kc
+        mpy     X0,Y1,B
+        sub     B,A
+        sat     A,A
+        move.l  A10,X:(R2+16)
+        move.w  X:(R2+8),X0             ; ta
+        move.w  A1,B
+        add     X0,B
+        move.w  B,Y0
+        move.w  Y0,X:(R2+13)            ; tf
+        move.w  X:(R2+15),B
+        add     X0,B
+        move.w  B,Y0                    ; tw
+        move.w  Y0,X:(R2+12)
+        move.w  Y0,A
+        move.w  X:(R2+9),B              ; tlim
+        cmp     B,A
+        blt     thm_low
+        move.w  #1,X:(R2+11)
+        rts
+thm_low:
+        move.w  X:(R2+10),B             ; thys
+        cmp     B,A
+        bge     thm_out
+        move.w  #0,X:(R2+11)
+thm_out:
+        rts

@@ -1,4 +1,4 @@
-/* mc_i2t, mc_brake (see mclib.h). */
+/* mc_i2t, mc_brake, mc_therm (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -42,4 +42,39 @@ frac16 mc_brake(mc_brake_t *b, frac16 vdc)
     frac16 p = dsp_q30_to_q15(dsp_mul(d, dsp_q30_to_q15(dsp_mul(vdc, vdc))));
     b->heat = (frac32)((uint32_t)b->heat + (uint32_t)(2 * (int64_t)b->kth * (frac16)(p - hh)));
     return d;
+}
+
+static frac16 th_sat16(int64_t v)
+{
+    return (frac16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+
+static frac32 th_sat32(int64_t v)
+{
+    return (frac32)(v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v);
+}
+
+frac16 mc_therm(mc_therm_t *t, frac16 id, frac16 iq, frac16 w)
+{
+    frac16 dw = (frac16)(t->rw >> 16), df = (frac16)(t->rf >> 16);
+    frac16 tt = th_sat16((int32_t)t->ta + dw);
+    frac16 isq = th_sat16((2 * (int64_t)id * id + 2 * (int64_t)iq * iq) >> 16);
+    frac16 g = th_sat16((2 * (int64_t)t->kcu * isq) >> 16);
+    frac16 h = th_sat16((2 * (int64_t)g * t->alpha) >> 16);
+    frac16 pcu = th_sat16((2 * (int64_t)h * tt + (int64_t)g * 65536) >> 16);
+    frac16 w2 = th_sat16((2 * (int64_t)w * w) >> 16);
+    frac16 pfe = th_sat16((2 * (int64_t)t->kfe * w2) >> 16);
+    frac16 p = th_sat16((int32_t)pcu + pfe);
+    frac16 aw = th_sat16(w < 0 ? -(int32_t)w : w);
+    frac16 kc = th_sat16((2 * (int64_t)t->kv * aw + (int64_t)t->kfa * 65536) >> 16);
+    frac16 d = th_sat16((int32_t)dw - df);
+    t->rw = th_sat32((int64_t)t->rw + 2 * (int64_t)t->kw * p - 2 * (int64_t)t->kwf * d);
+    t->rf = th_sat32((int64_t)t->rf + 2 * (int64_t)t->kfw * d - 2 * (int64_t)kc * df);
+    t->tw = th_sat16((int32_t)t->ta + (t->rw >> 16));
+    t->tf = th_sat16((int32_t)t->ta + (t->rf >> 16));
+    if (t->tw >= t->tlim)
+        t->trip = 1;
+    else if (t->tw < t->thys)
+        t->trip = 0;
+    return t->tw;
 }
