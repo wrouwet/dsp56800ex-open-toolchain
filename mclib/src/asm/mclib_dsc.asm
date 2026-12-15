@@ -4235,3 +4235,153 @@ thm_low:
         move.w  #0,X:(R2+11)
 thm_out:
         rts
+
+; int16_t mc_hbrake_asm(mc_hbrake_t *b, int16_t in, frac16 w)
+; mc_hbrake_t, word offsets: 0 tmag, 1 topen, 2 wstop, 3 nstop, 4 tclose,
+; 5 nfb, 6 st, 7 cnt, 8 rel, 9 fcnt, 10 fault. in in Y0 (cmd stays there),
+; w in Y1 (needed in st 4 only; the other states count in Y1); st in X0.
+; The result's en and hold bits come from $0D7C, two bits per state
+; (hold, en), shifted right by 2 st.
+mc_hbrake_asm:
+        lsra    R2
+        move.w  Y0,X0
+        lsr.w   X0
+        bfclr   #$fffe,X0               ; fb
+        bfclr   #$fffe,Y0               ; cmd
+        move.w  X:(R2+8),A              ; rel
+        cmp     X0,A
+        beq     hb_fbok
+        move.w  X:(R2+9),X0             ; fcnt
+        cmp.w   #32767,X0
+        beq     hb_fchk
+        inc.w   X0
+        move.w  X0,X:(R2+9)
+        bra     hb_fchk
+hb_fbok:
+        move.w  #0,X:(R2+9)
+hb_fchk:
+        move.w  X:(R2+9),A
+        move.w  X:(R2+5),B              ; nfb
+        cmp     B,A
+        blt     hb_nf
+        move.w  #1,X:(R2+10)
+hb_nf:
+        move.w  X:(R2+6),X0             ; st
+        move.w  X:(R2+10),A             ; fault
+        tst     A
+        beq     hb_sw
+        tst.w   X0
+        beq     hb_sw
+        cmp.w   #5,X0
+        bge     hb_sw
+        move.w  #5,X:(R2+6)
+        move.w  #0,X:(R2+8)
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_sw:
+        cmp.w   #3,X0
+        beq     hb_s3
+        bgt     hb_s45
+        tst.w   X0
+        beq     hb_s0
+        cmp.w   #1,X0
+        beq     hb_s1
+        cmp.w   #2,X0
+        bne     hb_out
+        tst.w   Y0                      ; st 2
+        bne     hb_s2c
+        move.w  #0,X:(R2+8)
+        move.w  #5,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_s2c:
+        move.w  X:(R2+7),Y1
+        inc.w   Y1
+        move.w  Y1,X:(R2+7)
+        move.w  X:(R2+1),B              ; topen
+        cmp     Y1,B
+        bgt     hb_out
+        move.w  #3,X:(R2+6)
+        bra     hb_out
+hb_s0:
+        move.w  #0,X:(R2+8)
+        tst.w   Y0
+        beq     hb_out
+        move.w  X:(R2+10),A
+        tst     A
+        bne     hb_out
+        move.w  #1,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_s1:
+        tst.w   Y0
+        bne     hb_s1c
+        move.w  #0,X:(R2+6)
+        bra     hb_out
+hb_s1c:
+        move.w  X:(R2+7),Y1
+        inc.w   Y1
+        move.w  Y1,X:(R2+7)
+        move.w  X:(R2),B                ; tmag
+        cmp     Y1,B
+        bgt     hb_out                  ; cnt < tmag
+        move.w  #1,X:(R2+8)
+        move.w  #2,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_s3:
+        tst.w   Y0
+        bne     hb_out
+        move.w  #4,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_s45:
+        cmp.w   #4,X0
+        bne     hb_s5
+        tst.w   Y0
+        beq     hb_s4c
+        move.w  #3,X:(R2+6)
+        bra     hb_out
+hb_s4c:
+        move.w  Y1,B
+        abs     B                       ; |w|, 36 bits
+        move.w  X:(R2+2),A              ; wstop
+        cmp     A,B
+        bgt     hb_fast
+        move.w  X:(R2+7),Y1
+        inc.w   Y1
+        move.w  Y1,X:(R2+7)
+        move.w  X:(R2+3),B              ; nstop
+        cmp     Y1,B
+        bgt     hb_out
+        move.w  #0,X:(R2+8)
+        move.w  #5,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_fast:
+        move.w  #0,X:(R2+7)
+        bra     hb_out
+hb_s5:
+        cmp.w   #5,X0
+        bne     hb_out
+        move.w  X:(R2+7),Y1
+        inc.w   Y1
+        move.w  Y1,X:(R2+7)
+        move.w  X:(R2+4),B              ; tclose
+        cmp     Y1,B
+        bgt     hb_out
+        move.w  #0,X:(R2+6)
+hb_out:
+        move.w  X:(R2+6),A              ; st
+        asl     A                       ; 2 st
+        move.w  #$0D7C,B
+        lsrr.w  A,B
+        move.w  B1,Y0
+        bfclr   #$fffc,Y0               ; hold, en
+        asll.w  #1,Y0
+        move.w  X:(R2+8),X0             ; rel
+        or.w    X0,Y0
+        move.w  X:(R2+10),X0            ; fault
+        asll.w  #3,X0
+        or.w    X0,Y0
+        rts
