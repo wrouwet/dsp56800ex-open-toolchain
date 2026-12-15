@@ -1366,4 +1366,29 @@ typedef struct {
 frac16 mc_fid(mc_fid_t *f, frac16 w, frac16 t);
 frac16 mc_fid_asm(mc_fid_t *f, frac16 w, frac16 t);
 
+/* Ground (earth) fault detection from three measured phase currents (the
+ * earth-fault protection of industrial drives, IEC 61800-5-1; TI's and
+ * ST's three-shunt references): a healthy motor's currents sum to zero,
+ * current leaking to the frame or a cable's earth does not come back
+ * through the phases. Per call:
+ *   i0 = sat16(a + b + c)  (stored),  a0 = min(|i0|, 32767),
+ *   m = m + floor((a0 2^16 - m) / 2^sh)   (mean of |i0|, Q31),
+ *   chi = a0 > ihi ? min(chi + 1, 32767) : 0,     chi >= nhi: trip |= 1,
+ *   clo = (m >> 16) > ilo ? min(clo + 1, 32767) : 0, clo >= nlo: trip |= 2,
+ * returns trip (latched: 1 a hard short, 2 a leak; clear it to rearm).
+ * Use ilo above the sum's offset and noise (calibrate offsets first,
+ * mc_ofs). sh 0..15. Word offsets: 0 m (long), 2 sh, 3 ilo, 4 nlo,
+ * 5 ihi, 6 nhi, 7 clo, 8 chi, 9 trip, 10 i0. */
+typedef struct {
+    int32_t m;
+    int16_t sh;
+    frac16 ilo;
+    int16_t nlo;
+    frac16 ihi;
+    int16_t nhi, clo, chi, trip;
+    frac16 i0;
+} mc_gfd_t;
+int16_t mc_gfd(mc_gfd_t *g, const dsp_3ph_t *i);
+int16_t mc_gfd_asm(mc_gfd_t *g, const dsp_3ph_t *i);
+
 #endif

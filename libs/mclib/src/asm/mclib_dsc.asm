@@ -3943,3 +3943,70 @@ fid_tc:
 fid_ret:
         move.w  Y1,Y0
         rts
+
+; int16_t mc_gfd_asm(mc_gfd_t *g, const dsp_3ph_t *i)
+; mc_gfd_t, word offsets: 0 m (long), 2 sh, 3 ilo, 4 nlo, 5 ihi, 6 nhi,
+; 7 clo, 8 chi, 9 trip, 10 i0. Y1 = a0, Y0 = chi, then clo in Y1.
+mc_gfd_asm:
+        lsra    R2
+        lsra    R3
+        move.w  X:(R3),A
+        move.w  X:(R3+1),B
+        add     B,A
+        move.w  X:(R3+2),B
+        add     B,A
+        move.w  A,Y0                    ; i0 = sat16(a + b + c)
+        move.w  Y0,X:(R2+10)
+        move.w  Y0,B
+        abs     B
+        move.w  B,Y1                    ; a0 = min(|i0|, 32767)
+        move.w  Y1,B                    ; a0 2^16
+        move.l  X:(R2),A                ; m
+        sub     A,B
+        move.w  X:(R2+2),X0             ; sh
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2)              ; m
+        move.w  Y1,B
+        move.w  X:(R2+5),X0             ; ihi
+        move.w  X:(R2+8),Y0             ; chi
+        cmp     X0,B
+        ble     gfd_hiz
+        cmp.w   #32767,Y0
+        beq     gfd_hic
+        inc.w   Y0
+        bra     gfd_hic
+gfd_hiz:
+        move.w  #0,Y0
+gfd_hic:
+        move.w  Y0,X:(R2+8)
+        move.w  A1,B                    ; m >> 16
+        move.w  X:(R2+3),X0             ; ilo
+        move.w  X:(R2+7),Y1             ; clo
+        cmp     X0,B
+        ble     gfd_loz
+        cmp.w   #32767,Y1
+        beq     gfd_loc
+        inc.w   Y1
+        bra     gfd_loc
+gfd_loz:
+        move.w  #0,Y1
+gfd_loc:
+        move.w  Y1,X:(R2+7)
+        move.w  X:(R2+9),X0             ; trip
+        move.w  X:(R2+6),B              ; nhi
+        cmp     Y0,B
+        bgt     gfd_t2                  ; chi < nhi
+        move.w  #1,Y0
+        or.w    Y0,X0
+gfd_t2:
+        move.w  X:(R2+4),B              ; nlo
+        cmp     Y1,B
+        bgt     gfd_t3
+        move.w  #2,Y1
+        or.w    Y1,X0
+gfd_t3:
+        move.w  X0,X:(R2+9)
+        move.w  X0,Y0
+        rts

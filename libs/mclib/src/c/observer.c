@@ -1,6 +1,6 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
- * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid (see mclib.h). */
+ * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid, mc_gfd (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -459,4 +459,29 @@ frac16 mc_fid(mc_fid_t *f, frac16 w, frac16 t)
         f->kbl = sat32l((int64_t)f->kbl + ((2 * (int64_t)e * w) >> f->shb));
     }
     return e;
+}
+
+int16_t mc_gfd(mc_gfd_t *g, const dsp_3ph_t *i)
+{
+    frac16 i0 = sat16((int32_t)i->a + i->b + i->c);
+    int32_t a0 = i0 < 0 ? -(int32_t)i0 : i0;
+    if (a0 > 32767)
+        a0 = 32767;
+    g->i0 = i0;
+    g->m = g->m + ((a0 * 65536 - g->m) >> g->sh);
+    if (a0 > g->ihi) {
+        if (g->chi < 32767)
+            g->chi++;
+    } else
+        g->chi = 0;
+    if ((g->m >> 16) > g->ilo) {
+        if (g->clo < 32767)
+            g->clo++;
+    } else
+        g->clo = 0;
+    if (g->chi >= g->nhi)
+        g->trip |= 1;
+    if (g->clo >= g->nlo)
+        g->trip |= 2;
+    return g->trip;
 }
