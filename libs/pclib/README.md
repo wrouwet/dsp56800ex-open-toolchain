@@ -1,6 +1,6 @@
 # dsp56800ex power control library (pclib)
 
-Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, adaptive voltage positioning, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, ROCOF, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, state of power, supercapacitors), metering, frequency response analysis, LED dimming, wireless power and contactor coils.
+Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, adaptive voltage positioning, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, ROCOF, sag and swell detection, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, state of power, supercapacitors), metering, frequency response analysis, LED dimming, wireless power and contactor coils.
 
 Every function exists as portable C and as hand-written 56800EX assembly
 (the `_asm` variant), and the two give the same bits. It builds on the core library ([../core](../core)), which it links.
@@ -80,6 +80,7 @@ mathematics.
 | `pc_sremu` | synchronous rectifier diode emulation for a sync buck or boost at light load: SR on-time from volt-second balance (ton vup / vdn, DIV) with a margin, CCM detected when it fills the period |
 | `pc_rocof` | rate of change of frequency (ROCOF) relay for loss of mains (G99, IEEE 1547, VDE-AR-N 4105): filtered differentiator (frequency minus its low-pass), definite-time latched trip |
 | `pc_sop` | battery state of power (BMS current and power limits): internal-resistance model, discharge and charge currents up to the voltage limits (DIV) capped at the rated currents, with the powers at those currents |
+| `pc_sagdet` | mains sag / swell / outage detection for a UPS or static transfer switch: a fast detector on the deviation from the expected sine, a slower one on the mean square against an RMS window, latched trip bits |
 
 Formats are in [../core/include/dsp.h](../core/include/dsp.h): frac16 is
 Q15, frac32 Q31; products are exact and sums saturate like the 56800EX's
@@ -167,6 +168,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sremu | 496 | 137 |
 | rocof | 324 | 78 |
 | sop | 723 | 191 |
+| sagdet | 412 | 129 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -245,6 +247,7 @@ the host):
 | sremu | exact against the definition (300k random inputs, both modes, saturating differences); ideal inductor, k 0.95: a DCM buck and boost open the SR at 5.0 and 5.3 % of the peak current (never reversed); a buck at higher duty is detected as CCM and gets the rest of the period |
 | rocof | exact against the definition (300k random inputs and states, counter at 32767); 100 calls/s, threshold 0.9 Hz/s for 500 ms, +-5 mHz noise: a 1.2 Hz/s ramp trips after 0.71 s (measured rate within 0.4 %); a 0.5 Hz/s ramp, a 0.5 Hz step and noise alone don't trip |
 | sop | exact against the definition (300k random inputs, every branch of the division, r near 0); Li-ion cell, 20 mOhm, 3.0 .. 4.2 V, 40 / 20 A: at 3.7 V discharge 34.99 A (terminal 3.000 V, 105.0 W) and charge 20.00 A; at 3.05 V 2.49 A; below 3.0 V 0 |
+| sagdet | exact against the definition (300k random inputs and states, counters at 32767); 50 Hz mains at 10 kHz, +-10 % window, fast threshold 0.15: no trip on normal mains with noise in 1 s; an outage trips in 2 samples, a 30 degree phase jump in 19; a 15 % sag gives the sag bit after 61 ms, a 15 % swell the swell bit after 56 ms |
 
 ## Building and testing
 

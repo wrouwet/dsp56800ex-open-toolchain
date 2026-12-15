@@ -3901,3 +3901,76 @@ sop_zero:
 sop_sat:
         move.w  #32767,Y0
         rts
+
+; int16_t pc_sagdet_asm(pc_sagdet_t *d, frac16 v, frac16 vexp)
+; pc_sagdet_t, word offsets: 0 ms (long), 2 dmax, 3 nf, 4 cf, 5 sh, 6 lo,
+; 7 hi, 8 ns, 9 cs, 10 trip. v in Y0, vexp in Y1; then trip in Y1, the
+; window code (0, 2, 4) in X0.
+pc_sagdet_asm:
+        lsra    R2
+        move.w  Y0,A
+        sub     Y1,A
+        abs     A                       ; |v - vexp|
+        move.w  X:(R2+2),B              ; dmax
+        move.w  X:(R2+4),X0             ; cf
+        cmp     B,A
+        ble     sgd_fz
+        cmp.w   #32767,X0
+        beq     sgd_fc
+        inc.w   X0
+        bra     sgd_fc
+sgd_fz:
+        move.w  #0,X0
+sgd_fc:
+        move.w  X0,X:(R2+4)
+        move.w  X:(R2+10),Y1            ; trip
+        move.w  X:(R2+3),B              ; nf
+        cmp     X0,B
+        bgt     sgd_ms
+        move.w  #1,X0
+        or.w    X0,Y1
+sgd_ms:
+        mpy     Y0,Y0,B                 ; 2 v^2
+        sat     B,B
+        move.l  X:(R2),A                ; ms
+        sub     A,B
+        move.w  X:(R2+5),X0             ; sh
+        rep     X0
+        asr     B
+        add     B,A
+        move.l  A10,X:(R2)              ; ms
+        move.w  A1,Y0                   ; m = ms >> 16
+        move.w  Y0,B
+        move.w  X:(R2+6),X0             ; lo
+        mpy     X0,X0,A
+        move.w  #0,A0                   ; (2 lo^2 >> 16) 2^16
+        move.w  #2,X0
+        cmp     A,B
+        blt     sgd_out                 ; sag
+        move.w  X:(R2+7),X0             ; hi
+        mpy     X0,X0,A
+        move.w  #0,A0
+        move.w  #4,X0
+        cmp     A,B
+        bgt     sgd_out                 ; swell
+        move.w  #0,X0
+sgd_out:
+        move.w  X:(R2+9),Y0             ; cs
+        tst.w   X0
+        beq     sgd_in
+        cmp.w   #32767,Y0
+        beq     sgd_cc
+        inc.w   Y0
+        bra     sgd_cc
+sgd_in:
+        move.w  #0,Y0
+sgd_cc:
+        move.w  Y0,X:(R2+9)
+        move.w  X:(R2+8),B              ; ns
+        cmp     Y0,B
+        bgt     sgd_ret
+        or.w    X0,Y1
+sgd_ret:
+        move.w  Y1,X:(R2+10)
+        move.w  Y1,Y0
+        rts

@@ -3954,6 +3954,74 @@ int main(void)
             fabs(ichg - 20) > 0.05 || fabs(q.idis / 32768.0 * 50 - 2.5) > 0.05 || z.idis != 0)
             fail = 1;
     }
+    /* sagdet: random inputs and states against the definition; then 50 Hz
+     * mains of amplitude 0.8 at 10 kHz, vexp the ideal sine, window +-10 %
+     * of the RMS, dmax 0.15 for 3 samples, sh 9 (51 ms: the mean square
+     * must span cycles, or the 2f ripple of v^2 crosses the window), 50
+     * samples for the window: normal mains with +-0.01 noise never trips in
+     * 1 s; an outage trips the fast detector within 15 samples; a 15 % sag
+     * gives the sag bit only, a 15 % swell the swell bit only, both within
+     * 150 ms; a 30 degree phase jump trips the fast detector. */
+    {
+        long bad = 0;
+        uint32_t s = 7121;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            pc_sagdet_t d = {(int32_t)((uint32_t)PLCG() << 15 ^ (uint32_t)PLCG()), (frac16)(PLCG() & 0x7fff),
+                             (int16_t)(PLCG() % 10), (int16_t)(PLCG() % 12), (int16_t)(PLCG() & 15),
+                             (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 30),
+                             (int16_t)(PLCG() % 40), (int16_t)(PLCG() & 7)};
+            if ((r & 7) == 3)
+                d.cf = d.cs = 32767, d.nf = d.ns = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 v = (frac16)PLCG(), ve = (frac16)PLCG();
+                if ((n & 15) == 9)
+                    v = -32768;
+                if ((n & 3) == 1)
+                    ve = (frac16)(v + PLCG() % 2000 - 1000);
+                double dev = fabs((double)v - ve);
+                int cf = dev > d.dmax ? (d.cf < 32767 ? d.cf + 1 : 32767) : 0;
+                int trip = d.trip | (cf >= d.nf);
+                double p = fmin(2147483647.0, 2.0 * v * v);
+                double ms = d.ms + floor((p - d.ms) / ldexp(1, d.sh));
+                double m = floor(ms / 65536), lq = floor(2.0 * d.lo * d.lo / 65536), hq = floor(2.0 * d.hi * d.hi / 65536);
+                int out = m < lq ? 2 : m > hq ? 4 : 0;
+                int cs = out ? (d.cs < 32767 ? d.cs + 1 : 32767) : 0;
+                if (cs >= d.ns)
+                    trip |= out;
+                int y = pc_sagdet(&d, v, ve);
+                bad += y != trip || d.trip != trip || d.cf != cf || d.cs != cs || d.ms != ms;
+            }
+        }
+        int trips[5], when[5];
+        double vr = 0.8 / sqrt(2);
+        for (int sc = 0; sc < 5; sc++) {
+            /* 0 normal, 1 outage, 2 sag 15 %, 3 swell 15 %, 4 phase jump 30 degrees */
+            pc_sagdet_t d = {(int32_t)(vr * vr * 2147483648.0), FRAC16(0.15), 3, 0, 9, FRAC16(0.9 * vr),
+                             FRAC16(1.1 * vr), 50, 0, 0};
+            when[sc] = -1;
+            for (int k = 0; k < 10000; k++) {
+                double t = 2 * M_PI * 50 * k / 10000.0, a = 0.8, ph = 0;
+                if (k >= 5037) {
+                    a = sc == 1 ? 0 : sc == 2 ? 0.68 : sc == 3 ? 0.92 : 0.8;
+                    ph = sc == 4 ? M_PI / 6 : 0;
+                }
+                double v = a * sin(t + ph) + 0.01 * (PLCG() / 32768.0 - 1);
+                int y = pc_sagdet(&d, FRAC16(fmax(-1, fmin(0.9999, v))), FRAC16(0.8 * sin(t)));
+                if (y && when[sc] < 0)
+                    when[sc] = k - 5037;
+            }
+            trips[sc] = d.trip;
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); normal: trip %d; outage: trip %d after %d samples; sag 15 %%: "
+               "trip %d after %.1f ms; swell 15 %%: trip %d after %.1f ms; 30 degree jump: trip %d after %d samples\n",
+               "sagdet", bad, trips[0], trips[1], when[1], trips[2], when[2] / 10.0, trips[3], when[3] / 10.0, trips[4],
+               when[4]);
+        if (bad || trips[0] || !(trips[1] & 1) || when[1] < 0 || when[1] > 15 || trips[2] != 2 || when[2] > 1500 ||
+            trips[3] != 4 || when[3] > 1500 || !(trips[4] & 1))
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

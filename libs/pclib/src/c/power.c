@@ -2,7 +2,7 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop
+ * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop, pc_sagdet
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -783,4 +783,34 @@ frac16 pc_sop(pc_sop_t *s, frac16 ocv, frac16 r)
     s->pdis = (frac16)(((int32_t)s->idis * vd) >> 15);
     s->pchg = (frac16)(((int32_t)s->ichg * vc) >> 15);
     return s->idis;
+}
+
+int16_t pc_sagdet(pc_sagdet_t *d, frac16 v, frac16 vexp)
+{
+    int32_t dev = (int32_t)v - vexp;
+    if (dev < 0)
+        dev = -dev;
+    if (dev > d->dmax) {
+        if (d->cf < 32767)
+            d->cf++;
+    } else
+        d->cf = 0;
+    if (d->cf >= d->nf)
+        d->trip |= 1;
+    int64_t p = 2 * (int64_t)v * v;
+    if (p > 2147483647)
+        p = 2147483647;
+    d->ms = (int32_t)(d->ms + ((p - d->ms) >> d->sh));
+    int16_t m = (int16_t)(d->ms >> 16);
+    int16_t lq = (int16_t)((2 * (int32_t)d->lo * d->lo) >> 16);
+    int16_t hq = (int16_t)((2 * (int32_t)d->hi * d->hi) >> 16);
+    int16_t out = m < lq ? 2 : m > hq ? 4 : 0;
+    if (out) {
+        if (d->cs < 32767)
+            d->cs++;
+    } else
+        d->cs = 0;
+    if (d->cs >= d->ns)
+        d->trip |= out;
+    return d->trip;
 }

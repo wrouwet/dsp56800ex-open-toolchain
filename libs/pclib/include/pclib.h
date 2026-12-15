@@ -1457,4 +1457,30 @@ typedef struct {
 frac16 pc_sop(pc_sop_t *s, frac16 ocv, frac16 r);
 frac16 pc_sop_asm(pc_sop_t *s, frac16 ocv, frac16 r);
 
+/* Mains sag and swell detection for a UPS / static transfer switch (the
+ * transfer decision of line-interactive and offline UPS references): a
+ * fast detector on the instantaneous deviation from the expected
+ * waveform (vexp, e.g. the PLL's ideal sine), which sees a sag or an
+ * outage within a fraction of a cycle, and a slower one on the mean square
+ * against the window [lo, hi]. Per sample:
+ *   cf = |v - vexp| > dmax ? min(cf + 1, 32767) : 0;  cf >= nf: trip |= 1,
+ *   ms = ms + floor((sat32(2 v^2) - ms) / 2^sh)     (Q31, mean square),
+ *   m = ms >> 16,  out = m < (2 lo^2 >> 16) ? 2 : m > (2 hi^2 >> 16) ? 4 : 0,
+ *   cs = out ? min(cs + 1, 32767) : 0;  cs >= ns: trip |= out,
+ * returns trip (latched: 1 fast deviation, 2 sag, 4 swell; transfer on
+ * any, clear it when the mains has been good long enough). lo, hi, dmax
+ * 0..32767 (lo, hi as RMS levels), sh 0..15 (2^sh samples should span
+ * several mains cycles, or the 2f ripple of v^2 crosses the window).
+ * Word offsets: 0 ms (long),
+ * 2 dmax, 3 nf, 4 cf, 5 sh, 6 lo, 7 hi, 8 ns, 9 cs, 10 trip. */
+typedef struct {
+    int32_t ms;
+    frac16 dmax;
+    int16_t nf, cf, sh;
+    frac16 lo, hi;
+    int16_t ns, cs, trip;
+} pc_sagdet_t;
+int16_t pc_sagdet(pc_sagdet_t *d, frac16 v, frac16 vexp);
+int16_t pc_sagdet_asm(pc_sagdet_t *d, frac16 v, frac16 vexp);
+
 #endif
