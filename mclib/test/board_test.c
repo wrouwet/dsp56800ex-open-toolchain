@@ -1625,6 +1625,35 @@ int main(void)
         TIME(sink = ASM(mc_fid)(&f2, in3[i_].a, in3[i_].b), ca);
     }
     row("fid", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_gfd_t gc = {(int32_t)((uint32_t)(uint16_t)rnd() << 15 ^ (uint16_t)rnd()), (int16_t)(rnd() & 15),
+                           (frac16)(rnd() & 0x7fff), (int16_t)((uint16_t)rnd() % 50), (frac16)(rnd() & 0x7fff),
+                           (int16_t)((uint16_t)rnd() % 20), (int16_t)((uint16_t)rnd() % 60),
+                           (int16_t)((uint16_t)rnd() % 30), (int16_t)(rnd() & 3), 0},
+                     ga;
+            if ((r & 7) == 3)
+                gc.clo = gc.chi = 32767, gc.nlo = gc.nhi = 32767;
+            ga = gc;
+            for (int16_t n = 0; n < 32; n++) {
+                dsp_3ph_t i = in3[(r * 32 + n) & (N - 1)];
+                if ((r & 3) == 1)
+                    i.c = (frac16)(-i.a - i.b + (rnd() & 255) - 128);
+                cmp16(mc_gfd(&gc, &i), ASM(mc_gfd)(&ga, &i));
+                cmp16(gc.i0, ga.i0);
+                cmp16(gc.clo, ga.clo);
+                cmp16(gc.chi, ga.chi);
+                cmp16((frac16)gc.m, (frac16)ga.m);
+                cmp16((frac16)(gc.m >> 16), (frac16)(ga.m >> 16));
+            }
+        }
+        mc_gfd_t g1 = {0, 6, 655, 500, 9830, 3, 0, 0, 0, 0}, g2 = g1;
+        TIME(sink = mc_gfd(&g1, &in3[i_]), cc);
+        TIME(sink = ASM(mc_gfd)(&g2, &in3[i_]), ca);
+    }
+    row("gfd", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

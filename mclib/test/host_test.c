@@ -3391,6 +3391,64 @@ int main(void)
         if (bad || fabs(tc - 0.1) > 0.002 || fabs(kb - 0.3) > 0.003 || !frozen)
             fail = 1;
     }
+    /* gfd: random inputs and states against the definition (counters at
+     * 32767, sums that saturate); then balanced 0.8 currents at 50 Hz
+     * (fs 10 kHz) with +-0.01 noise per phase: no trip in 1 s; a 0.05
+     * leak to earth (sinusoidal, mean |i0| 0.032 > ilo 0.02, nlo 500):
+     * slow trip only, within 0.15 s; a 0.5 earth short (ihi 0.3, nhi 3):
+     * fast trip within 4 samples of where |i0| first exceeds 0.3. */
+    {
+        long bad = 0;
+        uint32_t s = 3331;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_gfd_t g = {(int32_t)((uint32_t)PLCG() << 15 ^ (uint32_t)PLCG()), (int16_t)(PLCG() & 15),
+                          (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 50), (frac16)(PLCG() & 0x7fff),
+                          (int16_t)(PLCG() % 20), (int16_t)(PLCG() % 60), (int16_t)(PLCG() % 30),
+                          (int16_t)(PLCG() & 3), 0};
+            if ((r & 7) == 3)
+                g.clo = g.chi = 32767, g.nlo = g.nhi = 32767;
+            for (int n = 0; n < 100; n++) {
+                dsp_3ph_t i = {(frac16)PLCG(), (frac16)PLCG(), (frac16)PLCG()};
+                if ((r & 3) == 1)
+                    i.c = (frac16)(-i.a - i.b + PLCG() % 400 - 200);
+                double i0 = fmin(32767, fmax(-32768, (double)i.a + i.b + i.c)), a0 = fmin(32767, fabs(i0));
+                double m = g.m + floor((a0 * 65536 - g.m) / ldexp(1, g.sh));
+                int chi = a0 > g.ihi ? (g.chi < 32767 ? g.chi + 1 : 32767) : 0;
+                int clo = floor(m / 65536) > g.ilo ? (g.clo < 32767 ? g.clo + 1 : 32767) : 0;
+                int trip = g.trip | (chi >= g.nhi) | (clo >= g.nlo) << 1;
+                int y = mc_gfd(&g, &i);
+                bad += y != trip || g.trip != trip || g.m != m || g.chi != chi || g.clo != clo || g.i0 != i0;
+            }
+        }
+        int trips[3], when[3];
+        for (int sc = 0; sc < 3; sc++) {
+            mc_gfd_t g = {0, 6, FRAC16(0.02), 500, FRAC16(0.3), 3, 0, 0, 0, 0};
+            double leak = sc == 1 ? 0.05 : sc == 2 ? 0.5 : 0;
+            trips[sc] = 0, when[sc] = -1;
+            int first = -1;
+            for (int k = 0; k < 10000; k++) {
+                double t = 2 * M_PI * 50 * k / 10000.0;
+                double n1 = 0.01 * (PLCG() / 32768.0 - 1), n2 = 0.01 * (PLCG() / 32768.0 - 1),
+                       n3 = 0.01 * (PLCG() / 32768.0 - 1);
+                double ia = 0.8 * sin(t) + n1, ib = 0.8 * sin(t - 2 * M_PI / 3) + n2;
+                double ic = 0.8 * sin(t + 2 * M_PI / 3) + n3 + leak * sin(t + 0.3);
+                dsp_3ph_t i = {FRAC16(ia), FRAC16(ib), FRAC16(ic)};
+                if (first < 0 && fabs(leak * sin(t + 0.3)) > 0.3)
+                    first = k;
+                int y = mc_gfd(&g, &i);
+                if (y && when[sc] < 0)
+                    when[sc] = k - (sc == 2 ? first : 0);
+            }
+            trips[sc] = g.trip;
+        }
+#undef PLCG
+        printf("%-14s %ld mismatches (300k random); healthy: trip %d; 5 %% leak: trip %d after %.3f s; 50 %% short: "
+               "trip %d, %d samples after |i0| > ihi\n", "gfd", bad, trips[0], trips[1], when[1] / 10000.0, trips[2],
+               when[2]);
+        if (bad || trips[0] || trips[1] != 2 || when[1] > 1500 || !(trips[2] & 1) || when[2] < 0 || when[2] > 4)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }
