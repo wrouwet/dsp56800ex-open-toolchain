@@ -1513,4 +1513,36 @@ typedef struct {
 frac16 pc_fan(pc_fan_t *f, frac16 t, frac16 spd);
 frac16 pc_fan_asm(pc_fan_t *f, frac16 t, frac16 spd);
 
+
+/* DC-DC soft start into a pre-biased output, with power good and
+ * latched output over / under-voltage protection (point-of-load
+ * converters: TI's and Infineon's digital POL controllers, PMBus
+ * POWER_GOOD and VOUT_OV / UV faults). The reference ramp starts at the
+ * measured output, and the synchronous rectifier stays off (diode
+ * emulation) while the reference is below the output, so a pre-charged
+ * output is never pulled down. Per call with the enable en and the
+ * output voltage vo:
+ *   en == 0: st = ref = cnt = pg = sr = fault = 0, return 0
+ *   vo > vov and st != 3: st = 3, fault = 1 (over-voltage)
+ *   st 0: ref = clamp(vo, 0, vref), st = 1, cnt = ucnt = 0
+ *   st 1 (ramp): ref = min(ref + step, vref); ref == vref: st = 2, cnt = 0
+ *   st 2 (regulating): |vo - vref| <= win: cnt += 1 (up to npg), else
+ *        cnt = 0; vo < vuv: ucnt += 1 (up to 32767), ucnt >= nuv: st = 3,
+ *        fault = 2 (under-voltage), else ucnt = 0
+ *   st 3 (latched off until en drops): ref = cnt = 0
+ *   pg = st == 2 and cnt >= npg;  sr = st == 2 or (st == 1 and ref > vo)
+ * returns ref. vref, step 0..32767, npg >= 1. Word offsets: 0 vref,
+ * 1 step, 2 win, 3 npg, 4 vov, 5 vuv, 6 nuv, 7 st, 8 ref, 9 cnt,
+ * 10 ucnt, 11 pg, 12 sr, 13 fault. */
+typedef struct {
+    frac16 vref, step, win;
+    int16_t npg;
+    frac16 vov, vuv;
+    int16_t nuv, st;
+    frac16 ref;
+    int16_t cnt, ucnt, pg, sr, fault;
+} pc_sstart_t;
+frac16 pc_sstart(pc_sstart_t *s, int16_t en, frac16 vo);
+frac16 pc_sstart_asm(pc_sstart_t *s, int16_t en, frac16 vo);
+
 #endif
