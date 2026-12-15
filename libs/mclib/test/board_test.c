@@ -1654,6 +1654,34 @@ int main(void)
         TIME(sink = ASM(mc_gfd)(&g2, &in3[i_]), ca);
     }
     row("gfd", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_spdlim_t lc = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (int16_t)(rnd() & 15),
+                              (frac16)(rnd() & 0x7fff), (int16_t)((uint16_t)rnd() % 30),
+                              (int16_t)((uint16_t)rnd() % 40), (int16_t)(rnd() & 1), 0},
+                        la;
+            if ((r & 7) == 3)
+                lc.cnt = 32767, lc.n = 32767;
+            la = lc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 t = rnd(), w = rnd();
+                if ((n & 15) == 9)
+                    w = -32768;
+                if ((n & 15) == 10)
+                    t = -32768;
+                cmp16(mc_spdlim(&lc, t, w), ASM(mc_spdlim)(&la, t, w));
+                cmp16(lc.lim, la.lim);
+                cmp16(lc.cnt, la.cnt);
+                cmp16(lc.trip, la.trip);
+            }
+        }
+        mc_spdlim_t l1 = {19661, 32767, 4, 22938, 20, 0, 0, 0}, l2 = l1;
+        TIME(sink = mc_spdlim(&l1, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(mc_spdlim)(&l2, in3[i_].a, in3[i_].b), ca);
+    }
+    row("spdlim", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

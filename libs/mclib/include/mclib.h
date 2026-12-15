@@ -1391,4 +1391,28 @@ typedef struct {
 int16_t mc_gfd(mc_gfd_t *g, const dsp_3ph_t *i);
 int16_t mc_gfd_asm(mc_gfd_t *g, const dsp_3ph_t *i);
 
+/* Speed limit in torque control, with an overspeed trip (the speed limit
+ * of torque-mode drives: winders, test benches, traction; it keeps a
+ * motor from running away when the load goes): the torque that would
+ * accelerate further is limited by a proportional term on the margin to
+ * wlim, which brakes above it. Per call with the torque command tref and
+ * the speed w:
+ *   e   = sat16(wlim - |w|),
+ *   lim = sat16(floor(kp e / 2^(15 - sh)))   (stored; negative: braking),
+ *   a   = tref, or -tref for w < 0           (the accelerating part),
+ *   out = a > lim ? (w < 0 ? sat16(-lim) : lim) : tref;
+ *   cnt = |w| > wtrip ? min(cnt + 1, 32767) : 0;  cnt >= n: trip = 1,
+ * returns out (trip is latched; act on it, e.g. safe torque off).
+ * kp 0..32767, sh 0..15, wlim, wtrip >= 0. Word offsets: 0 wlim, 1 kp,
+ * 2 sh, 3 wtrip, 4 n, 5 cnt, 6 trip, 7 lim. */
+typedef struct {
+    frac16 wlim, kp;
+    int16_t sh;
+    frac16 wtrip;
+    int16_t n, cnt, trip;
+    frac16 lim;
+} mc_spdlim_t;
+frac16 mc_spdlim(mc_spdlim_t *l, frac16 tref, frac16 w);
+frac16 mc_spdlim_asm(mc_spdlim_t *l, frac16 tref, frac16 w);
+
 #endif
