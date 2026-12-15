@@ -15,8 +15,10 @@
  * Special inputs (NaN, Inf, a zero or negative argument to logf) give the
  * IEEE special results on the EX (soft float); the EF has no infinities
  * or NaNs in its arithmetic, so there they are bit patterns at most.
- * No powf: in float, exp(y log x) loses |y ln x| 2^-24 of relative
- * accuracy.
+ * powf runs in double (software, so it is the slow one: see bench/float):
+ * correctly rounded except within about 2^-20 ulp of a halfway point,
+ * with the C99 special cases (negative x to an integer power keeps the
+ * sign of an odd one; to a non-integer power it is NaN).
  *
  * DSC_MATH_NAME lets a host test build the library under other names. */
 #ifndef DSC_MATH_H
@@ -98,6 +100,7 @@ float DSC_MATH_NAME(fminf)(float x, float y);
 float DSC_MATH_NAME(fmaxf)(float x, float y);
 float DSC_MATH_NAME(sqrtf)(float x);
 float DSC_MATH_NAME(hypotf)(float x, float y);
+float DSC_MATH_NAME(powf)(float x, float y);
 float DSC_MATH_NAME(sinf)(float x);
 float DSC_MATH_NAME(cosf)(float x);
 float DSC_MATH_NAME(tanf)(float x);

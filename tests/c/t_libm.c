@@ -44,6 +44,8 @@ void run_tests(void)
         R32(b(dsc_frexpf(x, &e)));
         R16(e);
         R32(b(dsc_ldexpf(x, (int)i - 8)));
+        R32(b(dsc_powf(a, 11.5f)) ^ b(dsc_powf(a, -0.37f)));
+        R32(b(dsc_powf(x, 3.0f)) ^ b(dsc_powf(x, -7.0f)) ^ b(dsc_powf(a, 2.0f)));
         for (unsigned j = 0; j < N_ELEMS(ys); j++) {
             float y = ys[j];
             R32(b(dsc_atan2f(y, x)));

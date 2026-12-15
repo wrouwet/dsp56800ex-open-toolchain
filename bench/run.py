@@ -44,12 +44,14 @@ SIM = False                             # --sim: the simulator instead of the bo
 CPU = "56800ex"                         # --cpu
 SIM_CYCLES = 2_000_000_000              # give up after this many simulated cycles
 REG_OB0CR = 52                          # EOnCE breakpoint unit control (tools/dsc-gdb)
-# compiler-rt helpers (64-bit division for printf, soft float); dsc-as takes
+# compiler-rt helpers (64-bit division for printf, soft float and double); dsc-as takes
 # only the ones a program references.
 CRT_DIR = os.path.join(WORK, "llvm-project", "compiler-rt", "lib", "builtins")
 CRT_FILES = ["ashldi3", "lshrdi3", "ashrdi3", "muldi3", "udivmoddi4", "divdi3", "udivdi3",
              "moddi3", "umoddi3", "addsf3", "subsf3", "mulsf3", "divsf3", "comparesf2",
-             "floatsisf", "floatunsisf", "fixsfsi", "fixunssfsi", "fp_mode"]
+             "floatsisf", "floatunsisf", "fixsfsi", "fixunssfsi", "fp_mode",
+             "adddf3", "subdf3", "muldf3", "divdf3", "comparedf2", "floatsidf", "fixdfsi",
+             "extendsfdf2", "truncdfsf2"]
 
 
 def builtins_asm():

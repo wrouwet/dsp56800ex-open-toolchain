@@ -206,6 +206,7 @@ int main(void)
     LIBM("logf", bm_logf(out[i]));
     LIBM("atan2f", bm_atan2f(xb[i], xa[i + 1]));
     LIBM("sqrtf", bm_sqrtf(out[i]));
+    LIBM("powf", bm_powf(out[i], xb[i]));
 #undef LIBM
     return 0;
 }

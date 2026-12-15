@@ -614,3 +614,100 @@ float F(tanhf)(float x)
     y = y * z;
     return y * x + x;
 }
+
+/* ---- powf: log2 and exp2 in double -------------------------------------- */
+
+/* In float, exp(y log x) loses |y log x| 2^-24 of relative accuracy, so
+ * the core runs in double (software on every DSC core): log2 |x| from the
+ * atanh series, t = y log2 |x|, 2^t = 2^k 2^f with |f| <= 1/2 from the
+ * exponential series, scaled by 2^k exactly in double and rounded to
+ * float once (also into the denormals). The double result is within
+ * about 2^-44 relative, so the float result is the correctly rounded one
+ * except within 2^-20 ulp of a halfway point. */
+static double pw_bits(uint64_t u)
+{
+    union { uint64_t u; double d; } v = {u};
+    return v.d;
+}
+
+static double pw_log2(double x)                 /* x > 0, normal */
+{
+    union { double d; uint64_t u; } v = {x};
+    int32_t e = (int32_t)(v.u >> 52) - 1023;
+    double m = pw_bits((v.u & 0x000fffffffffffffull) | 0x3ff0000000000000ull);
+    if (m > 1.4142135623730951) {
+        m = m * 0.5;
+        e += 1;
+    }
+    double s = (m - 1.0) / (m + 1.0), z = s * s;    /* |s| <= 0.1716 */
+    double p = 1.0 / 21;
+    p = p * z + 1.0 / 19;
+    p = p * z + 1.0 / 17;
+    p = p * z + 1.0 / 15;
+    p = p * z + 1.0 / 13;
+    p = p * z + 1.0 / 11;
+    p = p * z + 1.0 / 9;
+    p = p * z + 1.0 / 7;
+    p = p * z + 1.0 / 5;
+    p = p * z + 1.0 / 3;
+    p = p * z;
+    /* ln m = 2 s (1 + p); log2 m = (2 / ln 2) (s + s p) */
+    double l = (s * p + s) * 2.8853900817779268;
+    return l + (double)e;
+}
+
+static double pw_exp2(double f)                 /* |f| <= 1/2 */
+{
+    double z = f * 0.6931471805599453;
+    double p = 1.0 / 6227020800.0;              /* 1/13! */
+    p = p * z + 1.0 / 479001600.0;
+    p = p * z + 1.0 / 39916800.0;
+    p = p * z + 1.0 / 3628800.0;
+    p = p * z + 1.0 / 362880.0;
+    p = p * z + 1.0 / 40320.0;
+    p = p * z + 1.0 / 5040.0;
+    p = p * z + 1.0 / 720.0;
+    p = p * z + 1.0 / 120.0;
+    p = p * z + 1.0 / 24.0;
+    p = p * z + 1.0 / 6.0;
+    p = p * z + 0.5;
+    p = p * z + 1.0;
+    return p * z + 1.0;
+}
+
+float F(powf)(float x, float y)
+{
+    uint32_t ux = bits(x), uy = bits(y);
+    uint32_t ax = ux & 0x7fffffffu, ay = uy & 0x7fffffffu;
+    if (ay == 0 || ux == 0x3f800000u)
+        return 1.0f;                            /* x^0, 1^y (even NaN) */
+    if (ax > 0x7f800000u || ay > 0x7f800000u)
+        return x + y;                           /* NaN */
+    int16_t yint = 0;                           /* 0 not an integer, 1 odd, 2 even */
+    if (ay >= 0x4b800000u)
+        yint = 2;                               /* |y| >= 2^24 (or Inf) */
+    else if (ay >= 0x3f800000u) {
+        int16_t sh = (int16_t)(150 - (int16_t)(ay >> 23));
+        uint32_t m = (ay & 0x7fffffu) | 0x800000u;
+        if ((m & ((1ul << sh) - 1)) == 0)
+            yint = ((m >> sh) & 1) ? 1 : 2;
+    }
+    if (ay == 0x7f800000u) {                    /* y = +-Inf */
+        if (ax == 0x3f800000u)
+            return 1.0f;
+        return (ax < 0x3f800000u) == !(uy >> 31) ? 0.0f : fbits(0x7f800000u);
+    }
+    uint32_t sign = (ux >> 31) && yint == 1 ? 0x80000000u : 0;
+    if (ax == 0 || ax == 0x7f800000u)           /* +-0, +-Inf */
+        return fbits(sign | ((ax == 0) == (uy >> 31) ? 0x7f800000u : 0));
+    if ((ux >> 31) && yint == 0)
+        return fbits(0x7fc00000u);              /* negative ** non-integer */
+    double t = (double)y * pw_log2((double)fbits(ax));
+    if (t >= 128.0)
+        return fbits(sign | 0x7f800000u);       /* overflow */
+    if (t < -151.0)
+        return fbits(sign);                     /* underflow */
+    int32_t k = (int32_t)(t >= 0 ? t + 0.5 : t - 0.5);
+    double r = pw_exp2(t - (double)k) * pw_bits((uint64_t)(k + 1023) << 52);
+    return fbits(bits((float)r) | sign);
+}

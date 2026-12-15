@@ -111,6 +111,65 @@ int main(void)
         if (w > 3)
             fails++;
     }
+    /* powf against powl (80-bit): correctly rounded but within ~2^-20 ulp
+     * of a halfway point, so the worst error stays at 0.5 ulp (+ 1e-5);
+     * ranges: moderate, x near 1 with large y, results near the overflow
+     * and in the denormals, integer powers of negative x */
+    {
+        double w = 0;
+        float wx = 0, wy = 0;
+        long n = 0;
+        for (int i = 0; i < 1600000; i++) {
+            float x, y;
+            switch (i & 7) {
+            case 0: case 1: x = urand(1e-3f, 1e3f), y = urand(-20.0f, 20.0f); break;
+            case 2: x = urand(0.0f, 4.0f), y = urand(-60.0f, 60.0f); break;
+            case 3: x = 1.0f + urand(-1e-3f, 1e-3f), y = urand(-1e5f, 1e5f); break;
+            case 4: x = urand(1.5f, 3e4f), y = 127.9f / log2f(x) * urand(0.98f, 1.0f); break;
+            case 5: x = urand(1.5f, 3e4f), y = -149.0f / log2f(x) * urand(0.94f, 1.0f); break;
+            case 6: x = urand(-30.0f, 30.0f), y = (float)((int)urand(-25.0f, 25.0f)); break;
+            default: x = urand(0.9f, 1.1f), y = urand(-800.0f, 800.0f); break;
+            }
+            if (x == 0)
+                continue;
+            long double ref = powl(x, y);
+            if (!isfinite((double)ref) || fabsl(ref) > 3.4028234e38L)
+                continue;
+            float got = dsc_powf(x, y);
+            double u;
+            if (fabsl(ref) < 1.17549435e-38L)       /* denormal: ulp 2^-149 */
+                u = (double)(fabsl((long double)got - ref) / 1.40129846e-45L);
+            else {
+                int e;
+                frexpl(ref, &e);
+                u = (double)(fabsl((long double)got - ref) / ldexpl(1.0L, e - 24));
+            }
+            n++;
+            if (u > w)
+                w = u, wx = x, wy = y;
+        }
+        printf("powf (%ld points): worst %.6f ulp (at %g ^ %g)%s\n", n, w, (double)wx, (double)wy,
+               w > 0.50001 ? "  FAIL" : "");
+        if (w > 0.50001)
+            fails++;
+        /* special cases: the same bits as glibc's powf (C99 Annex F) */
+        static const float sv[] = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 2.0f, -2.0f, 3.0f, -3.0f, 0.25f,
+                                   1e-45f, -1e-45f, 1e30f, -1e30f, INFINITY, -INFINITY, NAN, 1.5f, -1.5f,
+                                   16777216.0f, -16777215.0f, 8388609.0f, 1e10f, 0.999999f, 1.000001f};
+        int bad = 0;
+        for (unsigned i = 0; i < sizeof sv / sizeof sv[0]; i++)
+            for (unsigned j = 0; j < sizeof sv / sizeof sv[0]; j++) {
+                float a = dsc_powf(sv[i], sv[j]), b = powf(sv[i], sv[j]);
+                if (!(ub(a) == ub(b) || (isnan(a) && isnan(b)))) {
+                    if (bad++ < 5)
+                        printf("  powf(%g, %g): %a, glibc %a\n", (double)sv[i], (double)sv[j], (double)a,
+                               (double)b);
+                }
+            }
+        printf("powf special cases: %d differ from glibc%s\n", bad, bad ? "  FAIL" : "");
+        if (bad)
+            fails++;
+    }
     /* special values (IEEE on the host and the EX) */
     int sp = dsc_logf(0.0f) == -INFINITY && isnan(dsc_logf(-1.0f)) && isnan(dsc_sqrtf(-1.0f)) &&
              dsc_expf(100.0f) == INFINITY && dsc_expf(-100.0f) == 0 && dsc_atan2f(0.0f, -1.0f) == (float)M_PI &&

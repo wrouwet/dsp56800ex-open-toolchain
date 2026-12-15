@@ -219,7 +219,7 @@ cycles per output, including saving a borrowed pointer register). Still open:
 `float/float.c`: single-precision kernels in plain C (dot product, FIR,
 biquad cascade, matrix multiply, Newton square root with divisions, a sine
 polynomial, a control step with int/float conversions) and the math
-library's sinf, expf, logf, atan2f and sqrtf (runtime/libm.c, included
+library's sinf, expf, logf, atan2f, sqrtf and powf (runtime/libm.c, included
 under other names so the host build runs the same code). The checksum of
 the outputs' bit patterns must match a host build (gcc
 `-ffp-contract=off`): soft float, the EFPU and SSE all round each operation
@@ -261,6 +261,7 @@ simulator columns with each other, not with the board:
 | logf | 11490 | 5151 | 188 |
 | atan2f | 6562 | 3039 | 171 |
 | sqrtf (EF: FSSQRT) | 1729 | 1065 | 20 |
+| powf (in software double) | 49089 | 22810 | 22815 |
 
 The integer side is the same core, so the EX and EF simulator columns
 agree there. On the same timing model the EFPU runs these float kernels
@@ -268,3 +269,8 @@ agree there. On the same timing model the EFPU runs these float kernels
 FSMAX / FSMIN, docs/compiler-notes.md). On EF silicon the absolute
 figures will be higher than the model's: for the integer benchmarks the
 board measured 1.0 to 1.6 times the model's cycles.
+
+powf is the exception: it computes in double, which is software on
+every DSC core, so the EF runs it no faster than the EX. It buys correct
+rounding (float's exp(y log x) loses |y ln x| 2^-24 of relative
+accuracy).
