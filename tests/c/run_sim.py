@@ -25,8 +25,9 @@ run = importlib.util.module_from_spec(spec)
 loader.exec_module(run)
 
 
-# Tests that need peripherals the simulator doesn't model (timer interrupts).
-BOARD_ONLY = {"t_irq", "t_irq2"}
+# Tests that need peripherals the simulator doesn't model (it has PIT0 and
+# its interrupt: t_irq, t_irq2 and t_irqf run).
+BOARD_ONLY = set()
 # Tests of IEEE special values (Inf, NaN, denormals), which the EF's EFPU
 # replaces with its defaults (+-max, 0): tests/test_efpu.py checks those.
 EX_ONLY = {"t_ieee"}

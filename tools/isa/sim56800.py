@@ -87,6 +87,8 @@ class CPU:
         self.rep = 0
         self.f = [0] * 8                        # EFPU F0-F7 (32-bit)
         self.fpcsr = 0
+        self._pit_on = False                    # PIT0 counting (see _pit_tick)
+        self._pit_cnt = self._pit_last = 0
 
     # ---- memory -------------------------------------------------------
     # Peripheral status registers that startup and console code poll read
@@ -95,6 +97,13 @@ class CPU:
              0xE083: 0xC000, 0xE093: 0xC000, 0xE0A3: 0xC000}   # QSCIn_STAT: TDRE, TIDLE
 
     TMR0_CNTR, TMR1_HOLD = 0xE145, 0xE154      # the board's cycle counter (cascaded)
+
+    # Interrupts: PIT0 (what tests/c's t_irq and t_irq2 use) through the
+    # INTC. PIT0_CTRL: CNT_EN bit 0, PRIE bit 1, PRF bit 2 (set at each
+    # roll-over, cleared by writing 0), prescaler 2^(bits 6:3); it counts
+    # bus clocks (= the timing model's cycles) to MOD, then rolls over.
+    PIT0_CTRL, PIT0_MOD, PIT0_VECTOR = 0xE100, 0xE101, 95
+    INTC_IPR10, INTC_VBA, INTC_CTRL = 0xE30A, 0xE30D, 0xE31B
 
     def xr(self, a):
         a &= M24
@@ -109,7 +118,13 @@ class CPU:
         return self.x.get(a, 0)
 
     def xw(self, a, v):
-        self.x[a & M24] = v & M16
+        a &= M24
+        self.x[a] = v & M16
+        if a == self.PIT0_CTRL:
+            on = bool(v & 1)
+            if on and not self._pit_on:
+                self._pit_cnt, self._pit_last = 0, self.cycles
+            self._pit_on = on
 
     def xr32(self, a):
         # a long is the even/odd word pair: an odd address (X:(SP-k)) names
@@ -415,6 +430,41 @@ class CPU:
             if mn[0] == "b" and self.pc != pc + n and mn not in self._FLOW:
                 self.cycles += 2                # conditional branch taken
         self._loop_end(pc, n)
+        if self._pit_on and not self.rep:
+            self._pit_tick()
+
+    def _pit_tick(self):
+        ctrl = self.x.get(self.PIT0_CTRL, 0)
+        period = (self.x.get(self.PIT0_MOD, 0) + 1) << (ctrl >> 3 & 0xF)
+        self._pit_cnt += self.cycles - self._pit_last
+        self._pit_last = self.cycles
+        if self._pit_cnt >= period:
+            self._pit_cnt %= period
+            ctrl |= 4                           # PRF
+            self.x[self.PIT0_CTRL] = ctrl
+        if ctrl & 6 == 6:                       # PRF and PRIE: request
+            self._interrupt(self.PIT0_VECTOR, self.x.get(self.INTC_IPR10, 0) >> 12 & 3)
+
+    def _interrupt(self, vec, ipr):
+        """Take interrupt vec of IPR field ipr (0 off, 1..3 = level 0..2)
+        if the SR's mask lets it in: push PC and SR as JSR does, raise the
+        mask, note the vector in INTC_CTRL.VAB and run the vector entry's
+        JSR / JMP without a second push."""
+        if ipr == 0:
+            return
+        level, mask = ipr - 1, self.sr >> 8 & 3
+        if mask == 3 or level < mask:
+            return
+        ret = self.pc
+        self._push(ret & M16)
+        self._push(self.sr & ~0x7C00 | (ret >> 16 & 0x1F) << 10)
+        self.sr = self.sr & ~0x0300 | min(level + 1, 3) << 8
+        ctrl = self.x.get(self.INTC_CTRL, 0)
+        self.x[self.INTC_CTRL] = ctrl & ~0x1FC0 | vec << 6
+        entry = (self.x.get(self.INTC_VBA, 0) << 8) + 2 * vec
+        n, mn, ops, _, cost = self.fetch(entry)
+        self.cycles += cost
+        self.pc = _num(ops) if mn in ("jsr", "jmp") else entry
 
     def _loop_end(self, pc, n):
         # DO loop: the loop's operand is the address after its body; when

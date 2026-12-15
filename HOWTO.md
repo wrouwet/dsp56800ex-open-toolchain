@@ -312,7 +312,7 @@ How breakpoints work, and their limits:
 
 No board at hand? `tools/dsc-gdb --sim build/hello.bin` runs the same
 debugger on the instruction-set simulator (peripherals are plain memory
-there: no interrupts, and the UART output isn't shown).
+there apart from PIT0, and the UART output isn't shown).
 
 ### 7b. Low-level: dsc-probe
 

@@ -54,6 +54,19 @@ memory, except the clock and UART status registers, which read "ready",
 and the cycle counter), pipeline timing, modulo addressing (M01 must stay
 $FFFF), the CORDIC unit.
 
+## Interrupts
+
+One peripheral is modelled beyond plain memory: PIT0 and its interrupt
+(vector 95), which tests/c's t_irq, t_irq2 and t_irqf use. PIT0_CTRL's
+CNT_EN starts it, it counts the timing model's cycles (the bus clock) with
+the prescaler to MOD and sets PRF at each roll-over; with PRIE, an IPR10
+priority and an SR mask that lets it in, the core pushes PC and SR as a
+JSR does, raises the mask to the next level, writes the vector to
+INTC_CTRL.VAB and runs the vector entry's JSR (at VBA 2^8 + 2 n) without
+pushing again; RTI pops both. No interrupt is taken between REP and the
+instruction it repeats, or inside delay slots. Other peripherals are still
+plain memory (with the ready bits of the UART and the clock generator).
+
 ## The EFPU model
 
 Single precision exactly as IEEE 754 for normal numbers, computed with
@@ -105,10 +118,11 @@ timeout and Ctrl-C work. On the EF the F registers are $f0..$f7 and
 $fpcsr (DWARF registers 80..88), shown as hex and as float by `info
 registers`; assigning a number to one stores its single-precision bits.
 
-`tests/gdb/run.py --sim` runs the board's dsc-gdb session against it; all
-of it passes except the PIT interrupt test, which needs peripherals the
-simulator doesn't have and is left out there. `--cpu=56800ef` runs the
-same session on code compiled with -mcpu=56800ef, plus the F registers.
+`tests/gdb/run.py --sim` runs the board's dsc-gdb session against it, the
+PIT interrupt test included (where the interrupt lands follows the timing
+model, so that check accepts any function there). `--cpu=56800ef` runs
+the same session on code compiled with -mcpu=56800ef, plus the F
+registers.
 
 ## Validation
 

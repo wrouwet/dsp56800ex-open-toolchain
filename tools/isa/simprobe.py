@@ -13,7 +13,8 @@ the FPCSR (the compiler's DWARF numbers), on the EF only.
 
 "go" lets the program run: each call to halted() simulates up to
 `chunk` more instructions, so dsc-gdb's polling (its timeout, Ctrl-C)
-works as with the board. Peripherals are plain memory: no interrupts.
+works as with the board. Peripherals are plain memory except PIT0 and
+its interrupt (docs/simulator.md).
 """
 import sim56800
 

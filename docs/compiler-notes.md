@@ -427,7 +427,9 @@ makes f32 a legal type in the FPR class:
   FSCTSIZ / FSCTUIZ (16-bit integers go through 32 bits); 64-bit ones
   and everything with double stay library calls.
 - Interrupt handlers also save the F registers they use; FPCSR is not
-  saved.
+  saved (tests/c/t_irqf.c: float work in a PIT0 handler while main keeps
+  floats in F registers, on the simulator; without the handler's restores
+  11 of its 34 results differ from the host's).
 - FPCSR: EFPU arithmetic, conversions and compares use and define it
   (rounding mode in, flags out); it is reserved, and inline asm can
   clobber it ("fpcsr"). Inline asm takes floats in F registers with the

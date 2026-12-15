@@ -475,15 +475,20 @@ SESSION_EF = [
 ]
 
 
-def without_interrupt(steps):
-    """The steps minus the PIT interrupt test (the simulator has no
-    peripherals: from its tbreak sum to info io intc ctrl)."""
-    cmds = [c for c, _ in steps]
-    if "info io intc ctrl" not in cmds:
-        return steps
-    end = cmds.index("info io intc ctrl")
-    start = max(i for i in range(end) if cmds[i] == "tbreak sum")
-    return steps[:start] + steps[end + 1:]
+# On the simulator PIT0 interrupts run with its timing model, faster than
+# the board: the interrupt lands in another function than sum().
+SIM_PATTERNS = {
+    r"taken at P:\w+ in sum\+\d+ at demo.c:3[3-5]\.": r"taken at P:\w+ in \w+\+\d+ at demo.c:\d+\.",
+    r"#1\s+P:\w+ in sum \(\)": r"#1\s+P:\w+ in \w+ \(\)",
+}
+
+
+def for_sim(steps):
+    def relax(p):
+        for a, b in SIM_PATTERNS.items():
+            p = p.replace(a, b)
+        return p
+    return [(c, [relax(p) for p in pats]) for c, pats in steps]
 
 
 def main():
@@ -503,7 +508,7 @@ def main():
         image = build(opt)
         steps = SESSION_O0 if opt == "-O0" else SESSION_O2
         if SIM:
-            steps = without_interrupt(steps)
+            steps = for_sim(steps)
         if CPU == "56800ef":
             steps = steps + SESSION_EF
         fails, out = session(image, steps)
