@@ -2,7 +2,8 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop, pc_sagdet, pc_fan
+ * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop, pc_sagdet, pc_fan,
+ * pc_sstart
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -857,4 +858,56 @@ frac16 pc_fan(pc_fan_t *f, frac16 t, frac16 spd)
     if (f->cnt >= f->nst)
         f->fault = 1;
     return f->d;
+}
+
+frac16 pc_sstart(pc_sstart_t *s, int16_t en, frac16 vo)
+{
+    if (!en) {
+        s->st = s->ref = s->cnt = s->pg = s->sr = s->fault = 0;
+        return 0;
+    }
+    if (vo > s->vov && s->st != 3) {
+        s->st = 3;
+        s->fault = 1;
+    }
+    switch (s->st) {
+    case 0:
+        s->ref = vo < 0 ? 0 : vo > s->vref ? s->vref : vo;
+        s->st = 1;
+        s->cnt = s->ucnt = 0;
+        break;
+    case 1: {
+        int32_t r = (int32_t)s->ref + s->step;
+        if (r >= s->vref) {
+            r = s->vref;
+            s->st = 2;
+            s->cnt = 0;
+        }
+        s->ref = (frac16)r;
+        break;
+    }
+    case 2: {
+        int32_t d = (int32_t)vo - s->vref;
+        if ((d < 0 ? -d : d) <= s->win) {
+            if (s->cnt < s->npg)
+                s->cnt++;
+        } else
+            s->cnt = 0;
+        if (vo < s->vuv) {
+            if (s->ucnt < 32767)
+                s->ucnt++;
+            if (s->ucnt >= s->nuv) {
+                s->st = 3;
+                s->fault = 2;
+            }
+        } else
+            s->ucnt = 0;
+        break;
+    }
+    }
+    if (s->st == 3)
+        s->ref = s->cnt = 0;
+    s->pg = s->st == 2 && s->cnt >= s->npg;
+    s->sr = s->st == 2 || (s->st == 1 && s->ref > vo);
+    return s->ref;
 }

@@ -1799,6 +1799,33 @@ int main(void)
         TIME(sink = ASM(pc_fan)(&f2, in3[i_].a, in3[i_].b), ca);
     }
     row("fan", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_sstart_t sc = {(frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), rnd(),
+                              (int16_t)(1 + (uint16_t)rnd() % 30), rnd(), rnd(), (int16_t)((uint16_t)rnd() % 30),
+                              (int16_t)(rnd() & 3), rnd(), (int16_t)((uint16_t)rnd() % 32),
+                              (int16_t)((r & 3) == 1 ? 32767 : (uint16_t)rnd() % 30), 0, 0, 0},
+                        sa;
+            sa = sc;
+            for (int16_t n = 0; n < 32; n++) {
+                int16_t en = (rnd() & 31) != 7;
+                frac16 vo = (n & 1) ? rnd() : (frac16)(sc.vref + (int16_t)((uint16_t)rnd() % 2000) - 1000);
+                if ((n & 15) == 9)
+                    vo = (n & 16) ? 32767 : (frac16)-32768;
+                cmp16(pc_sstart(&sc, en, vo), ASM(pc_sstart)(&sa, en, vo));
+                cmp16(sc.st, sa.st);
+                cmp16(sc.cnt, sa.cnt);
+                cmp16(sc.ucnt, sa.ucnt);
+                cmp16((int16_t)(sc.pg | sc.sr << 1 | sc.fault << 2), (int16_t)(sa.pg | sa.sr << 1 | sa.fault << 2));
+            }
+        }
+        pc_sstart_t s1 = {26214, 33, 655, 100, 29491, 22938, 20, 2, 26214, 0, 0, 0, 1, 0}, s2 = s1;
+        TIME(sink = pc_sstart(&s1, 1, (frac16)(26214 + (in3[i_].a >> 6))), cc);
+        TIME(sink = ASM(pc_sstart)(&s2, 1, (frac16)(26214 + (in3[i_].a >> 6))), ca);
+    }
+    row("sstart (regulating)", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

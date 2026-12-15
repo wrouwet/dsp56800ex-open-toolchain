@@ -4138,6 +4138,112 @@ int main(void)
             off_at < 0 || toff >= 35 || toff < 34.9 || fault_at - kick_end != 200)
             fail = 1;
     }
+    /* sstart: random inputs and states against the definition; then an
+     * averaged converter (the loop pulls vo 5 % of the way to ref per
+     * call; without the synchronous rectifier it can't sink current)
+     * with the output pre-charged to 0.3, vref 0.8, step 33 LSB, window
+     * 0.02 for 100 calls, OV 0.9, UV 0.7 for 20 calls: the start never
+     * pulls the output below the pre-bias (a ramp from 0 with the
+     * rectifier on does), the ramp ends exactly (vref - ref0) / step
+     * calls in, power good comes on the npg-th call in the window and
+     * drops on the first call out of it, a short trips UV after 20 calls,
+     * OV trips at once, and a re-enable restarts from the present output. */
+    {
+        long bad = 0;
+        uint32_t s = 7713;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            pc_sstart_t c = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (frac16)PLCG(),
+                             (int16_t)(1 + PLCG() % 30), (frac16)PLCG(), (frac16)PLCG(), (int16_t)(PLCG() % 30),
+                             (int16_t)(PLCG() & 3), (frac16)PLCG(), (int16_t)(PLCG() % 32),
+                             (int16_t)((PLCG() & 3) == 1 ? 32767 : PLCG() % 30), 0, 0, 0};
+            for (int n = 0; n < 100; n++) {
+                int en = (PLCG() & 31) != 7;
+                frac16 vo = (frac16)((n & 1) ? PLCG() : c.vref + PLCG() % 2000 - 1000);
+                if ((n & 15) == 9)
+                    vo = (n & 16) ? -32768 : 32767;
+                pc_sstart_t m = c;
+                if (!en)
+                    m.st = m.ref = m.cnt = m.pg = m.sr = m.fault = 0;
+                else {
+                    if (vo > m.vov && m.st != 3)
+                        m.st = 3, m.fault = 1;
+                    if (m.st == 0) {
+                        m.ref = (frac16)(vo < 0 ? 0 : vo > m.vref ? m.vref : vo);
+                        m.st = 1, m.cnt = m.ucnt = 0;
+                    } else if (m.st == 1) {
+                        long rr = (long)m.ref + m.step;
+                        if (rr >= m.vref)
+                            rr = m.vref, m.st = 2, m.cnt = 0;
+                        m.ref = (frac16)rr;
+                    } else if (m.st == 2) {
+                        if (labs((long)vo - m.vref) <= m.win) {
+                            if (m.cnt < m.npg)
+                                m.cnt++;
+                        } else
+                            m.cnt = 0;
+                        if (vo < m.vuv) {
+                            if (m.ucnt < 32767)
+                                m.ucnt++;
+                            if (m.ucnt >= m.nuv)
+                                m.st = 3, m.fault = 2;
+                        } else
+                            m.ucnt = 0;
+                    }
+                    if (m.st == 3)
+                        m.ref = m.cnt = 0;
+                    m.pg = m.st == 2 && m.cnt >= m.npg;
+                    m.sr = m.st == 2 || (m.st == 1 && m.ref > vo);
+                }
+                int y = pc_sstart(&c, (int16_t)en, vo);
+                bad += y != (en ? m.ref : 0) || memcmp(&c, &m, sizeof c) != 0;
+            }
+        }
+#undef PLCG
+        pc_sstart_t c = {FRAC16(0.8), 33, FRAC16(0.02), 100, FRAC16(0.9), FRAC16(0.7), 20, 0, 0, 0, 0, 0, 0, 0};
+        double vo = 0.3, vmin = 1, vnaive = 0.3, nmin = 1, nref = 0;
+        int ramp_end = -1, inwin = -1, pg_at = -1, k, ref0 = 0;
+        for (k = 0; k < 3000; k++) {
+            int st0 = c.st, ref = pc_sstart(&c, 1, FRAC16(vo));
+            if (k == 0)
+                ref0 = ref;
+            if (ramp_end < 0 && c.st == 2)
+                ramp_end = k;
+            if (inwin < 0 && st0 == 2 && abs(FRAC16(vo) - c.vref) <= c.win)
+                inwin = k;
+            if (pg_at < 0 && c.pg)
+                pg_at = k;
+            double dv = 0.05 * (ref / 32768.0 - vo);
+            vo += c.sr || dv > 0 ? dv : 0;
+            vo -= 1e-5 * vo;
+            vmin = fmin(vmin, vo);
+            /* naive: ramp from 0 with the rectifier on */
+            nref = fmin(nref + 33 / 32768.0, 0.8);
+            vnaive += 0.05 * (nref - vnaive) - 1e-5 * vnaive;
+            nmin = fmin(nmin, vnaive);
+        }
+        int expect_end = (FRAC16(0.8) - ref0 + 32) / 33;
+        /* load step out of the window: pg drops at once */
+        pc_sstart(&c, 1, FRAC16(0.77));
+        int pg_drop = c.pg == 0 && c.st == 2;
+        /* short: UV after nuv calls */
+        int uv_at = -1;
+        for (k = 0; k < 100 && uv_at < 0; k++)
+            if (pc_sstart(&c, 1, FRAC16(0.1)), c.fault == 2)
+                uv_at = k + 1;
+        int latched = pc_sstart(&c, 1, FRAC16(0.8)) == 0 && c.st == 3;
+        pc_sstart(&c, 0, FRAC16(0.5));
+        int restart = pc_sstart(&c, 1, FRAC16(0.5));
+        int ov = (pc_sstart(&c, 1, FRAC16(0.95)), c.fault == 1 && c.st == 3);
+        printf("%-14s %ld mismatches (300k random); pre-bias 0.3: lowest output %.4f (a ramp from 0 with the "
+               "rectifier on: %.4f), ramp ends at call %d (expected %d), power good %d calls after entering "
+               "the window, drops on a step out: %s; short: UV after %d calls, latched: %s; re-enable starts at "
+               "%.3f; OV: %s\n", "sstart", bad, vmin, nmin, ramp_end, expect_end, pg_at - inwin + 1,
+               pg_drop ? "yes" : "no", uv_at, latched ? "yes" : "no", restart / 32768.0, ov ? "at once" : "no");
+        if (bad || vmin < 0.3 - 0.003 || nmin > 0.1 || ramp_end != expect_end || pg_at - inwin + 1 != 100 ||
+            !pg_drop || uv_at != 20 || !latched || restart != FRAC16(0.5) || !ov)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

@@ -4068,3 +4068,152 @@ fan_chk:
         move.w  #1,X:(R2+14)
 fan_ret:
         rts
+
+; frac16 pc_sstart_asm(pc_sstart_t *s, int16_t en, frac16 vo)
+; pc_sstart_t, word offsets: 0 vref, 1 step, 2 win, 3 npg, 4 vov, 5 vuv,
+; 6 nuv, 7 st, 8 ref, 9 cnt, 10 ucnt, 11 pg, 12 sr, 13 fault. en in Y0,
+; vo in Y1 (and in A until the state code); st in X0. Laid out so that
+; regulating with power good (st 2, in the window, no fault) takes no
+; branch: taken branches cost the most when running from flash.
+pc_sstart_asm:
+        lsra    R2
+        tst.w   Y0
+        beq     ss_dis
+        move.w  X:(R2+7),X0             ; st
+        move.w  Y1,A                    ; vo
+        move.w  X:(R2+4),B              ; vov
+        cmp     B,A
+        bgt     ss_ovp
+        cmp.w   #2,X0
+        bne     ss_other
+        move.w  X:(R2),X0               ; st 2: vref
+        sub     X0,A
+        abs     A                       ; |vo - vref|, 36 bits
+        move.w  X:(R2+2),B              ; win
+        cmp     B,A
+        bgt     ss_outwin
+        move.w  X:(R2+9),Y0             ; cnt
+        move.w  X:(R2+3),X0             ; npg
+        cmp.w   X0,Y0
+        blt     ss_count
+        move.w  #1,Y0                   ; pg
+ss_pgst:
+        move.w  Y0,X:(R2+11)
+        move.w  X:(R2+5),X0             ; vuv
+        cmp.w   X0,Y1
+        blt     ss_under
+        clr.w   Y0
+        move.w  Y0,X:(R2+10)            ; ucnt = 0
+ss_reg:
+        move.w  #1,Y0
+        move.w  Y0,X:(R2+12)            ; sr
+        move.w  X:(R2+8),Y0
+        rts
+ss_count:
+        inc.w   Y0
+        move.w  Y0,X:(R2+9)
+        cmp.w   X0,Y0
+        move.w  #1,Y0
+        bge     ss_pgst
+        clr.w   Y0
+        bra     ss_pgst
+ss_outwin:
+        clr.w   Y0
+        move.w  Y0,X:(R2+9)
+        bra     ss_pgst
+ss_under:
+        move.w  X:(R2+10),Y0            ; ucnt
+        cmp.w   #32767,Y0
+        beq     ss_uvc
+        inc.w   Y0
+        move.w  Y0,X:(R2+10)
+ss_uvc:
+        move.w  X:(R2+6),X0             ; nuv
+        cmp.w   X0,Y0
+        blt     ss_reg
+        move.w  #3,X0
+        move.w  X0,X:(R2+7)
+        move.w  #2,X:(R2+13)            ; under-voltage
+        bra     ss_off
+ss_dis:
+        move.w  #0,X:(R2+7)
+        move.w  #0,X:(R2+8)
+        move.w  #0,X:(R2+9)
+        move.w  #0,X:(R2+11)
+        move.w  #0,X:(R2+12)
+        move.w  #0,X:(R2+13)
+        move.w  #0,Y0
+        rts
+ss_ovp:
+        cmp.w   #3,X0
+        beq     ss_off
+        move.w  #3,X0
+        move.w  X0,X:(R2+7)
+        move.w  #1,X:(R2+13)            ; over-voltage
+        bra     ss_off
+ss_other:
+        tst.w   X0
+        beq     ss_s0
+        cmp.w   #1,X0
+        beq     ss_s1
+        cmp.w   #3,X0
+        beq     ss_off
+        bra     ss_flags
+ss_s0:
+        clr     B
+        cmp     B,A
+        tlt     B,A                     ; max(vo, 0)
+        move.w  X:(R2),B                ; vref
+        cmp     B,A
+        tgt     B,A                     ; min(., vref): the pre-bias start
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+8)
+        move.w  #1,X0
+        move.w  X0,X:(R2+7)
+        move.w  #0,X:(R2+9)
+        move.w  #0,X:(R2+10)
+        bra     ss_flags
+ss_s1:
+        move.w  X:(R2+8),A              ; ref
+        move.w  X:(R2+1),B              ; step
+        add     B,A
+        move.w  X:(R2),B                ; vref
+        cmp     B,A
+        blt     ss_ramp
+        tfr     B,A
+        move.w  #2,X0
+        move.w  X0,X:(R2+7)
+        move.w  #0,X:(R2+9)
+ss_ramp:
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+8)
+        bra     ss_flags
+ss_off:
+        move.w  #0,X:(R2+8)
+        move.w  #0,X:(R2+9)
+ss_flags:
+        move.w  #0,Y0                   ; pg
+        cmp.w   #2,X0
+        bne     ss_pg
+        move.w  X:(R2+9),A
+        move.w  X:(R2+3),B
+        cmp     B,A
+        blt     ss_pg
+        move.w  #1,Y0
+ss_pg:
+        move.w  Y0,X:(R2+11)
+        move.w  #1,Y0                   ; sr
+        cmp.w   #2,X0
+        beq     ss_sr
+        move.w  #0,Y0
+        cmp.w   #1,X0
+        bne     ss_sr
+        move.w  X:(R2+8),A              ; ref
+        move.w  Y1,B
+        cmp     B,A
+        ble     ss_sr
+        move.w  #1,Y0
+ss_sr:
+        move.w  Y0,X:(R2+12)
+        move.w  X:(R2+8),Y0
+        rts

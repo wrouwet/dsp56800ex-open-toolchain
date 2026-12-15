@@ -1,6 +1,6 @@
 # dsp56800ex power control library (pclib)
 
-Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, adaptive voltage positioning, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, ROCOF, sag and swell detection, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, state of power, supercapacitors), metering, frequency response analysis, LED dimming, wireless power, contactor coils and cooling fans.
+Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, adaptive voltage positioning, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, ROCOF, sag and swell detection, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, state of power, supercapacitors), metering, frequency response analysis, LED dimming, wireless power, contactor coils, cooling fans and soft start into a pre-biased output.
 
 Every function exists as portable C and as hand-written 56800EX assembly
 (the `_asm` variant), and the two give the same bits. It builds on the core library ([../core](../core)), which it links.
@@ -82,6 +82,7 @@ mathematics.
 | `pc_sop` | battery state of power (BMS current and power limits): internal-resistance model, discharge and charge currents up to the voltage limits (DIV) capped at the rated currents, with the powers at those currents |
 | `pc_sagdet` | mains sag / swell / outage detection for a UPS or static transfer switch: a fast detector on the deviation from the expected sine, a slower one on the mean square against an RMS window, latched trip bits |
 | `pc_fan` | cooling-fan control for a power supply or inverter heatsink: on / off hysteresis, linear temperature curve above a minimum duty, kick start, slew-limited ramp, latched stall detection from the tachometer |
+| `pc_sstart` | DC-DC soft start into a pre-biased output (POL converters, PMBus POWER_GOOD and VOUT_OV / UV): reference ramp from the measured output, synchronous rectifier held off while the reference is below the output, power good after a time in the window, latched over / under-voltage faults |
 
 Formats are in [../core/include/dsp.h](../core/include/dsp.h): frac16 is
 Q15, frac32 Q31; products are exact and sums saturate like the 56800EX's
@@ -171,6 +172,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sop | 723 | 191 |
 | sagdet | 412 | 129 |
 | fan | 82 | 73 |
+| sstart (regulating) | 132 | 108 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -251,6 +253,7 @@ the host):
 | sop | exact against the definition (300k random inputs, every branch of the division, r near 0); Li-ion cell, 20 mOhm, 3.0 .. 4.2 V, 40 / 20 A: at 3.7 V discharge 34.99 A (terminal 3.000 V, 105.0 W) and charge 20.00 A; at 3.05 V 2.49 A; below 3.0 V 0 |
 | sagdet | exact against the definition (300k random inputs and states, counters at 32767); 50 Hz mains at 10 kHz, +-10 % window, fast threshold 0.15: no trip on normal mains with noise in 1 s; an outage trips in 2 samples, a 30 degree phase jump in 19; a 15 % sag gives the sag bit after 61 ms, a 15 % swell the swell bit after 56 ms |
 | fan | exact against the definition (300k random inputs and states, counters at 32767, the largest curve gain); heatsink model at 100 calls/s, 30 W, on 45 C, off 35 C: the fan starts at 45 C, kicks at full duty for exactly 100 calls, then never moves more than the 33-LSB step, and settles at 40.65 C (the curve's equilibrium 40.64 C); at 0 W it stops at 34.99 C; a blocked fan faults exactly 200 calls after the kick |
+| sstart | exact against the definition (300k random inputs and states, counters at their limits, -1 and +1 outputs); averaged converter with the output pre-charged to 0.3, vref 0.8: the lowest output during the start is 0.3000 (a ramp from 0 with the rectifier on pulls it to 0.0552), the ramp ends exactly (vref - start) / step calls in, power good on the 100th call in the window and off on the first call out of it, a short trips under-voltage after exactly 20 calls and stays latched, over-voltage trips at once, a re-enable starts from the present output |
 
 ## Building and testing
 
