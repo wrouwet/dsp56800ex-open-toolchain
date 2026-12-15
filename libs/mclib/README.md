@@ -52,6 +52,7 @@ mathematics.
 | `mc_gfd` | ground (earth) fault detection from the three phase currents (IEC 61800-5-1 drives): the zero-sequence sum, a fast trip on a hard short and a slow one on the mean of a leak, latched |
 | `mc_spdlim` | speed limit in torque control (winders, test benches, traction): the accelerating torque limited by a proportional term on the margin to the limit, braking above it, with a latched overspeed trip |
 | `mc_dcbrake` | DC injection braking and holding for induction motors (stop without a brake resistor, standstill hold, preheating): demagnetising wait, current ramp, brake until the speed has been low for a while, then a holding current |
+| `mc_hbrake` | holding brake control (hoists, vertical axes, servo drives; IEC 61800-5-2 safe brake control): torque proven before the brake lifts, speed reference held while it opens and closes, closed only at standstill, the feedback contact supervised (latched fault, then a controlled close) |
 | `mc_ophase` | open-phase detection: low-passed mean absolute current of each phase against the average of the three, counter per phase, latched fault bits |
 | `mc_ipd` | initial rotor position at standstill from six voltage pulses (inductive saliency): d axis from the second harmonic of the peak currents, polarity from the first (saturation) |
 | `mc_hfi` | square-wave high-frequency injection demodulation: angle error, polarity signal, fundamental current (sensorless at standstill) |
@@ -165,6 +166,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | spdlim | 178 | 112 |
 | dcbrake (braking) | 76 | 70 |
 | therm | 1232 | 131 |
+| hbrake (stopping) | 251 | 192 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -239,6 +241,7 @@ the host):
 | spdlim | exact against the definition (300k random inputs and states, -1 inputs, counter at 32767); inertia model, limit 0.6: a +-0.5 torque command settles at 0.6 without overshoot; an overhauling load of 0.9 is held at 0.656 (below the 0.7 trip) by braking; one of 1.2, beyond full braking, trips |
 | dcbrake | exact against the definition (300k random states, commands and speeds); coasting motor from 0.5, 200-call demagnetising wait, ramp to 0.6 in 0.01 steps: zero for exactly 200 calls, at the injection current at call 259, stopped, holding current exactly 100 calls after the speed fell below wstop; a dropped command gives 0 and a new one starts over |
 | therm | exact against the definition (300k random inputs and states, -1 inputs, sums at the saturation limits); against the same model in double precision (1.0 = 200 C, ambient 25 C, one call a second): rated load 4 h ends 0.013 K from it; 10 min of twice the rated current at standstill trip at 155 C after 275 s (double 275), and cooling clears the trip below 140 C after 204 s (double 206) |
+| hbrake | exact against the definition (300k random states, commands, feedback and speeds, counters at 32767); a hoist whose brake opens 30 calls after the release and closes 20 after it drops: release exactly 50 calls (tmag) after the command, 0 calls with the brake open and no torque, 0 calls driving against a closed brake, the inverter off 40 calls (tclose) after the release drops; a brake that never opens faults 60 calls (nfb) after the release and the drive turns off 40 calls later without restarting; a brake stuck open at idle faults |
 | zvd | exact against the definition (300 x 1000 random); step into a resonance with zeta 0.05: residual vibration 62.4 % unshaped, 0.01 % with ZV or ZVD; with the resonance 20 % off ZV 21.9 %, ZVD 7.0 % |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |

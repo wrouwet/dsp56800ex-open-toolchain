@@ -1481,4 +1481,38 @@ typedef struct {
 frac16 mc_therm(mc_therm_t *t, frac16 id, frac16 iq, frac16 w);
 frac16 mc_therm_asm(mc_therm_t *t, frac16 id, frac16 iq, frac16 w);
 
+
+/* Holding brake control (hoists, vertical axes, servo drives; the safe
+ * brake control sequence of IEC 61800-5-2 SBC): torque is built before
+ * the brake lifts, the speed reference is held while it opens and
+ * closes, and it closes only at standstill; the brake's feedback contact
+ * is supervised. Per call with in = cmd (bit 0) | brake open feedback
+ * (bit 1) and the speed w:
+ *   supervision: fb != rel (the previous call's output): fcnt += 1 (up to
+ *     32767), else fcnt = 0; fcnt >= nfb: fault = 1 (latched)
+ *   fault and st 1..4: st = 5, rel = 0, cnt = 0 (and nothing else this
+ *     call); otherwise by st:
+ *   st 0 (idle, brake closed): rel = 0; cmd and no fault: st = 1, cnt = 0
+ *   st 1 (magnetise / prove torque): no cmd: st = 0;
+ *        else cnt += 1, cnt >= tmag: rel = 1, st = 2, cnt = 0
+ *   st 2 (brake opening): no cmd: rel = 0, st = 5, cnt = 0;
+ *        else cnt += 1, cnt >= topen: st = 3
+ *   st 3 (run): no cmd: st = 4, cnt = 0
+ *   st 4 (stopping): cmd: st = 3; else |w| <= wstop: cnt += 1,
+ *        cnt >= nstop: rel = 0, st = 5, cnt = 0; |w| > wstop: cnt = 0
+ *   st 5 (brake closing, torque held): cnt += 1, cnt >= tclose: st = 0
+ * Returns rel (bit 0: the brake release output) | en (bit 1, st != 0:
+ * the inverter enabled) | hold (bit 2, st 1, 2 or 5: speed reference
+ * held at 0) | fault (bit 3). nfb must exceed the brake's opening and
+ * closing times in calls. Word offsets: 0 tmag, 1 topen, 2 wstop,
+ * 3 nstop, 4 tclose, 5 nfb, 6 st, 7 cnt, 8 rel, 9 fcnt, 10 fault. */
+typedef struct {
+    int16_t tmag, topen;
+    frac16 wstop;
+    int16_t nstop, tclose, nfb;
+    int16_t st, cnt, rel, fcnt, fault;
+} mc_hbrake_t;
+int16_t mc_hbrake(mc_hbrake_t *b, int16_t in, frac16 w);
+int16_t mc_hbrake_asm(mc_hbrake_t *b, int16_t in, frac16 w);
+
 #endif

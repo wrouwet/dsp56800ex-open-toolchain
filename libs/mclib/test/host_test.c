@@ -3656,6 +3656,137 @@ int main(void)
             fabs(trip_f - trip_d) > 0.01 * trip_d || fabs(clr_f - clr_d) > 0.01 * clr_d)
             fail = 1;
     }
+    /* hbrake: random states, inputs and speeds against the definition;
+     * then a hoist: the brake opens 30 calls after the release output
+     * and closes 20 calls after it drops; tmag 50, topen 40, wstop 0.01
+     * for 20 calls, tclose 40, nfb 60. A run (speed ramps to 0.5 and back
+     * after the command drops) never leaves the load without torque while
+     * the brake is open, nor drives against a closed brake; the release
+     * comes exactly tmag calls after the command; a brake that never
+     * opens faults nfb calls after the release, the drive then holds
+     * tclose calls and stays off; a brake stuck open at idle faults. */
+    {
+        long bad = 0;
+        uint32_t s = 4421;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_hbrake_t b = {(int16_t)(PLCG() % 30), (int16_t)(PLCG() % 30), (frac16)(PLCG() & 0x7fff),
+                             (int16_t)(PLCG() % 30), (int16_t)(PLCG() % 30), (int16_t)(PLCG() % 40),
+                             (int16_t)(PLCG() % 6), (int16_t)(PLCG() % 40), (int16_t)(PLCG() & 1),
+                             (int16_t)((PLCG() & 3) == 1 ? 32767 : PLCG() % 50), (int16_t)((PLCG() & 7) == 1)};
+            for (int n = 0; n < 100; n++) {
+                int in = PLCG() & 3;
+                if ((PLCG() & 7) != 0)
+                    in = (in & 2) | 1;
+                frac16 w = (frac16)((n & 1) ? PLCG() : PLCG() % 2000 - 1000);
+                if ((n & 15) == 9)
+                    w = -32768;
+                mc_hbrake_t m = b;
+                int cmd = in & 1, fb = in >> 1;
+                if (fb != m.rel) {
+                    if (m.fcnt < 32767)
+                        m.fcnt++;
+                } else
+                    m.fcnt = 0;
+                if (m.fcnt >= m.nfb)
+                    m.fault = 1;
+                if (m.fault && m.st >= 1 && m.st <= 4)
+                    m.st = 5, m.rel = 0, m.cnt = 0;
+                else if (m.st == 0) {
+                    m.rel = 0;
+                    if (cmd && !m.fault)
+                        m.st = 1, m.cnt = 0;
+                } else if (m.st == 1) {
+                    if (!cmd)
+                        m.st = 0;
+                    else if (++m.cnt >= m.tmag)
+                        m.rel = 1, m.st = 2, m.cnt = 0;
+                } else if (m.st == 2) {
+                    if (!cmd)
+                        m.rel = 0, m.st = 5, m.cnt = 0;
+                    else if (++m.cnt >= m.topen)
+                        m.st = 3;
+                } else if (m.st == 3) {
+                    if (!cmd)
+                        m.st = 4, m.cnt = 0;
+                } else if (m.st == 4) {
+                    if (cmd)
+                        m.st = 3;
+                    else if (labs((long)w) <= m.wstop) {
+                        if (++m.cnt >= m.nstop)
+                            m.rel = 0, m.st = 5, m.cnt = 0;
+                    } else
+                        m.cnt = 0;
+                } else if (m.st == 5) {
+                    if (++m.cnt >= m.tclose)
+                        m.st = 0;
+                }
+                int want = m.rel | (m.st != 0) << 1 | (m.st == 1 || m.st == 2 || m.st == 5) << 2 | m.fault << 3;
+                int y = mc_hbrake(&b, (int16_t)in, w);
+                bad += y != want || memcmp(&b, &m, sizeof b) != 0;
+            }
+        }
+#undef PLCG
+        /* the hoist */
+        mc_hbrake_t b = {50, 40, FRAC16(0.01), 20, 40, 60, 0, 0, 0, 0, 0};
+        int open = 0, ocnt = 0, ccnt = 0, unsafe = 0, drag = 0, rel_at = -1, closed_at = -1, off_at = -1, y = 0;
+        double w = 0;
+        for (int k = 0; k < 3000; k++) {
+            int cmd = k >= 100 && k < 1500;
+            y = mc_hbrake(&b, (int16_t)(cmd | open << 1), FRAC16(w));
+            int rel = y & 1, en = (y >> 1) & 1, hold = (y >> 2) & 1;
+            if (rel_at < 0 && rel)
+                rel_at = k - 100;
+            if (k > 1500 && closed_at < 0 && !rel)
+                closed_at = k;
+            if (closed_at >= 0 && off_at < 0 && !en)
+                off_at = k - closed_at;
+            /* the brake's mechanics */
+            if (rel) {
+                ccnt = 0;
+                if (!open && ++ocnt >= 30)
+                    open = 1;
+            } else {
+                ocnt = 0;
+                if (open && ++ccnt >= 20)
+                    open = 0;
+            }
+            unsafe += open && !en;
+            /* speed reference: 0 when held or stopping, else ramp to 0.5 */
+            double wref = (en && !hold && cmd) ? 0.5 : 0;
+            if (en && !hold && !open && w != wref)
+                drag++;
+            if (en && open)
+                w += fmax(fmin(wref - w, 0.002), -0.002);
+        }
+        /* brake that never opens */
+        mc_hbrake_t c = {50, 40, FRAC16(0.01), 20, 40, 60, 0, 0, 0, 0, 0};
+        int frel = -1, fault_at = -1, foff = -1, restarted = 0;
+        for (int k = 0; k < 600; k++) {
+            int z = mc_hbrake(&c, 1, 0);
+            if (frel < 0 && (z & 1))
+                frel = k;
+            if (fault_at < 0 && (z & 8))
+                fault_at = k;
+            if (fault_at >= 0 && foff < 0 && !(z & 2))
+                foff = k - fault_at;
+            if (foff >= 0 && (z & 2))
+                restarted = 1;
+        }
+        /* brake stuck open at idle */
+        mc_hbrake_t d = {50, 40, FRAC16(0.01), 20, 40, 60, 0, 0, 0, 0, 0};
+        int z = 0;
+        for (int k = 0; k < 61; k++)
+            z = mc_hbrake(&d, 2, 0);
+        printf("%-14s %ld mismatches (300k random); hoist: release %d calls after the command, %d calls with the "
+               "brake open and no torque, %d driving against the brake, closed then off %d calls later; "
+               "brake never opens: fault %d calls after the release, off %d calls later%s; stuck open: %s\n",
+               "hbrake", bad, rel_at, unsafe, drag, off_at, fault_at - frel, foff, restarted ? ", RESTARTED" : "",
+               (z & 8) ? "fault" : "no fault");
+        if (bad || rel_at != 50 || unsafe || drag || closed_at < 0 || off_at != 40 || fault_at - frel != 60 ||
+            foff != 40 || restarted || !(z & 8) || w > 0.01)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

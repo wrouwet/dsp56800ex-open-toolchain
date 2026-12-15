@@ -1,7 +1,7 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
  * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid, mc_gfd,
- * mc_spdlim, mc_dcbrake (see mclib.h). */
+ * mc_spdlim, mc_dcbrake, mc_hbrake (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -540,4 +540,71 @@ frac16 mc_dcbrake(mc_dcbrake_t *b, int16_t cmd, frac16 w)
             b->cnt = 0;
     }
     return b->i;
+}
+
+int16_t mc_hbrake(mc_hbrake_t *b, int16_t in, frac16 w)
+{
+    int16_t cmd = in & 1, fb = (in >> 1) & 1;
+    if (fb != b->rel) {
+        if (b->fcnt < 32767)
+            b->fcnt++;
+    } else
+        b->fcnt = 0;
+    if (b->fcnt >= b->nfb)
+        b->fault = 1;
+    if (b->fault && b->st >= 1 && b->st <= 4) {
+        b->st = 5;
+        b->rel = 0;
+        b->cnt = 0;
+    } else
+        switch (b->st) {
+        case 0:
+            b->rel = 0;
+            if (cmd && !b->fault) {
+                b->st = 1;
+                b->cnt = 0;
+            }
+            break;
+        case 1:
+            if (!cmd)
+                b->st = 0;
+            else if (++b->cnt >= b->tmag) {
+                b->rel = 1;
+                b->st = 2;
+                b->cnt = 0;
+            }
+            break;
+        case 2:
+            if (!cmd) {
+                b->rel = 0;
+                b->st = 5;
+                b->cnt = 0;
+            } else if (++b->cnt >= b->topen)
+                b->st = 3;
+            break;
+        case 3:
+            if (!cmd) {
+                b->st = 4;
+                b->cnt = 0;
+            }
+            break;
+        case 4:
+            if (cmd)
+                b->st = 3;
+            else if ((w < 0 ? -(int32_t)w : w) <= b->wstop) {
+                if (++b->cnt >= b->nstop) {
+                    b->rel = 0;
+                    b->st = 5;
+                    b->cnt = 0;
+                }
+            } else
+                b->cnt = 0;
+            break;
+        case 5:
+            if (++b->cnt >= b->tclose)
+                b->st = 0;
+            break;
+        }
+    int16_t st = b->st;
+    return (int16_t)(b->rel | (st != 0) << 1 | (st == 1 || st == 2 || st == 5) << 2 | b->fault << 3);
 }
