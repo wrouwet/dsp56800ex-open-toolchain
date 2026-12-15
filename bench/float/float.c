@@ -6,6 +6,9 @@
  * denormals). */
 #include <stdint.h>
 #include "board.h"
+/* runtime/libm.c under bm_ names, so the host build runs the same code */
+#define DSC_MATH_NAME(f) bm_##f
+#include "../../runtime/libm.c"
 
 #define N_DOT   64
 #define TAPS    16
@@ -190,5 +193,19 @@ int main(void)
     for (int i = 0; i < N_VEC; i++)
         mix((uint16_t)pwm[i]);
     report("fctrl", c, c * 100 / N_VEC, "step");
+
+    /* the math library (runtime/libm.c), per call over N_VEC arguments */
+    for (int i = 0; i < N_VEC; i++)
+        xb[i] = xa[i] * 3.0f, out[i] = 0.5f + 0.25f * (xa[i] + 1.0f);
+#define LIBM(name, expr) do { hash = 2166136261u; \
+        TIME(for (int i = 0; i < N_VEC; i++) out[i + N_VEC] = expr, 4, c); \
+        for (int i = 0; i < N_VEC; i++) mixf(out[i + N_VEC]); \
+        report(name, c, c * 100 / N_VEC, "call"); } while (0)
+    LIBM("sinf", bm_sinf(xb[i]));
+    LIBM("expf", bm_expf(xb[i]));
+    LIBM("logf", bm_logf(out[i]));
+    LIBM("atan2f", bm_atan2f(xb[i], xa[i + 1]));
+    LIBM("sqrtf", bm_sqrtf(out[i]));
+#undef LIBM
     return 0;
 }

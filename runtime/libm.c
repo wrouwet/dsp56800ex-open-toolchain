@@ -184,19 +184,21 @@ float F(sqrtf)(float x)
         m <<= 1;
         e--;
     }
-    /* 25-bit root (24 bits and a guard bit) of m 2^25, remainder in a */
-    uint64_t a = (uint64_t)m << 25, r = 0, bit = (uint64_t)1 << 50;
-    while (bit > a)
-        bit >>= 2;
-    while (bit) {
-        if (a >= r + bit) {
-            a -= r + bit;
-            r = (r >> 1) + bit;
+    /* 25-bit root (24 bits and a guard bit) of R = m 2^25 (< 2^50), two
+     * radicand bits per step: the remainder stays below 2^27, so 32-bit
+     * arithmetic does (no 64-bit helpers on the EX) */
+    uint32_t r = 0, a = 0;
+    for (int16_t s = 48; s >= 0; s -= 2) {
+        uint32_t pair = s >= 25 ? (m >> (s - 25)) & 3 : s == 24 ? (m << 1) & 2 : 0;
+        a = (a << 2) | pair;
+        uint32_t t = (r << 2) | 1;
+        if (a >= t) {
+            a -= t;
+            r = (r << 1) | 1;
         } else
-            r >>= 1;
-        bit >>= 2;
+            r <<= 1;
     }
-    uint32_t q = (uint32_t)r, g = q & 1;
+    uint32_t q = r, g = q & 1;
     q >>= 1;
     if (g && (a != 0 || (q & 1)))
         q++;

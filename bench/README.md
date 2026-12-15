@@ -218,7 +218,9 @@ cycles per output, including saving a borrowed pointer register). Still open:
 
 `float/float.c`: single-precision kernels in plain C (dot product, FIR,
 biquad cascade, matrix multiply, Newton square root with divisions, a sine
-polynomial, a control step with int/float conversions). The checksum of
+polynomial, a control step with int/float conversions) and the math
+library's sinf, expf, logf, atan2f and sqrtf (runtime/libm.c, included
+under other names so the host build runs the same code). The checksum of
 the outputs' bit patterns must match a host build (gcc
 `-ffp-contract=off`): soft float, the EFPU and SSE all round each operation
 like IEEE single precision.
@@ -254,6 +256,11 @@ simulator columns with each other, not with the board:
 | fnewton (4 divisions, per sqrt) | 5603 | 2489 | 78 |
 | fsin (degree 9, per sin) | 3756 | 1738 | 27 |
 | fctrl (per step) | 3569 | 1615 | 49 |
+| sinf (runtime/libm.c, per call) | 7239 | 3256 | 138 |
+| expf | 9560 | 4255 | 223 |
+| logf | 11490 | 5151 | 188 |
+| atan2f | 6562 | 3039 | 171 |
+| sqrtf (EF: FSSQRT) | 1729 | 1065 | 20 |
 
 The integer side is the same core, so the EX and EF simulator columns
 agree there. On the same timing model the EFPU runs these float kernels
