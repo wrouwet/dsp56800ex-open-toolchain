@@ -61,7 +61,7 @@ libs/README.md for the function lists, cycle counts and accuracy):
   controllers, PLLs, ramps, transforms and modulation shared by both;
 - `libs/mclib` (`mc_`, 69): motor control: FOC pieces, observers, position
   sensors, BLDC / stepper / SRM, field weakening, identification;
-- `libs/pclib` (`pc_`, 70): power conversion: PFC, DC-DC (LLC, DAB, PSFB,
+- `libs/pclib` (`pc_`, 71): power conversion: PFC, DC-DC (LLC, DAB, PSFB,
   ...), grid-tie and grid-forming inverters, MPPT, battery management,
   frequency response analysis.
 
