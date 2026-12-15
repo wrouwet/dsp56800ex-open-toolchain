@@ -52,6 +52,9 @@ public:
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
   bool isFPImmLegal(const APFloat &Imm, EVT VT,
                     bool ForCodeSize) const override;
+  // No constant pool: a select between two float constants stays a select
+  // (the constants are immediate bit patterns, not a table load).
+  bool reduceSelectOfFPConstantLoads(EVT CmpOpVT) const override { return false; }
   SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
 
   MachineBasicBlock *

@@ -80,6 +80,13 @@ class TestEFPUCodegen(unittest.TestCase):
         ops = compile_c(src, cpu="56800ex")
         self.assertIn("jsr", ops)
 
+    def test_select_of_float_constants(self):
+        # a select between two float constants stays a select (the DAG
+        # combiner's constant-pool table had no lowering: instruction
+        # selection failed on libm's atan2f)
+        ops = compile_c("float f(float y) { return y > 0.0f ? 1.5f : -1.5f; }")
+        self.assertIn("fscmpgt", ops)
+
     def test_multiply_add(self):
         self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
         self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))

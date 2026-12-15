@@ -1,0 +1,10 @@
+diff a/runtime/Makefile b/runtime/Makefile	(rejected hunks)
+@@ -10,7 +10,7 @@ LLVM    ?= $(HOME)/mc56f83000-workspace/llvm-build/bin
+ CRT     ?= $(HOME)/mc56f83000-workspace/llvm-project/compiler-rt/lib/builtins
+ CC      := $(LLVM)/clang --target=dsc -O2 -ffreestanding -fno-builtin
+ 
+-OURS    := libgcc string printf atomic
++OURS    := libgcc string printf atomic libm
+ CRT_SRC := addsf3 subsf3 mulsf3 divsf3 negsf2 comparesf2 floatsisf floatunsisf \
+            fixsfsi fixunssfsi ashldi3 lshrdi3 ashrdi3 muldi3 udivmoddi4 divdi3 \
+            udivdi3 moddi3 umoddi3 fp_mode \

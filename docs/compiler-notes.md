@@ -454,6 +454,14 @@ makes f32 a legal type in the FPR class:
   its EFPU (+-65504, subnormals flushed; as dsc_efpu.h's
   efpu_f32_to_f16 does on any target). Before this, `__fp16` stopped
   instruction selection on the EF (test_efpu_codegen test_half).
+- **Math library**: include/dsc_math.h and runtime/libm.c (single
+  precision, standard names; sqrtf is FSSQRT on the EF). It is plain C,
+  so the EF's version is just the EF compiler's: tests/c/t_libm.c gives
+  the host build's bits at -O2, -O0 and -Os. Writing it found a crash: the
+  DAG combiner turns a select between two float constants into a load
+  from a constant-pool table, which the backend has no lowering for;
+  DSCTargetLowering::reduceSelectOfFPConstantLoads now declines that
+  (test_efpu_codegen test_select_of_float_constants).
 - **CORDIC**: no compiler support beyond inline asm. include/dsc_cordic.h
   has the functions of the manual's tables (sincos, atan2 with the
   magnitude, sinh/cosh/exp, atanh, sqrt and ln) as crdpld / crdpst on the

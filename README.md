@@ -14,7 +14,7 @@ open-source tools only.
 | `tools/dsc-probe` | flash, run, halt, step, registers and memory through the board's on-board OSJTAG probe (USB, pyusb) |
 | `tools/osjtag-update` | update the probe's (JM60) firmware through its USB bootloader |
 | `tools/uart-console` | the board's UART |
-| `runtime/` | startup code, integer helpers, `printf`, string functions; soft float from compiler-rt |
+| `runtime/` | startup code, integer helpers, `printf`, string functions, single-precision math (`include/dsc_math.h`: sinf, expf, sqrtf...); soft float from compiler-rt |
 | `include/` | MC56F83789 register addresses (assembly and C) |
 | `examples/` | `hello-asm`, `hello-c` (LED blink + `printf`), `nop-tests` (pipeline experiments) |
 | `isa/opcodes.json` | the instruction set as data, from the public DSP56800E/EX reference manual |
@@ -91,7 +91,9 @@ board and its float side against IEEE arithmetic on the host.
   level on the simulator (breakpoints, watchpoints, stepping, the F
   registers).
 - `_Float16` (half precision: FSCFH / FSCTH on the EF, compiler-rt on
-  the EX), `include/dsc_efpu.h` (rounding mode, flags, half precision) and
+  the EX), `include/dsc_math.h` (sinf, atan2f, expf, logf, sqrtf on
+  FSSQRT...: runtime/libm.c, the same bits on every core),
+  `include/dsc_efpu.h` (rounding mode, flags, half precision) and
   `include/dsc_cordic.h` (sin/cos, atan2 and magnitude, sinh/cosh, exp,
   atanh, sqrt and ln on the CORDIC, with a bit-identical C version for
   other targets). The CORDIC model's internal rounding is not documented
