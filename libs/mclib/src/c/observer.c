@@ -1,7 +1,7 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
  * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid, mc_gfd,
- * mc_spdlim (see mclib.h). */
+ * mc_spdlim, mc_dcbrake (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -505,4 +505,39 @@ frac16 mc_spdlim(mc_spdlim_t *l, frac16 tref, frac16 w)
     if (l->cnt >= l->n)
         l->trip = 1;
     return out;
+}
+
+frac16 mc_dcbrake(mc_dcbrake_t *b, int16_t cmd, frac16 w)
+{
+    if (!cmd) {
+        b->st = b->cnt = b->i = 0;
+        return 0;
+    }
+    if (b->st == 0) {
+        b->st = 1;
+        b->cnt = b->i = 0;
+    }
+    if (b->st == 1) {
+        if (++b->cnt >= b->td) {
+            b->st = 2;
+            b->cnt = 0;
+        }
+    } else if (b->st == 2) {
+        int32_t i = (int32_t)b->i + b->step;
+        if (i >= b->idc) {
+            i = b->idc;
+            b->st = 3;
+        }
+        b->i = (frac16)i;
+    } else if (b->st == 3) {
+        int32_t aw = w < 0 ? -(int32_t)w : w;
+        if (aw <= b->wstop) {
+            if (++b->cnt >= b->tb) {
+                b->st = 4;
+                b->i = b->ihold;
+            }
+        } else
+            b->cnt = 0;
+    }
+    return b->i;
 }

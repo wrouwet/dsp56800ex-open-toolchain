@@ -51,6 +51,7 @@ mathematics.
 | `mc_fid` | friction identification (TI InstaSPIN-MOTION and servo mechanical identification): LMS fit of the steady-speed torque to Coulomb plus viscous friction, tc sign(w) + kb w, giving mc_mff's tc and kb; nothing learnt in the stiction band |
 | `mc_gfd` | ground (earth) fault detection from the three phase currents (IEC 61800-5-1 drives): the zero-sequence sum, a fast trip on a hard short and a slow one on the mean of a leak, latched |
 | `mc_spdlim` | speed limit in torque control (winders, test benches, traction): the accelerating torque limited by a proportional term on the margin to the limit, braking above it, with a latched overspeed trip |
+| `mc_dcbrake` | DC injection braking and holding for induction motors (stop without a brake resistor, standstill hold, preheating): demagnetising wait, current ramp, brake until the speed has been low for a while, then a holding current |
 | `mc_ophase` | open-phase detection: low-passed mean absolute current of each phase against the average of the three, counter per phase, latched fault bits |
 | `mc_ipd` | initial rotor position at standstill from six voltage pulses (inductive saliency): d axis from the second harmonic of the peak currents, polarity from the first (saturation) |
 | `mc_hfi` | square-wave high-frequency injection demodulation: angle error, polarity signal, fundamental current (sensorless at standstill) |
@@ -161,6 +162,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | fid | 570 | 126 |
 | gfd | 237 | 123 |
 | spdlim | 178 | 112 |
+| dcbrake (braking) | 76 | 70 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -233,6 +235,7 @@ the host):
 | fid | exact against the definition (300k random inputs and states, sums at the saturation limits); a load needing 0.1 sign(w) + 0.3 w with +-0.02 torque noise, speeds +-0.2 .. +-0.8 held 500 samples each, 32 sweeps, shc 12, shb 10: tc 0.1012, kb 0.2994; random speeds inside the stiction band leave both unchanged. At a held speed only tc + kb w is observable, so the speeds must vary over both signs |
 | gfd | exact against the definition (300k random inputs and states, saturating sums, counters at 32767); 0.8 currents at 50 Hz with +-0.01 noise per phase: no trip in 1 s; a 5 % earth leak: slow trip only, after 0.054 s; a 50 % earth short: fast trip 2 samples after the sum crosses ihi |
 | spdlim | exact against the definition (300k random inputs and states, -1 inputs, counter at 32767); inertia model, limit 0.6: a +-0.5 torque command settles at 0.6 without overshoot; an overhauling load of 0.9 is held at 0.656 (below the 0.7 trip) by braking; one of 1.2, beyond full braking, trips |
+| dcbrake | exact against the definition (300k random states, commands and speeds); coasting motor from 0.5, 200-call demagnetising wait, ramp to 0.6 in 0.01 steps: zero for exactly 200 calls, at the injection current at call 259, stopped, holding current exactly 100 calls after the speed fell below wstop; a dropped command gives 0 and a new one starts over |
 | zvd | exact against the definition (300 x 1000 random); step into a resonance with zeta 0.05: residual vibration 62.4 % unshaped, 0.01 % with ZV or ZVD; with the resonance 20 % off ZV 21.9 %, ZVD 7.0 % |
 | vhz | 0 mismatches against the definition for every f (3 profiles, including full range and the largest shift); angle exact modulo 2^16 |
 | ato | locks to 0.012 degrees, speed within 4.1 LSB (raw PI output), also through a reversal |

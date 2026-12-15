@@ -3505,6 +3505,76 @@ int main(void)
             trips[1] || trips[2] || fin[2] > 0.7 || !trips[3])
             fail = 1;
     }
+    /* dcbrake: random states, commands and speeds against the
+     * definition; then a coasting motor (w -= 0.0004 i per call while
+     * braking, from 0.5), td 200, idc 0.6 in steps of 0.01, wstop 0.01 for
+     * 100 calls, ihold 0.1: zero for exactly 200 calls, at idc after 60
+     * more (60 steps of 328 pass 19661: call 259), the motor stops and after 100 calls at or below wstop the
+     * current drops to ihold; dropping the command mid-brake gives 0 and
+     * a new command starts over with the demagnetising wait. */
+    {
+        long bad = 0;
+        uint32_t s = 8803;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_dcbrake_t b = {(int16_t)(PLCG() % 50), (frac16)(PLCG() & 0x7fff), (frac16)(1 + PLCG() % 3000),
+                              (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 50), (frac16)(PLCG() & 0x7fff),
+                              (int16_t)(PLCG() % 6), (int16_t)(PLCG() % 40), (frac16)(PLCG() & 0x7fff)};
+            for (int n = 0; n < 100; n++) {
+                int cmd = (PLCG() & 31) != 7;
+                frac16 w = (frac16)((n & 1) ? PLCG() : PLCG() % 2000 - 1000);
+                if ((n & 15) == 9)
+                    w = -32768;
+                mc_dcbrake_t m = b;
+                if (!cmd)
+                    m.st = m.cnt = m.i = 0;
+                else {
+                    if (m.st == 0)
+                        m.st = 1, m.cnt = 0, m.i = 0;
+                    if (m.st == 1) {
+                        if (++m.cnt >= m.td)
+                            m.st = 2, m.cnt = 0;
+                    } else if (m.st == 2) {
+                        long i = (long)m.i + m.step;
+                        if (i >= m.idc)
+                            i = m.idc, m.st = 3;
+                        m.i = (frac16)i;
+                    } else if (m.st == 3) {
+                        if (labs((long)w) <= m.wstop) {
+                            if (++m.cnt >= m.tb)
+                                m.st = 4, m.i = m.ihold;
+                        } else
+                            m.cnt = 0;
+                    }
+                }
+                int y = mc_dcbrake(&b, (int16_t)cmd, w);
+                bad += y != (cmd ? m.i : 0) || b.st != m.st || b.cnt != m.cnt || b.i != m.i;
+            }
+        }
+#undef PLCG
+        mc_dcbrake_t b = {200, FRAC16(0.6), FRAC16(0.01), FRAC16(0.01), 100, FRAC16(0.1), 0, 0, 0};
+        double w = 0.5;
+        int zero_calls = 0, at_idc = -1, stopped = -1, held = -1, k;
+        for (k = 0; k < 3000; k++) {
+            int i = mc_dcbrake(&b, 1, FRAC16(w));
+            if (k < 200 && i == 0)
+                zero_calls++;
+            if (at_idc < 0 && i == FRAC16(0.6))
+                at_idc = k;
+            w = fmax(0, w - 0.0004 * i / 32768.0);
+            if (stopped < 0 && w <= 0.01)
+                stopped = k;
+            if (held < 0 && i == FRAC16(0.1))
+                held = k;
+        }
+        int cancel = mc_dcbrake(&b, 0, 0), restart = mc_dcbrake(&b, 1, FRAC16(0.3));
+        printf("%-14s %ld mismatches (300k random); %d calls demagnetising, idc reached at call %d, stopped at %d, "
+               "holding current from %d; cancel %d, restart %d (st %d)\n", "dcbrake", bad, zero_calls, at_idc,
+               stopped, held, cancel, restart, b.st);
+        if (bad || zero_calls != 200 || at_idc != 259 || stopped < 0 || held != stopped + 100 || cancel ||
+            restart || b.st != 1)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }
