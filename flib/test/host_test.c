@@ -147,6 +147,48 @@ int main(void)
         check("avp vmax", a.v, 1.05, 1e-6);
     }
 
+    {
+        /* therm: Rs(0 C) 0.5 ohm, Cw 2000 J/K, Cf 20000 J/K, Rwf 0.1 K/W,
+         * Rfa 0.5 K/W at standstill and 0.2 at 300 rad/s, one call a
+         * second, ambient 25 C. 12 A at 300 rad/s for 24 h settles within
+         * 0.05 K of the closed-form steady state; then 24 A at standstill
+         * trips at 155 C within 1 % of the same model in double, and with
+         * no current the trip clears below 140 C, again within 1 %. */
+        mc_therm_f32_t t = {0.75f, 0.00427f, 5e-4f, 5e-4f, 0.005f, 5e-4f, 1e-4f, 5e-7f, 25.0f, 155.0f, 140.0f,
+                            25.0f, 25.0f, 0};
+        f32_dq_t i = {0.0f, 12.0f};
+        for (int n = 0; n < 24 * 3600; n++)
+            mc_therm_f32(&t, &i, 300.0f);
+        double g = 0.75 * 144, pfe = 5e-4 * 300 * 300, kc = 1e-4 + 5e-7 * 300;
+        double K = 5e-4 / 0.005 * (1 + 5e-4 / kc);
+        double tss = (25 + K * (g + pfe)) / (1 - K * g * 0.00427);
+        double ss = t.tw;
+        check("therm steady", ss, tss, 0.05);
+        double xw = t.tw, xf = t.tf;
+        int trip_f = -1, trip_d = -1, clr_f = -1, clr_d = -1, dtrip = 0;
+        for (int n = 0; n < 3 * 3600; n++) {
+            double ii = n < 1800 ? 24 : 0;
+            f32_dq_t c = {0.0f, (float)ii};
+            mc_therm_f32(&t, &c, 0.0f);
+            double p = 0.75 * ii * ii * (1 + 0.00427 * xw), d = xw - xf;
+            double nw = xw + 5e-4 * p - 0.005 * d;
+            xf = xf + 5e-4 * d - 1e-4 * (xf - 25);
+            xw = nw;
+            if (trip_f < 0 && t.trip)
+                trip_f = n;
+            if (!dtrip && trip_d < 0 && xw >= 155)
+                dtrip = 1, trip_d = n;
+            if (trip_f >= 0 && clr_f < 0 && !t.trip)
+                clr_f = n;
+            if (dtrip && xw < 140)
+                dtrip = 0, clr_d = n;
+        }
+        check("therm trip", trip_f, trip_d, 0.01 * trip_d + 0.5);
+        check("therm clear", clr_f, clr_d, 0.01 * clr_d + 0.5);
+        printf("therm steady %.3f C (closed form %.3f); 2x overload trips after %d s (double %d), clears %d s "
+               "later (double %d)\n", ss, tss, trip_f, trip_d, clr_f, clr_d);
+    }
+
     /* filters against double */
     float x[64], y[64], h[7] = {0.05f, -0.1f, 0.3f, 0.5f, 0.3f, -0.1f, 0.05f}, z[6] = {0};
     for (int i = 0; i < 64; i++)
