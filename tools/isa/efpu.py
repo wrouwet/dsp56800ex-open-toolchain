@@ -9,9 +9,11 @@ from FPCSR[FRMC]. FPCSR: FPCC (31:28), sticky FINXS FINVS FDBZS FUNFS
 FOVFS (21:17), FG FX (13:12, guard and sticky bits of the last rounded
 result), FINV FDBZ FUNF FOVF (11:8, per instruction), FRMC (1:0).
 
-Values are computed exactly (fractions) and rounded once, as the
-instruction descriptions define them; multiply-add rounds the product
-first, then the sum.
+Values are computed exactly and rounded once, as the instruction
+descriptions define them; multiply-add rounds the product first, then the
+sum. Sums, products and conversions are dyadic (m 2^e: Python integers,
+round_dy); quotients and square roots use fractions (round_to). Both
+round the same way (_finish).
 """
 from fractions import Fraction as Q
 import math
@@ -72,6 +74,16 @@ def value(b, f=SP):
     return -v if sign(b, f) else v
 
 
+def dyad(b, f=SP):
+    """The exact value of a normal number as (m, e), value m 2^e ((0, 0)
+    for zero and denormals)."""
+    e = b >> f.mbits & f.einf
+    if e == 0 or e == f.einf:
+        return 0, 0
+    m = b & ((1 << f.mbits) - 1) | 1 << f.mbits
+    return (-m if b >> (f.width - 1) & 1 else m), e - f.bias - f.mbits
+
+
 def special(b):
     return kind(b) in ("inf", "nan", "denorm")
 
@@ -109,6 +121,25 @@ def round_to(v, mode, f=SP, unf_sign=None):
     scaled = m * Q(2) ** (f.mbits + 1 - E)          # mbits+2 bits: significand and guard
     q = scaled.numerator // scaled.denominator
     sticky = 1 if q * scaled.denominator != scaled.numerator else 0
+    return _finish(s, q, sticky, E, mode, f, unf_sign)
+
+
+def round_dy(m, e, mode, f=SP, unf_sign=None):
+    """round_to for the non-zero value m 2^e (integers): the same result
+    without fractions."""
+    s = 1 if m < 0 else 0
+    a = -m if s else m
+    E = a.bit_length() - 1 + e
+    k = e + f.mbits + 1 - E                         # a 2^k: significand and guard
+    if k >= 0:
+        q, sticky = a << k, 0
+    else:
+        q = a >> -k
+        sticky = 1 if a & ((1 << -k) - 1) else 0
+    return _finish(s, q, sticky, E, mode, f, unf_sign)
+
+
+def _finish(s, q, sticky, E, mode, f, unf_sign):
     g = q & 1
     q >>= 1
     up = {RN: g and (sticky or q & 1), RZ: 0, RP: (g or sticky) and not s,
@@ -195,10 +226,13 @@ class EFPU:
             return R(b), inv
         if zerolike(b):
             return R(a), inv
-        v = value(a) + value(b)
-        if v == 0:
+        ma, ea = dyad(a)
+        mb, eb = dyad(b)
+        e = min(ea, eb)
+        m = (ma << (ea - e)) + (mb << (eb - e))
+        if m == 0:
             return R(SP.zero(int(self.mode == RM))), inv
-        return round_to(v, self.mode, unf_sign=int(self.mode == RM) if unf_rm else None), inv
+        return round_dy(m, e, self.mode, unf_sign=int(self.mode == RM) if unf_rm else None), inv
 
     def mul(self, a, b):
         inv = special(a) or special(b)
@@ -207,7 +241,8 @@ class EFPU:
             return R(SP.zero(s)), inv
         if infnan(a) or infnan(b):
             return R(SP.max(s)), inv
-        return round_to(value(a) * value(b), self.mode), inv
+        (ma, ea), (mb, eb) = dyad(a), dyad(b)
+        return round_dy(ma * mb, ea + eb, self.mode), inv
 
     def div(self, a, b):
         inv = special(a) or special(b) or (kind(a) == "zero" and kind(b) == "zero")
@@ -232,7 +267,8 @@ class EFPU:
         elif infnan(a) or infnan(b):
             return R(SP.max(s)), inv, None
         else:
-            p = round_to(value(a) * value(b), self.mode)
+            (ma, ea), (mb, eb) = dyad(a), dyad(b)
+            p = round_dy(ma * mb, ea + eb, self.mode)
         if infnan(d):
             return R(SP.max(sign(d))), inv, p
         r, _ = self.add(p.bits, d)
@@ -279,7 +315,7 @@ class EFPU:
         return r & M32, R(0, g, x), 0
 
     def from_int(self, v):
-        return R(0) if v == 0 else round_to(Q(v), self.mode)
+        return R(0) if v == 0 else round_dy(v, 0, self.mode)
 
     def cth(self, b):
         k, s = kind(b), sign(b)
@@ -289,7 +325,7 @@ class EFPU:
             return R(HP.max(s)), 1
         if k == "denorm":
             return R(s << 15), 1
-        return round_to(value(b), self.mode, HP), 0
+        return round_dy(*dyad(b), self.mode, HP), 0
 
     def cfh(self, h):
         k, s = kind(h, HP), sign(h, HP)
@@ -299,7 +335,7 @@ class EFPU:
             return R(SP.max(s)), 1
         if k == "denorm":
             return R(s << 31), 1
-        return round_to(value(h, HP), RN), 0
+        return round_dy(*dyad(h, HP), RN), 0
 
     # compares: sign-magnitude order of the raw bits, +0 = -0
     @staticmethod
@@ -389,12 +425,12 @@ def execute(cpu, mn, ops):
     elif mn in ("fscfsi", "fscfui", "fscfsf"):
         b, d = F[fr(p[0])], fr(p[1])
         if mn == "fscfsi":
-            v = Q(b - (1 << 32) if b >> 31 else b)
+            m, e = (b - (1 << 32) if b >> 31 else b), 0
         elif mn == "fscfui":
-            v = Q(b)
+            m, e = b, 0
         else:
-            v = Q(b - (1 << 32) if b >> 31 else b, 1 << 31)
-        r = R(0) if v == 0 else round_to(v, u.mode)
+            m, e = (b - (1 << 32) if b >> 31 else b), -31
+        r = R(0) if m == 0 else round_dy(m, e, u.mode)
         u.status(r=r)
         F[d] = r.bits
     elif mn in ("fsctsi", "fsctui", "fsctsf", "fsctsiz", "fsctuiz"):

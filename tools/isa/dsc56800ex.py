@@ -292,6 +292,13 @@ class Decoder:
                 unique.append(e)
         self.entries = unique
         self.errors = {}    # (mnemonic, template) -> (count, last error)
+        # The entries that can match a first word with a given top nibble,
+        # in the same order (the first match wins, as with the full list).
+        self.by_nibble = []
+        for nib in range(16):
+            w = nib << 12
+            self.by_nibble.append([e for e in self.entries
+                                   if (w & e.masks[0][0] & 0xF000) == (e.masks[0][1] & 0xF000)])
 
     def decode(self, addr, words):
         """Decode the instruction at addr; words is a list starting there."""
@@ -299,7 +306,7 @@ class Decoder:
             hit = dsc56800ef.decode(words)
             if hit:
                 return Insn(addr, hit[1], words[:2], hit[0])
-        for e in self.entries:
+        for e in self.by_nibble[words[0] >> 12 & 0xF]:
             if not e.matches(words):
                 continue
             try:

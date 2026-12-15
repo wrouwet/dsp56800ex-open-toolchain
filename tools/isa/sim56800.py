@@ -87,6 +87,7 @@ class CPU:
         self.rep = 0
         self.f = [0] * 8                        # EFPU F0-F7 (32-bit)
         self.fpcsr = 0
+        self._disp = {}                         # mnemonic -> handler (exec)
         self._pit_on = False                    # PIT0 counting (see _pit_tick)
         self._pit_cnt = self._pit_last = 0
 
@@ -491,22 +492,37 @@ class CPU:
 
     # ---- execution ---------------------------------------------------------
     def exec(self, mn, ops, pc, n):
-        h = getattr(self, "i_" + mn.replace(".", "_"), None)
+        h = self._disp.get(mn)
         if h is None:
-            if mn.startswith("fs"):
-                return self.efpu(mn, ops)
-            if mn.startswith("crd"):
-                return self.cordic(mn, ops)
-            m = re.fullmatch(r"b(cc|cs|ne|eq|ge|lt|gt|le|hi|ls|nn|nr|hs|lo)", mn)
-            if m:
-                if self.cond(m.group(1)):
-                    self.pc = _num(ops)
-                return
-            m = re.fullmatch(r"t(cc|cs|ne|eq|ge|lt|gt|le|hi|ls|nn|nr|hs|lo)", mn)
-            if m:
-                return self._tcc(m.group(1), ops)
-            raise SimError(f"P:{pc:06x}: {mn} {ops}: not simulated")
+            h = self._handler(mn)
+            if h is None:
+                raise SimError(f"P:{pc:06x}: {mn} {ops}: not simulated")
+            self._disp[mn] = h
         return h(ops)
+
+    def _handler(self, mn):
+        """The function that executes mnemonic mn (given the operand text),
+        found once per mnemonic and kept in _disp."""
+        h = getattr(self, "i_" + mn.replace(".", "_"), None)
+        if h is not None:
+            return h
+        if mn.startswith("fs"):
+            return lambda ops: self.efpu(mn, ops)
+        if mn.startswith("crd"):
+            return lambda ops: self.cordic(mn, ops)
+        m = re.fullmatch(r"b(cc|cs|ne|eq|ge|lt|gt|le|hi|ls|nn|nr|hs|lo)", mn)
+        if m:
+            cc = m.group(1)
+
+            def branch(ops):
+                if self.cond(cc):
+                    self.pc = _num(ops)
+            return branch
+        m = re.fullmatch(r"t(cc|cs|ne|eq|ge|lt|gt|le|hi|ls|nn|nr|hs|lo)", mn)
+        if m:
+            cc = m.group(1)
+            return lambda ops: self._tcc(cc, ops)
+        return None
 
     def _split(self, ops):
         # "mac Y1,X0,A  X:(R0)+,Y1 X:(R3)+,X0": core operands, then parallel moves
