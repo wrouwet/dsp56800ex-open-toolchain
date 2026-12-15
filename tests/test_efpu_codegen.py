@@ -54,6 +54,19 @@ class TestEFPUCodegen(unittest.TestCase):
         ops = compile_c("float f(float x) { return x > -0.5f ? -0.5f : x < 0.5f ? 0.5f : x; }")
         self.assertNotIn("fsmin", ops)
 
+    def test_interrupt_fpcsr(self):
+        # a handler with EFPU arithmetic saves and restores the FPCSR (and
+        # the F registers); one that only moves floats doesn't, nor does
+        # an ordinary function
+        ops = compile_c("volatile float g; __attribute__((interrupt)) void h(void) { g = g * 1.5f; }")
+        self.assertIn("fssst", ops)
+        self.assertIn("fssld", ops)
+        self.assertIn("rti", ops)
+        ops = compile_c("volatile float g, k; __attribute__((interrupt)) void h(void) { g = k; }")
+        self.assertNotIn("fssst", ops)
+        ops = compile_c("volatile float g; void f(void) { g = g * 1.5f; }")
+        self.assertNotIn("fssst", ops)
+
     def test_multiply_add(self):
         self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
         self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))

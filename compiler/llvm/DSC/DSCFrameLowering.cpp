@@ -66,6 +66,9 @@ void DSCFrameLowering::determineCalleeSaves(MachineFunction &MF,
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
   if (hasFP(MF))
     SavedRegs.set(DSC::R5);
+  // An interrupt handler's FPCSR goes through A10 (FSSST / FSSLD).
+  if (SavedRegs.test(DSC::FPCSR))
+    SavedRegs.set(DSC::A10);
 }
 
 // Callee-saved spills and reloads are flagged, so eliminateFrameIndex
@@ -75,8 +78,18 @@ bool DSCFrameLowering::spillCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
     ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   const TargetInstrInfo &TII = *STI.getInstrInfo();
+  DebugLoc DL;
   for (const CalleeSavedInfo &CS : CSI) {
     MCRegister Reg = CS.getReg();
+    if (Reg == DSC::FPCSR) {
+      // A10 is already saved (it comes first in CSR_DSC_Interrupt_EF).
+      BuildMI(MBB, MI, DL, TII.get(DSC::FSSST), DSC::A10)
+          .setMIFlag(MachineInstr::FrameSetup);
+      TII.storeRegToStackSlot(MBB, MI, DSC::A10, true, CS.getFrameIdx(),
+                              &DSC::ACCYRegClass, Register(),
+                              MachineInstr::FrameSetup);
+      continue;
+    }
     MBB.addLiveIn(Reg);
     TII.storeRegToStackSlot(MBB, MI, Reg, true, CS.getFrameIdx(),
                             TRI->getMinimalPhysRegClass(Reg), Register(),
@@ -89,8 +102,21 @@ bool DSCFrameLowering::restoreCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
     MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   const TargetInstrInfo &TII = *STI.getInstrInfo();
+  DebugLoc DL;
+  // The FPCSR first, through A10, before A10 gets its own value back.
+  for (const CalleeSavedInfo &CS : CSI)
+    if (CS.getReg() == DSC::FPCSR) {
+      TII.loadRegFromStackSlot(MBB, MI, DSC::A10, CS.getFrameIdx(),
+                               &DSC::ACCYRegClass, Register(), 0,
+                               MachineInstr::FrameDestroy);
+      BuildMI(MBB, MI, DL, TII.get(DSC::FSSLD))
+          .addReg(DSC::A10, RegState::Kill)
+          .setMIFlag(MachineInstr::FrameDestroy);
+    }
   for (const CalleeSavedInfo &CS : CSI) {
     MCRegister Reg = CS.getReg();
+    if (Reg == DSC::FPCSR)
+      continue;
     TII.loadRegFromStackSlot(MBB, MI, Reg, CS.getFrameIdx(),
                              TRI->getMinimalPhysRegClass(Reg), Register(), 0,
                              MachineInstr::FrameDestroy);

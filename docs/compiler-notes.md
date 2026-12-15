@@ -426,10 +426,15 @@ makes f32 a legal type in the FPR class:
   sqrtf for errno). int <-> float conversions are FSCFSI / FSCFUI /
   FSCTSIZ / FSCTUIZ (16-bit integers go through 32 bits); 64-bit ones
   and everything with double stay library calls.
-- Interrupt handlers also save the F registers they use; FPCSR is not
-  saved (tests/c/t_irqf.c: float work in a PIT0 handler while main keeps
-  floats in F registers, on the simulator; without the handler's restores
-  11 of its 34 results differ from the host's).
+- Interrupt handlers also save the F registers they use, and the FPCSR
+  when their EFPU arithmetic changes it (FSSST / FSSLD through A10, which
+  is then saved too): the handler's flags don't leak into the interrupted
+  code. The handler runs with the interrupted code's rounding mode; one
+  that needs a particular mode sets it (efpu_set_rounding). Tests:
+  tests/c/t_irqf.c (float work in a PIT0 handler while main keeps floats
+  in F registers, on the simulator; without the handler's F-register
+  restores 13 of its 35 results differ from the host's, without the FPCSR
+  restore its flag check fails), test_efpu_codegen test_interrupt_fpcsr.
 - FPCSR: EFPU arithmetic, conversions and compares use and define it
   (rounding mode in, flags out); it is reserved, and inline asm can
   clobber it ("fpcsr"). Inline asm takes floats in F registers with the

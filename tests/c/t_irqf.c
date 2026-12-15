@@ -1,10 +1,14 @@
 /* Interrupts and floating point: the PIT0 handler (__attribute__((interrupt)))
  * does float arithmetic while main keeps float accumulators live across
  * loops. On the DSP56800EF both use the F registers, so the handler must
- * save and restore the ones it touches (and the FPCSR flags must not leak
- * into main's results); on the EX the same code runs in soft float. The
- * main results must match the host's bit for bit. */
+ * save and restore the ones it touches, and the FPCSR: the handler's
+ * inexact division must not show in main's flags (EF only: on the EX the
+ * same code runs in soft float). The main results must match the host's
+ * bit for bit. */
 #include "harness.h"
+#ifdef __DSP56800EF__
+#include "../../include/dsc_efpu.h"
+#endif
 
 static volatile uint16_t ticks;
 static volatile float hf;
@@ -75,6 +79,17 @@ void run_tests(void)
         R32(bits(s2));
         R32(bits(s3 + (float)round));
     }
+#ifdef __DSP56800EF__
+    /* exact additions while interrupts come: no inexact flag may appear */
+    efpu_clear_flags();
+    uint16_t t0 = ticks;
+    volatile float acc = 0.0f;
+    for (int i = 0; i < 6000; i++)
+        acc = acc + 1.0f;
+    R16(!(efpu_flags() & EFPU_INEXACT) && ticks != t0);
+#else
+    R16(1);
+#endif
     irq_stop();
     R16(ticks > 1);
     R16(hf > 0.0f);

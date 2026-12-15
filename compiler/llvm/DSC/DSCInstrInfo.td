@@ -917,6 +917,15 @@ def FPST  : DSCInst<(outs ACCY:$d), (ins FPR:$s), "fspst\t$s,$d",
 def FMOV  : DSCInst<(outs FPR:$d), (ins FPR:$s), "fsfld\t$s,$d", []>;
 }
 
+// FPCSR to and from an accumulator: the interrupt-handler save of the
+// rounding mode and flags (DSCFrameLowering::spillCalleeSavedRegisters).
+let hasSideEffects = 1 in {
+let Uses = [FPCSR] in
+def FSSST : DSCInst<(outs ACCY:$d), (ins), "fssst\tFPCSR,$d", []>;
+let Defs = [FPCSR] in
+def FSSLD : DSCInst<(outs), (ins ACCY:$s), "fssld\t$s,FPCSR", []>;
+}
+
 class EFBin<string op, SDPatternOperator node>
     : DSCInst<(outs FPR:$d), (ins FPR:$a, FPR:$b), op#"\t$a,$b,$d",
               [(set FPR:$d, (node FPR:$a, FPR:$b))]>;

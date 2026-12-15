@@ -48,6 +48,8 @@ def CSR_DSC : CalleeSavedRegs<(add C10, D10, R4, R5)>;
 // stacked by the hardware); only those the handler modifies are saved.
 def CSR_DSC_Interrupt : CalleeSavedRegs<(add A10, B10, C10, D10, Y0, Y1, X0,
                                              R0, R1, R2, R3, N, R4, R5)>;
-// With the EFPU an interrupt handler also saves the F registers it uses.
+// With the EFPU an interrupt handler also saves the F registers it uses,
+// and the FPCSR when its arithmetic changes it (through A10: last in the
+// list, so A10 is stored before it and restored after it).
 def CSR_DSC_Interrupt_EF : CalleeSavedRegs<(add CSR_DSC_Interrupt,
-                                                (sequence "F%u", 0, 7))>;
+                                                (sequence "F%u", 0, 7), FPCSR)>;
