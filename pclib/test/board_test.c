@@ -1767,6 +1767,38 @@ int main(void)
         TIME(sink = ASM(pc_sagdet)(&s2, in3[i_].a, in3[i_].b), ca);
     }
     row("sagdet", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_fan_t fc, fa;
+            frac16 *w = &fc.ton;
+            for (int16_t j = 0; j < 16; j++)
+                w[j] = rnd();
+            fc.sh = rnd() & 15;
+            fc.step = (frac16)(rnd() & 0x7fff);
+            fc.nkick = (int16_t)(rnd() & 7);
+            fc.nst = (int16_t)((uint16_t)rnd() % 8);
+            fc.kc = (int16_t)(rnd() % 4);
+            if ((r & 7) == 5)
+                fc.cnt = 32767, fc.kp = -32768;
+            fa = fc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 t = rnd(), spd = rnd();
+                if ((n & 15) == 9)
+                    t = -32768;
+                cmp16(pc_fan(&fc, t, spd), ASM(pc_fan)(&fa, t, spd));
+                cmp16(fc.on, fa.on);
+                cmp16(fc.kc, fa.kc);
+                cmp16(fc.cnt, fa.cnt);
+                cmp16(fc.fault, fa.fault);
+            }
+        }
+        pc_fan_t f1 = {7373, 5734, 6554, 19114, 3, 9830, 32767, 100, 33, 3277, 200, 1, 0, 0, 0, 16384}, f2 = f1;
+        TIME(sink = pc_fan(&f1, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(pc_fan)(&f2, in3[i_].a, in3[i_].b), ca);
+    }
+    row("fan", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

@@ -4022,6 +4022,122 @@ int main(void)
             trips[3] != 4 || when[3] > 1500 || !(trips[4] & 1))
             fail = 1;
     }
+    /* fan: random inputs and states against the definition; then a
+     * heatsink (200 J/K, 0.5 W/K natural, + 4.5 W/K at full fan speed,
+     * the fan speed lagging the duty by 0.5 s) at 100 calls/s, 1.0 =
+     * 200 C, ambient 25 C, on 45 C, off 35 C, curve 0.3 at 40 C to 1.0 at
+     * 70 C: with 30 W the fan stays off until 45 C, kicks at full duty
+     * for exactly nkick calls, never moves more than step per call after,
+     * and settles within 0.1 C of the equilibrium of the curve; with 0 W
+     * it switches off below 35 C; a blocked fan faults nst calls after
+     * the kick. */
+    {
+        long bad = 0;
+        uint32_t s = 6151;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int k = 0; k < 300000; k++) {
+            pc_fan_t f;
+            frac16 *w = &f.ton;
+            for (int j = 0; j < 16; j++)
+                w[j] = (frac16)PLCG();
+            f.sh = PLCG() & 15;
+            f.step = (frac16)(PLCG() & 0x7fff);
+            f.nkick = (int16_t)(PLCG() & 0x7fff);
+            if ((k & 7) == 5)
+                f.cnt = 32767, f.kp = f.sh ? (frac16)-32768 : f.kp;
+            if ((k & 3) == 2)
+                f.kc = (int16_t)(PLCG() % 4), f.nst = (int16_t)(PLCG() % 5);
+            frac16 t = (frac16)PLCG(), spd = (frac16)PLCG();
+            pc_fan_t o = f;
+            int y = pc_fan(&f, t, spd);
+            pc_fan_t m = o;
+            double r;
+            if (!m.on) {
+                if (t >= m.ton)
+                    m.on = 1, m.kc = m.nkick;
+            } else if (t < m.toff)
+                m.on = 0, m.kc = 0;
+            if (!m.on) {
+                m.cnt = 0, m.d = 0, r = 0;
+            } else {
+                double x = fmax(fmin((double)t - m.tlo, 32767), -32768);
+                double v = fmax(fmin(floor((double)m.kp * x * ldexp(1, m.sh) / 32768), 32767), -32768);
+                double tgt = fmax(fmax(fmin(m.dmin + v, 32767), -32768), m.dmin);
+                if (m.kc > 0) {
+                    m.kc--, m.cnt = 0, m.d = m.dkick;
+                } else {
+                    double e = fmax(fmin(tgt - m.d, m.step), -m.step);
+                    m.d = (frac16)fmax(fmin(m.d + e, 32767), -32768);
+                    if (spd < m.smin) {
+                        if (m.cnt < 32767)
+                            m.cnt++;
+                    } else
+                        m.cnt = 0;
+                    if (m.cnt >= m.nst)
+                        m.fault = 1;
+                }
+                r = m.d;
+            }
+            bad += y != r || memcmp(&f, &m, sizeof f) != 0;
+        }
+#undef PLCG
+        pc_fan_t f = {FRAC16(45 / 200.0), FRAC16(35 / 200.0), FRAC16(40 / 200.0), FRAC16(0.7 / 0.15 / 8), 3,
+                      FRAC16(0.3), 32767, 100, 33, FRAC16(0.1), 200, 0, 0, 0, 0, 0};
+        double T = 25, sp = 0, P = 30, maxstep = 0;
+        int first_on = -1, kick = 0, prev = 0, early = 0, ton_t = 0, toggles = 0, off_at = -1, fault_at = -1, kick_end = -1;
+        int k;
+        for (k = 0; k < 120000; k++) {
+            int d = pc_fan(&f, FRAC16(T / 200), FRAC16(sp));
+            if (d && first_on < 0) {
+                first_on = k;
+                early = FRAC16(T / 200) < f.ton;
+                ton_t = (int)(T * 100);
+            }
+            if (first_on >= 0 && k < first_on + 150) {
+                if (d == 32767 && k < first_on + 100)
+                    kick++;
+            } else if (first_on >= 0 && abs(d - prev) > maxstep)
+                maxstep = abs(d - prev);
+            if (k > 60000 && (d == 0) != (prev == 0))
+                toggles++;
+            prev = d;
+            sp += (d / 32768.0 - sp) * 0.01 / 0.5;
+            T += (P - (T - 25) * (0.5 + 4.5 * sp)) * 0.01 / 200;
+        }
+        /* equilibrium of the curve: 30 = (T - 25) (0.5 + 4.5 d(T)) */
+        double lo = 40, hi = 70;
+        for (int n = 0; n < 60; n++) {
+            double m = (lo + hi) / 2, dd = 0.3 + 0.7 * (m - 40) / 30;
+            if ((m - 25) * (0.5 + 4.5 * dd) < 30)
+                lo = m;
+            else
+                hi = m;
+        }
+        double teq = lo, tset = T;
+        P = 0;
+        for (k = 0; k < 200000 && off_at < 0; k++) {
+            if (pc_fan(&f, FRAC16(T / 200), FRAC16(sp)) == 0)
+                off_at = k;
+            else {
+                sp += (f.d / 32768.0 - sp) * 0.01 / 0.5;
+                T += (P - (T - 25) * (0.5 + 4.5 * sp)) * 0.01 / 200;
+            }
+        }
+        double toff = T;
+        for (k = 0; k < 2000 && fault_at < 0; k++) {
+            pc_fan(&f, FRAC16(46 / 200.0), 0);
+            if (kick_end < 0 && f.kc == 0 && f.on)
+                kick_end = k;
+            if (f.fault)
+                fault_at = k;
+        }
+        printf("%-14s %ld mismatches (300k random); fan on at %.1f C, kick %d calls, max step %.0f, settles at "
+               "%.2f C (curve equilibrium %.2f), off at %.2f C; blocked fan faults %d calls after the kick\n",
+               "fan", bad, ton_t / 100.0, kick, maxstep, tset, teq, toff, fault_at - kick_end);
+        if (bad || early || first_on < 0 || kick != 100 || maxstep > 33 || fabs(tset - teq) > 0.1 || toggles ||
+            off_at < 0 || toff >= 35 || toff < 34.9 || fault_at - kick_end != 200)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

@@ -3974,3 +3974,97 @@ sgd_ret:
         move.w  Y1,X:(R2+10)
         move.w  Y1,Y0
         rts
+
+; frac16 pc_fan_asm(pc_fan_t *f, frac16 t, frac16 spd)
+; pc_fan_t, word offsets: 0 ton, 1 toff, 2 tlo, 3 kp, 4 sh, 5 dmin,
+; 6 dkick, 7 nkick, 8 step, 9 smin, 10 nst, 11 on, 12 kc, 13 cnt,
+; 14 fault, 15 d. t in Y0, spd in Y1. The curve doubles 2 kp x sh times,
+; saturating at 32 bits (the C model's 64-bit product, then saturated).
+pc_fan_asm:
+        lsra    R2
+        move.w  Y0,B                    ; t
+        move.w  X:(R2+11),X0            ; on
+        tst.w   X0
+        bne     fan_ison
+        move.w  X:(R2),A                ; ton
+        cmp     A,B
+        blt     fan_off
+        move.w  #1,X:(R2+11)
+        move.w  X:(R2+7),X0             ; nkick
+        move.w  X0,X:(R2+12)
+        bra     fan_run
+fan_ison:
+        move.w  X:(R2+1),A              ; toff
+        cmp     A,B
+        bge     fan_run
+        move.w  #0,X:(R2+11)
+        move.w  #0,X:(R2+12)
+fan_off:
+        move.w  #0,X:(R2+13)
+        move.w  #0,X:(R2+15)
+        move.w  #0,Y0
+        rts
+fan_run:
+        move.w  X:(R2+2),X0             ; tlo
+        sub     X0,B
+        move.w  B,Y0                    ; x = sat16(t - tlo)
+        move.w  X:(R2+3),X0             ; kp
+        mpy     X0,Y0,B
+        move.w  X:(R2+4),X0             ; sh
+        tst.w   X0
+        beq     fan_noshift
+fan_shift:
+        asl     B
+        sat     B,B
+        dec.w   X0
+        bne     fan_shift
+fan_noshift:
+        move.w  B,Y0                    ; v
+        move.w  X:(R2+5),A              ; dmin
+        add     Y0,A
+        move.w  A,X0
+        move.w  X0,B                    ; sat16(dmin + v)
+        move.w  X:(R2+5),A
+        cmp     A,B
+        tlt     A,B                     ; tgt = max(., dmin)
+        move.w  X:(R2+12),X0            ; kc
+        tst.w   X0
+        ble     fan_ramp
+        dec.w   X0
+        move.w  X0,X:(R2+12)
+        move.w  #0,X:(R2+13)
+        move.w  X:(R2+6),Y0             ; dkick
+        move.w  Y0,X:(R2+15)
+        rts
+fan_ramp:
+        move.w  X:(R2+15),X0            ; d
+        sub     X0,B                    ; e = tgt - d
+        move.w  X:(R2+8),A              ; step
+        cmp     A,B
+        tgt     A,B
+        neg     A
+        cmp     A,B
+        tlt     A,B
+        add     X0,B
+        move.w  B,Y0                    ; d = sat16(d + e)
+        move.w  Y0,X:(R2+15)
+        move.w  Y1,B                    ; spd
+        move.w  X:(R2+9),A              ; smin
+        cmp     A,B
+        bge     fan_spin
+        move.w  X:(R2+13),X0
+        cmp.w   #32767,X0
+        beq     fan_chk
+        inc.w   X0
+        move.w  X0,X:(R2+13)
+        bra     fan_chk
+fan_spin:
+        move.w  #0,X:(R2+13)
+fan_chk:
+        move.w  X:(R2+13),B             ; cnt
+        move.w  X:(R2+10),A             ; nst
+        cmp     A,B
+        blt     fan_ret
+        move.w  #1,X:(R2+14)
+fan_ret:
+        rts
