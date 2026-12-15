@@ -310,6 +310,10 @@ How breakpoints work, and their limits:
   instruction after the access, so the line shown can be the next one. A
   long is watched on its first word, which 32-bit moves address.
 
+No board at hand? `tools/dsc-gdb --sim build/hello.bin` runs the same
+debugger on the instruction-set simulator (peripherals are plain memory
+there: no interrupts, and the UART output isn't shown).
+
 ### 7b. Low-level: dsc-probe
 
 The probe can stop the core, single-step and read registers and memory:

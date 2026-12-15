@@ -87,6 +87,9 @@ board and its float side against IEEE arithmetic on the host.
 - `tools/dsc-sim prog.bin --cpu=56800ef` runs an image
   ([docs/simulator.md](docs/simulator.md)); `make sim-test` runs the C
   tests on it, with `TFLAGS=-mcpu=56800ef` for the EF.
+  `tools/dsc-gdb --sim --cpu=56800ef prog.bin` debugs EF code at source
+  level on the simulator (breakpoints, watchpoints, stepping, the F
+  registers).
 - `include/dsc_efpu.h` (rounding mode, flags, half precision) and
   `include/dsc_cordic.h` (sin/cos, atan2 and magnitude, sinh/cosh, exp,
   atanh, sqrt and ln on the CORDIC, with a bit-identical C version for

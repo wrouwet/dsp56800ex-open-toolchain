@@ -11,6 +11,7 @@ arithmetic and the EF manual's rules.
     tools/dsc-sim prog.bin --trace 40 --trace-from my_func
     tools/dsc-sim prog.bin --x results:8         # dump X memory at the end
     tools/dsc-sim prog.bin --cpu=56800ef
+    tools/dsc-gdb --sim [--cpu=56800ef] prog.bin  # source-level debugging, no board
 
 ## How it works
 
@@ -89,6 +90,25 @@ tests/test_cordic.py covers the encodings, the functions against math
 and a program through dsc-as; tests/c/t_crdeng.c runs
 include/dsc_cordic.h (the instructions on the EF, the same algorithm in
 C elsewhere) and must give the host's bits.
+
+## Debugging on the simulator
+
+`dsc-gdb --sim IMAGE.bin` (and `--cpu=56800ef` for EF code) runs the
+debugger against the simulator instead of the board: tools/isa/simprobe.py
+plays the probe. It answers the same calls (registers by the probe's
+numbers, X and P memory, reset, flashing, halt / go / step) and models the
+EOnCE breakpoint unit the way the board behaves: a fetch breakpoint stops
+right after the instruction at its address has run, a data watchpoint one
+instruction after the access, DEBUGHLT with the PC after it. "go" runs in
+chunks of 200 000 instructions between the debugger's polls, so its
+timeout and Ctrl-C work. On the EF the F registers are $f0..$f7 and
+$fpcsr (DWARF registers 80..88), shown as hex and as float by `info
+registers`; assigning a number to one stores its single-precision bits.
+
+`tests/gdb/run.py --sim` runs the board's dsc-gdb session against it; all
+of it passes except the PIT interrupt test, which needs peripherals the
+simulator doesn't have and is left out there. `--cpu=56800ef` runs the
+same session on code compiled with -mcpu=56800ef, plus the F registers.
 
 ## Validation
 

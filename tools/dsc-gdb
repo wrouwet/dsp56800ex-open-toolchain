@@ -3,9 +3,12 @@
 
 Uses the on-board OSJTAG probe (like dsc-probe) and the debug information
 dsc-as writes next to the image (IMAGE.dbg, from code compiled with -g).
+With --sim the instruction-set simulator plays the board (tools/isa/
+simprobe.py): no board needed, and --cpu=56800ef debugs DSP56800EF code
+(the F registers are $f0..$f7 and $fpcsr; floats in them print as such).
 
 Usage:
-  dsc-gdb [-ex CMD]... [-x FILE] [--batch] IMAGE.bin
+  dsc-gdb [-ex CMD]... [-x FILE] [--batch] [--sim [--cpu=56800ef]] IMAGE.bin
 
 Commands (gdb-style; most have the usual short forms):
   load                    flash IMAGE and stop at the reset vector
@@ -111,6 +114,12 @@ PAIRS = {64: ("a1", "a0"), 65: ("b1", "b0"), 66: ("c1", "c0"), 67: ("d1", "d0"),
          68: ("y1", "y0")}
 REG_ALIASES = {"a": 64, "b": 65, "c": 66, "d": 67, "y": 68, "a10": 64, "b10": 65,
                "c10": 66, "d10": 67}
+# DSP56800EF: F0..F7 are DWARF registers 80..87, FPCSR 88 (simulator only).
+EF_REGS = {f"f{i}": 80 + i for i in range(8)}
+EF_REGS["fpcsr"] = 88
+# The probe: the board's (dsc-probe), or the simulator's (--sim).
+PROBE = None
+CPU = "56800ex"
 
 # Commands whose body runs to a matching "end".
 BLOCK_RE = re.compile(r"^\s*(if|while|define|commands|document)\b")
@@ -128,6 +137,7 @@ class DebugError(Exception):
 
 def dwarf_reg_name(n):
     return next((k for k, v in REG_ALIASES.items() if v == n and len(k) == 3), None) \
+        or next((k for k, v in EF_REGS.items() if v == n), None) \
         or (dp.REGS[n] if n < len(dp.REGS) else f"#{n}")
 
 
@@ -195,7 +205,7 @@ class DebugInfo:
         self.lines, self.files, self.symbols, self.dwarf = [], [], {}, None
         self.functions = []
         self.globals = {}
-        self.dec = isa.Decoder()
+        self.dec = isa.Decoder(cpu=CPU)
         if not os.path.exists(dbg_path):
             print(f"no debug information ({dbg_path} not found): build with -g")
             return
@@ -588,7 +598,7 @@ def array_dims(t, count_of=None):
 
 class Target:
     def __init__(self):
-        self.p = dp.Probe()
+        self.p = PROBE or dp.Probe()
         self.p.init()
         self.regcache = {}
         self.armed = None
@@ -635,13 +645,23 @@ class Target:
             return ((self.reg(hi) & 0xFFFF) << 16) | (self.reg(lo) & 0xFFFF)
         if n < len(dp.REGS):
             return self.reg(n)
+        if n in EF_REGS.values():
+            self.need_efpu()
+            return self.p.read_reg(n)
         raise DebugError(f"unknown DWARF register {n}")
+
+    def need_efpu(self):
+        if CPU != "56800ef":
+            raise DebugError("no F registers: they exist on the DSP56800EF (--sim --cpu=56800ef)")
 
     def set_dwarf_reg(self, n, v):
         if n in PAIRS:
             hi, lo = PAIRS[n]
             self.set_reg(hi, (v >> 16) & 0xFFFF)
             self.set_reg(lo, v & 0xFFFF)
+        elif n in EF_REGS.values():
+            self.need_efpu()
+            self.p.write_reg(n, v)
         else:
             self.set_reg(n, v)
 
@@ -1484,6 +1504,11 @@ class Debugger(cmd.Cmd):
     def do_load(self, arg):
         """Flash the image and stop at the reset vector."""
         self.exited = False
+        if PROBE is not None:
+            PROBE.agent_program(0, self.di.image)
+            self.t.reset(dp.RESET_TO_DEBUG)
+            self.frames = None
+            return
         self.t.p.close()
         subprocess.run([sys.executable, os.path.join(HERE, "dsc-probe"), "flash", "0",
                         self.image_path, "--halt"], check=False)
@@ -2471,10 +2496,14 @@ class Debugger(cmd.Cmd):
             raise DebugError(f"no register {', '.join(sorted(missing))} in {blk}")
 
     def print_regs(self, names=None):
-        regs = names or dp.REGS
+        regs = names or (list(dp.REGS) + (list(EF_REGS) if CPU == "56800ef" else []))
         out = []
         for name in regs:
-            if name in REG_ALIASES:
+            if name in EF_REGS:
+                v = self.t.dwarf_reg(EF_REGS[name])
+                f = struct.unpack("<f", struct.pack("<I", v))[0]
+                out.append(f"{name:>5} = 0x{v:08x}" + (f" ({f:.7g})" if name != "fpcsr" else ""))
+            elif name in REG_ALIASES:
                 v = self.t.dwarf_reg(REG_ALIASES[name])
                 out.append(f"{name:>5} = 0x{v:08x}")
             elif name in dp.REGS:
@@ -3396,10 +3425,15 @@ class Debugger(cmd.Cmd):
         name = lhs.name if isinstance(lhs.name, str) else ""
         if name.startswith("$"):
             reg = name[1:].lower()
-            if reg in REG_ALIASES or reg in dp.REGS:
+            if reg in REG_ALIASES or reg in dp.REGS or reg in EF_REGS:
                 self.need_halted()
-                v = self.as_int(self.decay(rhs))
-                if reg in REG_ALIASES:
+                if reg in EF_REGS and reg != "fpcsr":
+                    v = self.f32_bits(self.decay(rhs))      # F registers hold floats
+                else:
+                    v = self.as_int(self.decay(rhs))
+                if reg in EF_REGS:
+                    self.t.set_dwarf_reg(EF_REGS[reg], v)
+                elif reg in REG_ALIASES:
                     self.t.set_dwarf_reg(REG_ALIASES[reg], v)
                 else:
                     self.t.set_reg(reg, v & 0xFFFFFF)
@@ -3578,6 +3612,7 @@ class Debugger(cmd.Cmd):
             if t[1:] in self.conv:
                 return self.conv[t[1:]]
             if t[1:].lower() not in REG_ALIASES and t[1:].lower() not in dp.REGS and \
+                    t[1:].lower() not in EF_REGS and \
                     self.peek() in self.ASSIGN_OPS:
                 return Value(("int", 4), bytes(4), None, t)    # new convenience variable
             v = self.reg_value(t[1:])
@@ -3750,6 +3785,8 @@ class Debugger(cmd.Cmd):
 
     def reg_value(self, name):
         name = name.lower()
+        if name in EF_REGS:
+            return self.t.dwarf_reg(EF_REGS[name])
         if name in REG_ALIASES:
             return self.t.dwarf_reg(REG_ALIASES[name])
         if name in dp.REGS:
@@ -3760,6 +3797,22 @@ class Debugger(cmd.Cmd):
                 return f.sp
             return self.t.reg(name)
         raise DebugError(f"no register or convenience variable ${name}")
+
+    def f32_bits(self, v):
+        """The single-precision bit pattern of a number (for $f0..$f7)."""
+        t = v.type
+        if isinstance(t, tuple) and t[0] == "double":
+            x = struct.unpack("<d", v.data[:8])[0]
+        else:
+            st = strip_type(t) if not isinstance(t, tuple) else None
+            if st is not None and st.tag == "DW_TAG_base_type" and \
+                    st.attributes["DW_AT_encoding"].value == 4:         # float
+                if len(v.data) == 4:
+                    return int.from_bytes(v.data, "little")
+                x = struct.unpack("<d", v.data[:8])[0]
+            else:
+                x = float(self.as_int(v))
+        return struct.unpack("<I", struct.pack("<f", x))[0]
 
     def as_int(self, v):
         t = v.type
@@ -4018,7 +4071,18 @@ def main():
     ap.add_argument("--batch", action="store_true", help="exit after -ex/-x commands")
     ap.add_argument("--timeout", type=float, default=None,
                     help="stop a run/continue after this many seconds (default 120 with --batch)")
+    ap.add_argument("--sim", action="store_true",
+                    help="debug on the instruction-set simulator instead of the board")
+    ap.add_argument("--cpu", default="56800ex", choices=["56800ex", "56800ef"],
+                    help="core type (56800ef implies --sim: there is no EF board)")
     a = ap.parse_args()
+    global PROBE, CPU
+    CPU = a.cpu
+    if a.sim or CPU == "56800ef":
+        import simprobe
+        data = open(a.image, "rb").read()
+        PROBE = simprobe.SimProbe(struct.unpack(f"<{len(data) // 2}H", data), cpu=CPU)
+        dp.ProbeError = (dp.ProbeError, simprobe.SimProbeError)
     try:
         d = Debugger(a.image)
     except dp.ProbeError as e:

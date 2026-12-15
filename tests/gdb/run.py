@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """dsc-gdb test: build demo.c with -g (at -O0 and -O2), flash it, drive
-dsc-gdb in batch mode and check its answers. Needs the board.
+dsc-gdb in batch mode and check its answers. Needs the board, or --sim
+for the instruction-set simulator in its place (--cpu=56800ef: built
+with -mcpu=56800ef and debugged on the simulated EF).
 
-  tests/gdb/run.py [-O0|-O2 ...]
+  tests/gdb/run.py [-O0|-O2 ...] [--sim] [--cpu=56800ex|56800ef]
 """
 import os
 import re
@@ -410,27 +412,32 @@ def sh(cmd, **kw):
     return r.stdout
 
 
+SIM = False
+CPU = "56800ex"
+
+
 def build(opt):
     os.makedirs(BUILD, exist_ok=True)
-    s = os.path.join(BUILD, f"demo{opt}.s")
-    sh([os.path.join(LLVM, "clang"), "--target=dsc", opt, "-g", "-ffreestanding",
+    s = os.path.join(BUILD, f"demo{opt}-{CPU}.s")
+    sh([os.path.join(LLVM, "clang"), "--target=dsc", f"-mcpu={CPU}", opt, "-g", "-ffreestanding",
         "-fno-builtin", "-S", os.path.join(HERE, "demo.c"), "-o", s])
     rt = os.path.join(TOP, "runtime")
     sh(["make", "-s", "-C", rt, f"LLVM={LLVM}"])
     libs = sorted(os.path.join(rt, "build", f) for f in os.listdir(os.path.join(rt, "build"))
                   if f.endswith(".s"))
-    image = os.path.join(BUILD, f"demo{opt}.bin")
-    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), "-o", image,
+    image = os.path.join(BUILD, f"demo{opt}-{CPU}.bin")
+    sh([sys.executable, os.path.join(TOP, "tools", "dsc-as"), f"--cpu={CPU}", "-o", image,
         os.path.join(rt, "crt0.asm"), s] + [x for lib in libs for x in ("-L", lib)])
     return image
 
 
 def session(image, steps):
-    sh([sys.executable, os.path.join(TOP, "tools", "dsc-probe"), "flash", "0", image])
+    if not SIM:
+        sh([sys.executable, os.path.join(TOP, "tools", "dsc-probe"), "flash", "0", image])
     # A step that fails (say, no breakpoint set) shouldn't let the next
     # continue run for the default 120 s.
     args = [sys.executable, os.path.join(TOP, "tools", "dsc-gdb"), "--batch", "--timeout", "30",
-            image]
+            image] + (["--sim", f"--cpu={CPU}"] if SIM else [])
     for c, _ in steps:
         # A step of several lines (commands ... end) is one prompt: the
         # lines after the first are read by that command.
@@ -456,8 +463,38 @@ def session(image, steps):
     return fails, out
 
 
+# DSP56800EF only (simulator): the F registers.
+SESSION_EF = [
+    ("tbreak main", []),
+    ("run", [r"Temporary breakpoint \d+, main \(\) at demo.c:4[67]"]),
+    ("set var $f1 = 2.5", []),
+    ("info registers f1", [r"f1 = 0x40200000 \(2\.5\)"]),
+    ("set var $f2 = -3", []),
+    ("info registers f2 fpcsr", [r"f2 = 0xc0400000 \(-3\)", r"fpcsr = 0x\w{8}"]),
+    ("info registers", [r"f0 = 0x\w{8}", r"f7 = 0x\w{8}", r"fpcsr = 0x\w{8}"]),
+]
+
+
+def without_interrupt(steps):
+    """The steps minus the PIT interrupt test (the simulator has no
+    peripherals: from its tbreak sum to info io intc ctrl)."""
+    cmds = [c for c, _ in steps]
+    if "info io intc ctrl" not in cmds:
+        return steps
+    end = cmds.index("info io intc ctrl")
+    start = max(i for i in range(end) if cmds[i] == "tbreak sum")
+    return steps[:start] + steps[end + 1:]
+
+
 def main():
-    opts = sys.argv[1:] or ["-O0", "-O2"]
+    global SIM, CPU
+    args = sys.argv[1:]
+    SIM = "--sim" in args
+    for a in args:
+        if a.startswith("--cpu="):
+            CPU = a.split("=", 1)[1]
+            SIM = SIM or CPU == "56800ef"
+    opts = [a for a in args if not a.startswith("--")] or ["-O0", "-O2"]
     total = 0
     os.makedirs(BUILD, exist_ok=True)
     with open(SCRIPT, "w") as f:
@@ -465,10 +502,15 @@ def main():
     for opt in opts:
         image = build(opt)
         steps = SESSION_O0 if opt == "-O0" else SESSION_O2
+        if SIM:
+            steps = without_interrupt(steps)
+        if CPU == "56800ef":
+            steps = steps + SESSION_EF
         fails, out = session(image, steps)
         if os.environ.get("SHOW"):
             print(out)
-        print(f"dsc-gdb {opt}: {'ok' if not fails else f'FAIL {fails}'} ({len(steps)} commands)")
+        where = f" ({CPU}, simulator)" if SIM else ""
+        print(f"dsc-gdb {opt}{where}: {'ok' if not fails else f'FAIL {fails}'} ({len(steps)} commands)")
         total += fails
     sys.exit(1 if total else 0)
 
