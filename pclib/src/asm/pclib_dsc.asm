@@ -3825,3 +3825,79 @@ rcf_chk:
 rcf_out:
         move.w  Y1,Y0
         rts
+
+; frac16 pc_sop_asm(pc_sop_t *s, frac16 ocv, frac16 r)
+; pc_sop_t, word offsets: 0 vmin, 1 vmax, 2 idmax, 3 icmax, 4 idis,
+; 5 ichg, 6 pdis, 7 pchg. ocv in Y0 (kept in N), r in Y1 (kept in X0).
+pc_sop_asm:
+        lsra    R2
+        move.w  Y0,N                    ; ocv
+        move.w  Y1,X0                   ; r
+        move.w  Y0,A
+        move.w  X:(R2),B                ; vmin
+        sub     B,A
+        move.w  A,Y0                    ; sat16(ocv - vmin)
+        move.w  Y0,A
+        jsr     sop_q
+        move.w  Y0,A
+        move.w  X:(R2+2),B              ; idmax
+        cmp     B,A
+        tgt     B,A
+        move.w  A,Y0                    ; idis
+        move.w  Y0,X:(R2+4)
+        mpy     Y0,X0,B                 ; 2 idis r
+        move.w  B1,Y1
+        move.w  N,A
+        sub     Y1,A
+        move.w  A,Y1                    ; vd = sat16(ocv - floor(idis r / 2^15))
+        mpy     Y0,Y1,B
+        move.w  B1,Y1
+        move.w  Y1,X:(R2+6)             ; pdis
+        move.w  X:(R2+1),A              ; vmax
+        move.w  N,Y1
+        sub     Y1,A
+        move.w  A,Y0                    ; sat16(vmax - ocv)
+        move.w  Y0,A
+        jsr     sop_q
+        move.w  Y0,A
+        move.w  X:(R2+3),B              ; icmax
+        cmp     B,A
+        tgt     B,A
+        move.w  A,Y0                    ; ichg
+        move.w  Y0,X:(R2+5)
+        mpy     Y0,X0,B
+        move.w  B1,Y1
+        move.w  N,A
+        add     Y1,A
+        move.w  A,Y1                    ; vc = sat16(ocv + floor(ichg r / 2^15))
+        mpy     Y0,Y1,B
+        move.w  B1,Y1
+        move.w  Y1,X:(R2+7)             ; pchg
+        move.w  X:(R2+4),Y0             ; idis
+        rts
+; q(dv) of pc_sop: dv at bit 16 of A, r in X0 (kept); result in Y0; uses
+; A, B. The division is ripple_one's DIV recipe.
+sop_q:
+        tst     A
+        ble     sop_zero
+        cmp.w   #2,X0
+        blt     sop_sat
+        clr     B
+        move.w  X0,B1
+        cmp     B,A
+        bge     sop_sat                 ; dv >= r
+        asr     A                       ; m = dv 2^15
+        tfr     A,B
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     X0,B
+        move.w  B0,Y0
+        rts
+sop_zero:
+        move.w  #0,Y0
+        rts
+sop_sat:
+        move.w  #32767,Y0
+        rts

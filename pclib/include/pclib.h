@@ -1435,4 +1435,26 @@ typedef struct {
 frac16 pc_rocof(pc_rocof_t *r, frac16 f);
 frac16 pc_rocof_asm(pc_rocof_t *r, frac16 f);
 
+/* Battery state of power (the current and power limits a BMS reports to
+ * the inverter or vehicle; the internal-resistance model of TI's, NXP's
+ * and Infineon's BMS references): with the open-circuit voltage ocv (e.g.
+ * from pc_soc's table) and the internal resistance r (pc_dcir), how much
+ * current the pack can deliver or take before its terminal voltage
+ * reaches vmin or vmax:
+ *   q(dv) = 0 for dv <= 0, 32767 for r < 2 or dv >= r,
+ *           else floor(dv 2^15 / r)          (DIV; dv / r in Q15),
+ *   idis = min(q(sat16(ocv - vmin)), idmax),
+ *   ichg = min(q(sat16(vmax - ocv)), icmax),
+ *   pdis = floor(idis sat16(ocv - floor(idis r / 2^15)) / 2^15),
+ *   pchg = floor(ichg sat16(ocv + floor(ichg r / 2^15)) / 2^15),
+ * returns idis. Voltages and r in per unit (r = R Ibase / Vbase), r,
+ * idmax, icmax 0..32767. Word offsets: 0 vmin, 1 vmax, 2 idmax, 3 icmax,
+ * 4 idis, 5 ichg, 6 pdis, 7 pchg. */
+typedef struct {
+    frac16 vmin, vmax, idmax, icmax;
+    frac16 idis, ichg, pdis, pchg;
+} pc_sop_t;
+frac16 pc_sop(pc_sop_t *s, frac16 ocv, frac16 r);
+frac16 pc_sop_asm(pc_sop_t *s, frac16 ocv, frac16 r);
+
 #endif

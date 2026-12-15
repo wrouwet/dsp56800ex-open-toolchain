@@ -3909,6 +3909,51 @@ int main(void)
             fabs(dss / want - 1) > 0.01)
             fail = 1;
     }
+    /* sop: random inputs against the definition (r 0 .. 32767, every
+     * branch of q, saturating voltage differences); then a Li-ion cell in
+     * per unit (1.0 = 5 V and 50 A, so 20 mOhm is r 0.2), 3.0 .. 4.2 V,
+     * 40 A discharge, 20 A charge: at 3.7 V discharge is voltage-limited
+     * to 35 A (the terminal at 3.0 V, 105 W) and charge current-limited
+     * to 20 A (4.1 V); at 3.05 V 2.5 A; below 3.0 V nothing; all within
+     * 0.1 % of full scale. */
+    {
+        long bad = 0;
+        uint32_t s = 6779;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            pc_sop_t p = {(frac16)PLCG(), (frac16)PLCG(), (frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                          0, 0, 0, 0};
+            frac16 ocv = (frac16)PLCG(), rr = (frac16)(PLCG() & 0x7fff);
+            if ((r & 7) == 3)
+                rr = (frac16)(PLCG() & 3);
+            if ((r & 7) == 5)
+                rr = (frac16)(PLCG() & 0xfff), ocv = (frac16)(p.vmin + (PLCG() & 0x3ff) - 0x100);
+#define Q(dv) ((dv) <= 0 ? 0 : (rr < 2 || (dv) >= rr) ? 32767 : floor((dv) * 32768.0 / rr))
+            double dvd = fmin(32767, fmax(-32768, (double)ocv - p.vmin));
+            double dvc = fmin(32767, fmax(-32768, (double)p.vmax - ocv));
+            double id = fmin(Q(dvd), p.idmax), ic = fmin(Q(dvc), p.icmax);
+#undef Q
+            double vd = fmin(32767, fmax(-32768, ocv - floor(id * rr / 32768)));
+            double vc = fmin(32767, fmax(-32768, ocv + floor(ic * rr / 32768)));
+            double pd = floor(id * vd / 32768), pc = floor(ic * vc / 32768);
+            int y = pc_sop(&p, ocv, rr);
+            bad += y != id || p.idis != id || p.ichg != ic || p.pdis != pd || p.pchg != pc;
+        }
+#undef PLCG
+        pc_sop_t p = {FRAC16(3.0 / 5), FRAC16(4.2 / 5), FRAC16(40.0 / 50), FRAC16(20.0 / 50), 0, 0, 0, 0};
+        pc_sop(&p, FRAC16(3.7 / 5), FRAC16(0.2));
+        double idis = p.idis / 32768.0 * 50, ichg = p.ichg / 32768.0 * 50, pdis = p.pdis / 32768.0 * 250;
+        double vterm = 3.7 - idis * 0.02, vchg = 3.7 + ichg * 0.02;
+        pc_sop_t q = p, z = p;
+        pc_sop(&q, FRAC16(3.05 / 5), FRAC16(0.2));
+        pc_sop(&z, FRAC16(2.9 / 5), FRAC16(0.2));
+        printf("%-14s %ld mismatches (300k random); 3.7 V, 20 mOhm: discharge %.2f A (terminal %.3f V, %.1f W), "
+               "charge %.2f A (%.3f V); 3.05 V: %.2f A; 2.9 V: %d\n", "sop", bad, idis, vterm, pdis, ichg, vchg,
+               q.idis / 32768.0 * 50, z.idis);
+        if (bad || fabs(idis - 35) > 0.05 || fabs(vterm - 3.0) > 0.005 || fabs(pdis - 105) > 0.3 ||
+            fabs(ichg - 20) > 0.05 || fabs(q.idis / 32768.0 * 50 - 2.5) > 0.05 || z.idis != 0)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

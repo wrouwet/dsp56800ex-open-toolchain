@@ -1716,6 +1716,27 @@ int main(void)
         TIME(sink = ASM(pc_rocof)(&r2, in3[i_].a), ca);
     }
     row("rocof", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 256; r++) {
+            pc_sop_t sc_ = {rnd(), rnd(), (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), 0, 0, 0, 0}, sa;
+            frac16 ocv = rnd(), rr = (frac16)(rnd() & 0x7fff);
+            if ((r & 7) == 3)
+                rr = (frac16)(rnd() & 3);
+            if ((r & 7) == 5)
+                rr = (frac16)(rnd() & 0xfff), ocv = (frac16)(sc_.vmin + (rnd() & 0x3ff) - 0x100);
+            sa = sc_;
+            cmp16(pc_sop(&sc_, ocv, rr), ASM(pc_sop)(&sa, ocv, rr));
+            cmp16(sc_.ichg, sa.ichg);
+            cmp16(sc_.pdis, sa.pdis);
+            cmp16(sc_.pchg, sa.pchg);
+        }
+        pc_sop_t s1 = {19661, 27525, 26214, 13107, 0, 0, 0, 0}, s2 = s1;
+        TIME(sink = pc_sop(&s1, 24248, 6554), cc);
+        TIME(sink = ASM(pc_sop)(&s2, 24248, 6554), ca);
+    }
+    row("sop", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
