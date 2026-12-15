@@ -1737,6 +1737,36 @@ int main(void)
         TIME(sink = ASM(pc_sop)(&s2, 24248, 6554), ca);
     }
     row("sop", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_sagdet_t dc = {(int32_t)((uint32_t)(uint16_t)rnd() << 15 ^ (uint16_t)rnd()), (frac16)(rnd() & 0x7fff),
+                              (int16_t)((uint16_t)rnd() % 10), (int16_t)((uint16_t)rnd() % 12), (int16_t)(rnd() & 15),
+                              (frac16)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff), (int16_t)((uint16_t)rnd() % 30),
+                              (int16_t)((uint16_t)rnd() % 40), (int16_t)(rnd() & 7)},
+                        da;
+            if ((r & 7) == 3)
+                dc.cf = dc.cs = 32767, dc.nf = dc.ns = 32767;
+            da = dc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 v = rnd(), ve = rnd();
+                if ((n & 15) == 9)
+                    v = -32768;
+                if ((n & 3) == 1)
+                    ve = (frac16)(v + (int16_t)((uint16_t)rnd() % 2000) - 1000);
+                cmp16(pc_sagdet(&dc, v, ve), ASM(pc_sagdet)(&da, v, ve));
+                cmp16(dc.cf, da.cf);
+                cmp16(dc.cs, da.cs);
+                cmp16((frac16)dc.ms, (frac16)da.ms);
+                cmp16((frac16)(dc.ms >> 16), (frac16)(da.ms >> 16));
+            }
+        }
+        pc_sagdet_t s1 = {687194767L, 4915, 3, 0, 9, 16687, 20395, 50, 0, 0}, s2 = s1;
+        TIME(sink = pc_sagdet(&s1, in3[i_].a, in3[i_].b), cc);
+        TIME(sink = ASM(pc_sagdet)(&s2, in3[i_].a, in3[i_].b), ca);
+    }
+    row("sagdet", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
