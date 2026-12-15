@@ -1386,4 +1386,30 @@ typedef struct {
 frac16 pc_avp(pc_avp_t *a, frac16 io);
 frac16 pc_avp_asm(pc_avp_t *a, frac16 io);
 
+/* Synchronous rectifier diode emulation for a synchronous buck or boost at
+ * light load (the DCM / pulse-skipping SR control of TI's, Infineon's and
+ * Microchip's digital DC-DC references): the SR switch must open when the
+ * inductor current reaches zero, or the current reverses and the
+ * converter pumps energy back. By volt-second balance the current falls
+ * to zero ton vup / vdn after the main switch opens. Per period, with the
+ * main switch's on-time ton (timer counts) and the two voltages:
+ *   buck (mode 0): vup = sat16(vin - vout), vdn = vout;
+ *   boost (mode 1): vup = vin, vdn = sat16(vout - vin);
+ *   tmax = max(0, period - ton - tdt)   (what is left of the period),
+ *   vdn < 2: t = tmax (the current doesn't fall: CCM);
+ *   else vup <= 0 or ton <= 0: t = 0;
+ *   else q = floor(ton vup / vdn) (32767 if that is 2^15 or more),
+ *        t = floor(k q / 2^15)          (k < 1: open the SR a margin early);
+ *   dcm = t < tmax,  tsr = min(t, tmax);  returns tsr (the SR on-time).
+ * dcm = 0 means continuous conduction: run the SR complementary.
+ * period 0..32767, ton, tdt >= 0, k 0..32767. Word offsets: 0 mode,
+ * 1 period, 2 k, 3 tdt, 4 tsr, 5 dcm. */
+typedef struct {
+    int16_t mode, period;
+    frac16 k;
+    int16_t tdt, tsr, dcm;
+} pc_sremu_t;
+int16_t pc_sremu(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout);
+int16_t pc_sremu_asm(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout);
+
 #endif

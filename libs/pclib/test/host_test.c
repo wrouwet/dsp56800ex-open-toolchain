@@ -3802,6 +3802,57 @@ int main(void)
         if (bad || fabs(settled - 0.42) > 1.5 / 32768 || maxstep != FRAC16(0.002) || a.v != FRAC16(0.6))
             fail = 1;
     }
+    /* sremu: random inputs against the definition (both modes, negative
+     * and saturating voltage differences, ton beyond the period); then
+     * an ideal inductor over one period, k 0.95: a buck (vin 0.8, vout
+     * 0.3, ton 300 of 1000) and a boost (vin 0.3, vout 0.5, ton 200) in
+     * DCM open the SR with the current between 0 and 6 % of its peak
+     * (never reversed); a buck with ton 600 (vin 0.5, vout 0.3) is CCM:
+     * dcm 0, the SR gets the rest of the period. */
+    {
+        long bad = 0;
+        uint32_t s = 5113;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 300000; r++) {
+            pc_sremu_t m = {(int16_t)(PLCG() & 1), (int16_t)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff),
+                            (int16_t)(PLCG() % 200), 0, 0};
+            int16_t ton = (int16_t)(PLCG() & 0x7fff);
+            frac16 vin = (frac16)PLCG(), vout = (frac16)PLCG();
+            if ((r & 7) == 3)
+                vin = (frac16)(PLCG() & 0x7fff), vout = (frac16)(PLCG() & 0x7fff), ton = (int16_t)(PLCG() % 2000),
+                m.period = 2000;
+            double tmax = fmax(0, (double)m.period - ton - m.tdt);
+            double vup = m.mode ? vin : fmin(32767, fmax(-32768, (double)vin - vout));
+            double vdn = m.mode ? fmin(32767, fmax(-32768, (double)vout - vin)) : vout, t;
+            if (vdn < 2)
+                t = tmax;
+            else if (vup <= 0 || ton <= 0)
+                t = 0;
+            else {
+                double q = fmin(32767, floor((double)ton * vup / vdn));
+                t = floor(m.k * q / 32768);
+            }
+            int y = pc_sremu(&m, ton, vin, vout);
+            bad += y != fmin(t, tmax) || m.tsr != y || m.dcm != (t < tmax);
+        }
+#undef PLCG
+        double rel[2];
+        for (int b = 0; b < 2; b++) {
+            pc_sremu_t m = {b, 1000, FRAC16(0.95), 20, 0, 0};
+            double vin = b ? 0.3 : 0.8, vout = b ? 0.5 : 0.3;
+            int ton = b ? 200 : 300;
+            int tsr = pc_sremu(&m, (int16_t)ton, FRAC16(vin), FRAC16(vout));
+            double up = b ? vin : vin - vout, dn = b ? vout - vin : vout;
+            double peak = up * ton, end = peak - dn * tsr;          /* L = 1 */
+            rel[b] = m.dcm ? end / peak : -1;
+        }
+        pc_sremu_t c = {0, 1000, FRAC16(0.95), 20, 0, 0};
+        int tc = pc_sremu(&c, 600, FRAC16(0.5), FRAC16(0.3));
+        printf("%-14s %ld mismatches (300k random); DCM buck: SR opens at %.2f %% of the peak current, boost "
+               "%.2f %%; CCM buck: dcm %d, tsr %d (380)\n", "sremu", bad, rel[0] * 100, rel[1] * 100, c.dcm, tc);
+        if (bad || rel[0] < 0 || rel[0] > 0.06 || rel[1] < 0 || rel[1] > 0.06 || c.dcm || tc != 380)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

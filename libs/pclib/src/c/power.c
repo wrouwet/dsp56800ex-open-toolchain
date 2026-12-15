@@ -2,7 +2,7 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra, pc_avp
+ * pc_sfra, pc_avp, pc_sremu
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -717,4 +717,31 @@ frac16 pc_avp(pc_avp_t *a, frac16 io)
     d = d > a->slew ? a->slew : d < -a->slew ? -a->slew : d;
     a->v = (frac16)(a->v + d);
     return a->v;
+}
+
+static frac16 sre_sat16(int32_t v)
+{
+    return (frac16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+
+int16_t pc_sremu(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout)
+{
+    int32_t tmax = (int32_t)s->period - ton - s->tdt;
+    if (tmax < 0)
+        tmax = 0;
+    frac16 vup = s->mode ? vin : sre_sat16((int32_t)vin - vout);
+    frac16 vdn = s->mode ? sre_sat16((int32_t)vout - vin) : vout;
+    int32_t t;
+    if (vdn < 2)
+        t = tmax;
+    else if (vup <= 0 || ton <= 0)
+        t = 0;
+    else {
+        int32_t m = (int32_t)ton * vup;
+        int32_t q = m >= (int32_t)vdn * 32768 ? 32767 : m / vdn;
+        t = ((int32_t)s->k * q) >> 15;
+    }
+    s->dcm = t < tmax;
+    s->tsr = (int16_t)(t < tmax ? t : tmax);
+    return s->tsr;
 }
