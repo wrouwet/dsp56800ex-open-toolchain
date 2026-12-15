@@ -1415,4 +1415,31 @@ typedef struct {
 frac16 mc_spdlim(mc_spdlim_t *l, frac16 tref, frac16 w);
 frac16 mc_spdlim_asm(mc_spdlim_t *l, frac16 tref, frac16 w);
 
+/* DC injection braking and holding (induction motor drives: stopping a
+ * coasting fan or pump without a brake resistor, holding at standstill,
+ * motor preheating against condensation): the d-axis current reference
+ * for a current loop at a frozen angle, by states. Per call with the
+ * command cmd and the speed w:
+ *   cmd == 0: st = cnt = i = 0, return 0;
+ *   st 0: st = 1, cnt = i = 0 (then st 1 in the same call);
+ *   st 1 (demagnetise: the rotor flux decays first): cnt += 1;
+ *        cnt >= td: st = 2, cnt = 0;
+ *   st 2 (ramp): i = min(i + step, idc); i == idc: st = 3;
+ *   st 3 (brake): |w| <= wstop: cnt += 1, cnt >= tb: st = 4, i = ihold;
+ *        else cnt = 0;
+ *   st 4: done (i = ihold: hold or preheat; 0 to let go);
+ * returns i. idc, ihold, wstop 0..32767, step 1..32767, td, tb
+ * 0..32767. Word offsets: 0 td, 1 idc, 2 step, 3 wstop, 4 tb, 5 ihold,
+ * 6 st, 7 cnt, 8 i. */
+typedef struct {
+    int16_t td;
+    frac16 idc, step, wstop;
+    int16_t tb;
+    frac16 ihold;
+    int16_t st, cnt;
+    frac16 i;
+} mc_dcbrake_t;
+frac16 mc_dcbrake(mc_dcbrake_t *b, int16_t cmd, frac16 w);
+frac16 mc_dcbrake_asm(mc_dcbrake_t *b, int16_t cmd, frac16 w);
+
 #endif

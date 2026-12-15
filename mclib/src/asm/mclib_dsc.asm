@@ -4076,3 +4076,75 @@ spl_chk:
         move.w  #1,X:(R2+6)
 spl_out:
         rts
+
+; frac16 mc_dcbrake_asm(mc_dcbrake_t *b, int16_t cmd, frac16 w)
+; mc_dcbrake_t, word offsets: 0 td, 1 idc, 2 step, 3 wstop, 4 tb, 5 ihold,
+; 6 st, 7 cnt, 8 i. cmd in Y0, w in Y1; st in X0.
+mc_dcbrake_asm:
+        lsra    R2
+        tst.w   Y0
+        bne     dcb_on
+        move.w  #0,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        move.w  #0,X:(R2+8)
+        move.w  #0,Y0
+        rts
+dcb_on:
+        move.w  X:(R2+6),X0             ; st
+        tst.w   X0
+        bne     dcb_st1
+        move.w  #1,X0
+        move.w  X0,X:(R2+6)
+        move.w  #0,X:(R2+7)
+        move.w  #0,X:(R2+8)
+dcb_st1:
+        cmp.w   #1,X0
+        bne     dcb_st2
+        move.w  X:(R2+7),Y0
+        inc.w   Y0                      ; cnt + 1
+        move.w  X:(R2),B                ; td
+        cmp     Y0,B
+        bgt     dcb_cnt                 ; cnt < td
+        move.w  #2,X:(R2+6)
+        move.w  #0,Y0
+dcb_cnt:
+        move.w  Y0,X:(R2+7)
+        bra     dcb_ret
+dcb_st2:
+        cmp.w   #2,X0
+        bne     dcb_st3
+        move.w  X:(R2+8),A              ; i
+        move.w  X:(R2+2),B              ; step
+        add     B,A
+        move.w  X:(R2+1),B              ; idc
+        cmp     B,A
+        blt     dcb_ramp
+        tfr     B,A
+        move.w  #3,X:(R2+6)
+dcb_ramp:
+        move.w  A1,Y0
+        move.w  Y0,X:(R2+8)
+        rts
+dcb_st3:
+        cmp.w   #3,X0
+        bne     dcb_ret
+        move.w  Y1,B
+        abs     B                       ; |w|
+        move.w  X:(R2+3),A              ; wstop
+        cmp     A,B
+        bgt     dcb_fast
+        move.w  X:(R2+7),Y0
+        inc.w   Y0
+        move.w  Y0,X:(R2+7)
+        move.w  X:(R2+4),B              ; tb
+        cmp     Y0,B
+        bgt     dcb_ret                 ; cnt < tb
+        move.w  #4,X:(R2+6)
+        move.w  X:(R2+5),Y0             ; ihold
+        move.w  Y0,X:(R2+8)
+        bra     dcb_ret
+dcb_fast:
+        move.w  #0,X:(R2+7)
+dcb_ret:
+        move.w  X:(R2+8),Y0
+        rts

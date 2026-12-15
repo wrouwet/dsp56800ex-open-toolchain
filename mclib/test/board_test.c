@@ -1682,6 +1682,32 @@ int main(void)
         TIME(sink = ASM(mc_spdlim)(&l2, in3[i_].a, in3[i_].b), ca);
     }
     row("spdlim", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            mc_dcbrake_t bc = {(int16_t)((uint16_t)rnd() % 50), (frac16)(rnd() & 0x7fff),
+                               (frac16)(1 + (uint16_t)rnd() % 3000), (frac16)(rnd() & 0x7fff),
+                               (int16_t)((uint16_t)rnd() % 50), (frac16)(rnd() & 0x7fff),
+                               (int16_t)((uint16_t)rnd() % 6), (int16_t)((uint16_t)rnd() % 40),
+                               (frac16)(rnd() & 0x7fff)},
+                         ba;
+            ba = bc;
+            for (int16_t n = 0; n < 64; n++) {
+                int16_t cmd = (rnd() & 31) != 7;
+                frac16 w = (n & 1) ? rnd() : (frac16)((int16_t)((uint16_t)rnd() % 2000) - 1000);
+                if ((n & 15) == 9)
+                    w = -32768;
+                cmp16(mc_dcbrake(&bc, cmd, w), ASM(mc_dcbrake)(&ba, cmd, w));
+                cmp16(bc.st, ba.st);
+                cmp16(bc.cnt, ba.cnt);
+            }
+        }
+        mc_dcbrake_t d1 = {200, 19661, 328, 328, 100, 3277, 3, 0, 19661}, d2 = d1;
+        TIME(sink = mc_dcbrake(&d1, 1, in3[i_].a), cc);
+        TIME(sink = ASM(mc_dcbrake)(&d2, 1, in3[i_].a), ca);
+    }
+    row("dcbrake", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
