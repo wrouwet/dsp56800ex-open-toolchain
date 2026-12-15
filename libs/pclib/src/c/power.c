@@ -2,7 +2,7 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra, pc_avp, pc_sremu, pc_rocof
+ * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -761,4 +761,26 @@ frac16 pc_rocof(pc_rocof_t *r, frac16 f)
     if (r->cnt >= r->n)
         r->trip = 1;
     return d;
+}
+
+static int16_t sop_q(frac16 dv, frac16 r)
+{
+    if (dv <= 0)
+        return 0;
+    if (r < 2 || dv >= r)
+        return 32767;
+    return (int16_t)(((int32_t)dv << 15) / r);
+}
+
+frac16 pc_sop(pc_sop_t *s, frac16 ocv, frac16 r)
+{
+    int16_t qd = sop_q(sre_sat16((int32_t)ocv - s->vmin), r);
+    int16_t qc = sop_q(sre_sat16((int32_t)s->vmax - ocv), r);
+    s->idis = qd < s->idmax ? qd : s->idmax;
+    s->ichg = qc < s->icmax ? qc : s->icmax;
+    frac16 vd = sre_sat16((int32_t)ocv - (((int32_t)s->idis * r) >> 15));
+    frac16 vc = sre_sat16((int32_t)ocv + (((int32_t)s->ichg * r) >> 15));
+    s->pdis = (frac16)(((int32_t)s->idis * vd) >> 15);
+    s->pchg = (frac16)(((int32_t)s->ichg * vc) >> 15);
+    return s->idis;
 }
