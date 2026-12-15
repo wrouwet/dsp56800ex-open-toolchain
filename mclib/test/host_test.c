@@ -3449,6 +3449,62 @@ int main(void)
         if (bad || trips[0] || trips[1] != 2 || when[1] > 1500 || !(trips[2] & 1) || when[2] < 0 || when[2] > 4)
             fail = 1;
     }
+    /* spdlim: random inputs and states against the definition; then an
+     * inertia (w += 0.002 (out + load) per call), wlim 0.6, kp 1 with
+     * sh 4 (16 per unit of margin), wtrip 0.7 for 20 calls: a +0.5 torque
+     * command from standstill settles at wlim (within 0.002, overshoot
+     * below 0.005), the same for -0.5; an overhauling load of 0.9 is held
+     * below wtrip by braking; one of 1.2 (more than full braking) trips. */
+    {
+        long bad = 0;
+        uint32_t s = 4421;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            mc_spdlim_t l = {(frac16)(PLCG() & 0x7fff), (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() & 15),
+                             (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 30), (int16_t)(PLCG() % 40),
+                             (int16_t)(PLCG() & 1), 0};
+            if ((r & 7) == 3)
+                l.cnt = 32767, l.n = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 t = (frac16)PLCG(), w = (frac16)PLCG();
+                if ((n & 15) == 9)
+                    w = -32768;
+                if ((n & 15) == 10)
+                    t = -32768;
+                double aw = fabs((double)w), e = fmin(32767, fmax(-32768, l.wlim - aw));
+                double lim = fmin(32767, fmax(-32768, floor(l.kp * e / ldexp(1, 15 - l.sh))));
+                double a = w < 0 ? -(double)t : t, out = t;
+                if (a > lim)
+                    out = w < 0 ? fmin(32767, -lim) : lim;
+                int cnt = aw > l.wtrip ? (l.cnt < 32767 ? l.cnt + 1 : 32767) : 0;
+                int trip = l.trip | (cnt >= l.n);
+                int y = mc_spdlim(&l, t, w);
+                bad += y != out || l.lim != lim || l.cnt != cnt || l.trip != trip;
+            }
+        }
+#undef PLCG
+        double fin[4], peak[4];
+        int trips[4];
+        for (int sc = 0; sc < 4; sc++) {
+            static const double tref[4] = {0.5, -0.5, 0, 0}, load[4] = {0, 0, 0.9, 1.2};
+            mc_spdlim_t l = {FRAC16(0.6), 32767, 4, FRAC16(0.7), 20, 0, 0, 0};
+            double w = sc >= 2 ? 0.55 : 0;
+            peak[sc] = 0;
+            for (int k = 0; k < 4000; k++) {
+                int o = mc_spdlim(&l, FRAC16(tref[sc]), FRAC16(fmax(-1, fmin(0.9999, w))));
+                w += 0.002 * (o / 32768.0 + load[sc]);
+                peak[sc] = fmax(peak[sc], fabs(w));
+            }
+            fin[sc] = fabs(w);
+            trips[sc] = l.trip;
+        }
+        printf("%-14s %ld mismatches (300k random); +0.5: settles at %.4f (peak %.4f), -0.5: %.4f; overhauling 0.9: "
+               "held at %.4f, %s; 1.2: %s\n", "spdlim", bad, fin[0], peak[0], fin[1], fin[2],
+               trips[2] ? "TRIP" : "no trip", trips[3] ? "TRIP" : "no trip");
+        if (bad || fabs(fin[0] - 0.6) > 0.002 || peak[0] > 0.605 || fabs(fin[1] - 0.6) > 0.002 || trips[0] ||
+            trips[1] || trips[2] || fin[2] > 0.7 || !trips[3])
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }

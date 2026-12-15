@@ -1,6 +1,7 @@
 /* mc_bemfdq, mc_smo, mc_flux, mc_curmod, mc_hfi, mc_rsv, mc_ltob,
  * mc_ophase, mc_mras, mc_rse, mc_catch, mc_stall, mc_ipd, mc_lid, mc_rid,
- * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid, mc_gfd (see mclib.h). */
+ * mc_keid, mc_dtid, mc_ripcnt, mc_angchk, mc_ctune, mc_fid, mc_gfd,
+ * mc_spdlim (see mclib.h). */
 #include "dsp_internal.h"
 #include "mclib.h"
 
@@ -484,4 +485,24 @@ int16_t mc_gfd(mc_gfd_t *g, const dsp_3ph_t *i)
     if (g->clo >= g->nlo)
         g->trip |= 2;
     return g->trip;
+}
+
+frac16 mc_spdlim(mc_spdlim_t *l, frac16 tref, frac16 w)
+{
+    int32_t aw = w < 0 ? -(int32_t)w : w;
+    frac16 e = sat16(l->wlim - aw);
+    frac16 lim = sat16(((int32_t)l->kp * e) >> (15 - l->sh));
+    l->lim = lim;
+    int32_t a = w < 0 ? -(int32_t)tref : tref;
+    frac16 out = tref;
+    if (a > lim)
+        out = w < 0 ? sat16(-(int32_t)lim) : lim;
+    if (aw > l->wtrip) {
+        if (l->cnt < 32767)
+            l->cnt++;
+    } else
+        l->cnt = 0;
+    if (l->cnt >= l->n)
+        l->trip = 1;
+    return out;
 }

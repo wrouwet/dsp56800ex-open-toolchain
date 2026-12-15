@@ -4010,3 +4010,69 @@ gfd_t3:
         move.w  X0,X:(R2+9)
         move.w  X0,Y0
         rts
+
+; frac16 mc_spdlim_asm(mc_spdlim_t *l, frac16 tref, frac16 w)
+; mc_spdlim_t, word offsets: 0 wlim, 1 kp, 2 sh, 3 wtrip, 4 n, 5 cnt,
+; 6 trip, 7 lim. tref in Y0 (kept in N), w in Y1; the result in Y0.
+mc_spdlim_asm:
+        lsra    R2
+        move.w  Y0,N                    ; tref
+        move.w  Y1,B
+        abs     B                       ; |w|
+        move.w  X:(R2),A                ; wlim
+        sub     B,A
+        move.w  A,X0                    ; e = sat16(wlim - |w|)
+        move.w  X:(R2+1),Y0             ; kp
+        mpy     X0,Y0,A                 ; 2 kp e
+        move.w  #16,B
+        move.w  X:(R2+2),X0             ; sh
+        sub     X0,B
+        move.w  B,X0
+        rep     X0
+        asr     A                       ; floor(kp e / 2^(15 - sh)), at bit 0
+        move.l  #32767,B
+        cmp     B,A
+        tgt     B,A
+        move.l  #-32768,B
+        cmp     B,A
+        tlt     B,A
+        move.w  A0,X0                   ; lim
+        move.w  X0,X:(R2+7)
+        move.w  N,B
+        tst.w   Y1
+        bge     spl_dir
+        neg     B                       ; the accelerating part of tref
+spl_dir:
+        move.w  X0,A
+        cmp     A,B
+        ble     spl_keep
+        tst.w   Y1
+        bge     spl_lim
+        neg     A                       ; -lim (saturated by the move)
+spl_lim:
+        move.w  A,Y0
+        bra     spl_ovs
+spl_keep:
+        move.w  N,Y0
+spl_ovs:
+        move.w  Y1,B
+        abs     B
+        move.w  X:(R2+3),A              ; wtrip
+        move.w  X:(R2+5),X0             ; cnt
+        cmp     A,B
+        ble     spl_quiet
+        cmp.w   #32767,X0
+        beq     spl_chk
+        inc.w   X0
+        bra     spl_cnt
+spl_quiet:
+        move.w  #0,X0
+spl_cnt:
+        move.w  X0,X:(R2+5)
+spl_chk:
+        move.w  X:(R2+4),B              ; n
+        cmp     X0,B
+        bgt     spl_out
+        move.w  #1,X:(R2+6)
+spl_out:
+        rts
