@@ -977,6 +977,9 @@ def FCFSI   : EFCvt<"fscfsi">;
 def FCFUI   : EFCvt<"fscfui">;
 def FCTSIZ  : EFCvt<"fsctsiz">;
 def FCTUIZ  : EFCvt<"fsctuiz">;
+// Half precision: the 16-bit pattern in the low half of an F register.
+def FCFH    : EFCvt<"fscfh">;
+def FCTH    : EFCvt<"fscth">;
 }
 
 // Float constants: the bit pattern into an accumulator, then FSPLD (also
@@ -986,6 +989,13 @@ def fpimm_bits : SDNodeXForm<fpimm, [{
       N->getValueAPF().bitcastToAPInt().getZExtValue(), SDLoc(N), MVT::i32);
 }]>;
 def : Pat<(f32 fpimm:$c), (FPLD (MOV32ri (fpimm_bits fpimm:$c)))>;
+
+// f16 <-> f32 (__fp16, _Float16; DSCTargetLowering::LowerOperation puts
+// the half's bits in the low half of an F register and takes them back).
+def DSCfcfh : SDNode<"DSCISD::FCFH", SDTFPUnaryOp>;
+def DSCfcth : SDNode<"DSCISD::FCTH", SDTFPUnaryOp>;
+def : Pat<(DSCfcfh FPR:$x), (FCFH FPR:$x)>;
+def : Pat<(DSCfcth FPR:$x), (FCTH FPR:$x)>;
 
 def : Pat<(f32 (sint_to_fp (i32 ACCY:$x))), (FCFSI (FPLD ACCY:$x))>;
 def : Pat<(f32 (uint_to_fp (i32 ACCY:$x))), (FCFUI (FPLD ACCY:$x))>;

@@ -67,6 +67,19 @@ class TestEFPUCodegen(unittest.TestCase):
         ops = compile_c("volatile float g; void f(void) { g = g * 1.5f; }")
         self.assertNotIn("fssst", ops)
 
+    def test_half(self):
+        # __fp16 storage (this crashed instruction selection on the EF)
+        # and _Float16 arithmetic: FSCFH / FSCTH on the EF, compiler-rt
+        # calls on the EX
+        src = ("__fp16 h; float f(void) { return h; } void g(float x) { h = x; }"
+               " _Float16 m(_Float16 a, _Float16 b) { return a * b; }")
+        ops = compile_c(src)
+        self.assertIn("fscfh", ops)
+        self.assertIn("fscth", ops)
+        self.assertNotIn("jsr", ops)
+        ops = compile_c(src, cpu="56800ex")
+        self.assertIn("jsr", ops)
+
     def test_multiply_add(self):
         self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
         self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))

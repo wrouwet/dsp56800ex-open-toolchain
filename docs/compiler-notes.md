@@ -444,6 +444,16 @@ makes f32 a legal type in the FPR class:
   latter for other targets; tests/c/t_half.c). SelectionDAG scheduling
   doesn't order arithmetic against FPCSR writes by itself, so code that
   switches rounding modes passes its results through EFPU_ORDER(x).
+- **Half precision**: `_Float16` (and `__fp16`, storage only) on both
+  cores: a 16-bit IEEE half in memory and argument registers, arithmetic
+  in float, rounded back to half at each result. The conversions are
+  FSCFH / FSCTH on the EF (inline), compiler-rt's __extendhfsf2 /
+  __truncsfhf2 (runtime/) on the EX. In the normal half range (2^-14 ..
+  65504) both give the same bits as the host's gcc (tests/c/t_float16.c);
+  beyond it the EX follows IEEE (infinities, subnormal halves) and the EF
+  its EFPU (+-65504, subnormals flushed; as dsc_efpu.h's
+  efpu_f32_to_f16 does on any target). Before this, `__fp16` stopped
+  instruction selection on the EF (test_efpu_codegen test_half).
 - **CORDIC**: no compiler support beyond inline asm. include/dsc_cordic.h
   has the functions of the manual's tables (sincos, atan2 with the
   magnitude, sinh/cosh/exp, atanh, sqrt and ln) as crdpld / crdpst on the

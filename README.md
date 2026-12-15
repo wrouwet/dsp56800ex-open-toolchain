@@ -90,7 +90,8 @@ board and its float side against IEEE arithmetic on the host.
   `tools/dsc-gdb --sim --cpu=56800ef prog.bin` debugs EF code at source
   level on the simulator (breakpoints, watchpoints, stepping, the F
   registers).
-- `include/dsc_efpu.h` (rounding mode, flags, half precision) and
+- `_Float16` (half precision: FSCFH / FSCTH on the EF, compiler-rt on
+  the EX), `include/dsc_efpu.h` (rounding mode, flags, half precision) and
   `include/dsc_cordic.h` (sin/cos, atan2 and magnitude, sinh/cosh, exp,
   atanh, sqrt and ln on the CORDIC, with a bit-identical C version for
   other targets). The CORDIC model's internal rounding is not documented

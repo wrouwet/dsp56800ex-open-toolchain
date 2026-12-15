@@ -37,6 +37,10 @@ public:
     LongLongWidth = 64;
     LongLongAlign = 32;
     FloatWidth = FloatAlign = 32;
+    // _Float16 (and __fp16): stored as 16-bit IEEE half, arithmetic in
+    // float; the conversions are FSCFH / FSCTH on the EF, compiler-rt's
+    // __extendhfsf2 / __truncsfhf2 elsewhere.
+    HasFloat16 = true;
     DoubleWidth = LongDoubleWidth = 64;
     DoubleAlign = LongDoubleAlign = 32;
     PointerWidth = PointerAlign = 32;

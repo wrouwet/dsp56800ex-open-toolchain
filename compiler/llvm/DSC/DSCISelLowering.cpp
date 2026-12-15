@@ -133,8 +133,12 @@ DSCTargetLowering::DSCTargetLowering(const TargetMachine &TM,
                     ISD::FSINCOS})
       setOperationAction(Op, MVT::f32, Expand);
     setOperationAction(ISD::FCOPYSIGN, MVT::f32, Expand);
-    setOperationAction(ISD::FP16_TO_FP, MVT::f32, Expand);
-    setOperationAction(ISD::FP_TO_FP16, MVT::f32, Expand);
+    // Half precision (__fp16, _Float16 storage and conversions): FSCFH /
+    // FSCTH; f16 loads and stores go through 16-bit integers.
+    setOperationAction(ISD::FP16_TO_FP, MVT::f32, Custom);
+    setOperationAction(ISD::FP_TO_FP16, MVT::f32, Custom);
+    setLoadExtAction(ISD::EXTLOAD, MVT::f32, MVT::f16, Expand);
+    setTruncStoreAction(MVT::f32, MVT::f16, Expand);
   }
 }
 
@@ -311,6 +315,20 @@ SDValue DSCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     SDLoc DL(Op);
     return DAG.getNode(ISD::BITCAST, DL, MVT::f32,
                        DAG.getConstant(Bits, DL, MVT::i32));
+  }
+  case ISD::FP16_TO_FP: {
+    // The half's bits zero-extended into an F register, then FSCFH.
+    SDLoc DL(Op);
+    SDValue W = DAG.getZExtOrTrunc(Op.getOperand(0), DL, MVT::i32);
+    return DAG.getNode(DSCISD::FCFH, DL, MVT::f32,
+                       DAG.getNode(ISD::BITCAST, DL, MVT::f32, W));
+  }
+  case ISD::FP_TO_FP16: {
+    // FSCTH leaves the half in the low 16 bits (the upper half cleared).
+    SDLoc DL(Op);
+    SDValue R = DAG.getNode(DSCISD::FCTH, DL, MVT::f32, Op.getOperand(0));
+    return DAG.getZExtOrTrunc(DAG.getNode(ISD::BITCAST, DL, MVT::i32, R), DL,
+                              Op.getValueType());
   }
   case ISD::BR_CC:
     return LowerBR_CC(Op, DAG);
