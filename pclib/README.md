@@ -1,6 +1,6 @@
 # dsp56800ex power control library (pclib)
 
-Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, adaptive voltage positioning, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, supercapacitors), metering, frequency response analysis, LED dimming, wireless power and contactor coils.
+Power conversion: PFC (CCM, CrM, totem pole, Vienna), DC-DC (peak current mode, adaptive voltage positioning, LLC, CLLLC, dual active bridge, phase-shifted full bridge, flyback PSR and valley switching, four-switch buck-boost, interleaving and phase shedding), grid-tie and grid-forming inverters (droop, virtual synchronous generator, virtual impedance, LCL damping, active power filter, P/Q references, low-voltage ride-through, secondary restoration, DC injection control), grid codes and interface protection (anti-islanding, ROCOF, vector shift, unbalance, sync check, residual current, insulation resistance), MPPT (perturb and observe, incremental conductance, global scan, wind), battery management and charging (state of charge, CC-CV, charge cycle, JEITA, cell balancing, internal resistance, state of health, supercapacitors), metering, frequency response analysis, LED dimming, wireless power and contactor coils.
 
 Every function exists as portable C and as hand-written 56800EX assembly
 (the `_asm` variant), and the two give the same bits. It builds on the core library ([../core](../core)), which it links.
@@ -78,6 +78,7 @@ mathematics.
 | `pc_sfra`, `pc_sfra_get` | software frequency response analyzer (TI SFRA): injects a sine, correlates two loop signals with its sine and cosine after a settling time, then the magnitudes of both and the phase between them (dsp_sqrt, dsp_atan2) for one Bode point of the plant, loop gain or closed loop |
 | `pc_avp` | adaptive voltage positioning (VR load line of processor and server supplies): low-passed output current, reference vnom - rll i clamped to the spec window, slew-limited |
 | `pc_sremu` | synchronous rectifier diode emulation for a sync buck or boost at light load: SR on-time from volt-second balance (ton vup / vdn, DIV) with a margin, CCM detected when it fills the period |
+| `pc_rocof` | rate of change of frequency (ROCOF) relay for loss of mains (G99, IEEE 1547, VDE-AR-N 4105): filtered differentiator (frequency minus its low-pass), definite-time latched trip |
 
 Formats are in [../core/include/dsp.h](../core/include/dsp.h): frac16 is
 Q15, frac32 Q31; products are exact and sums saturate like the 56800EX's
@@ -163,6 +164,7 @@ empty loop subtracted; 256 calls on pseudo-random inputs):
 | sfra_get | 2583 | 1996 |
 | avp | 260 | 76 |
 | sremu | 496 | 137 |
+| rocof | 324 | 78 |
 
 All functions measured: 0 mismatches between C and assembly, and the
 board's checksum of the C outputs equals the host build's.
@@ -239,6 +241,7 @@ the host):
 | sfra | exact against the definition (300k random inputs and states, sums at the saturation limits; 3000 results, all-zero and -2^31 sums); a first-order low-pass plant with 0.05 input and 0.02 measurement noise, 6 frequencies fs/512 .. fs/16, 8192 samples each: gain within 0.2 % and phase within 0.1 degree of H |
 | avp | exact against the definition (300k random inputs and states); vnom 0.5, rll 0.1, window 0.4 .. 0.6, slew 0.002 per call: a load step 0 -> 0.8 settles at 0.42 within 1 LSB, moving at most the slew per call (and at the slew while far off); reverse current stops at vmax |
 | sremu | exact against the definition (300k random inputs, both modes, saturating differences); ideal inductor, k 0.95: a DCM buck and boost open the SR at 5.0 and 5.3 % of the peak current (never reversed); a buck at higher duty is detected as CCM and gets the rest of the period |
+| rocof | exact against the definition (300k random inputs and states, counter at 32767); 100 calls/s, threshold 0.9 Hz/s for 500 ms, +-5 mHz noise: a 1.2 Hz/s ramp trips after 0.71 s (measured rate within 0.4 %); a 0.5 Hz/s ramp, a 0.5 Hz step and noise alone don't trip |
 
 ## Building and testing
 

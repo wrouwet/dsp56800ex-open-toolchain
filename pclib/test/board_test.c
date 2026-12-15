@@ -1689,6 +1689,33 @@ int main(void)
         TIME(sink = ASM(pc_sremu)(&s2, 300, 26214, 9830), ca);
     }
     row("sremu", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 64; r++) {
+            pc_rocof_t rc = {(frac32)((uint32_t)(uint16_t)rnd() << 16 | (uint16_t)rnd()), (int16_t)(rnd() & 15),
+                             (frac16)(rnd() & 0x7fff), (int16_t)((uint16_t)rnd() % 60),
+                             (int16_t)((uint16_t)rnd() % 70), (int16_t)(rnd() & 1), 0},
+                       ra;
+            if ((r & 7) == 3)
+                rc.cnt = 32767, rc.n = 32767;
+            ra = rc;
+            for (int16_t n = 0; n < 32; n++) {
+                frac16 f = rnd();
+                if ((n & 15) == 9)
+                    f = -32768;
+                cmp16(pc_rocof(&rc, f), ASM(pc_rocof)(&ra, f));
+                cmp16((frac16)rc.fl, (frac16)ra.fl);
+                cmp16((frac16)(rc.fl >> 16), (frac16)(ra.fl >> 16));
+                cmp16(rc.cnt, ra.cnt);
+                cmp16(rc.trip, ra.trip);
+            }
+        }
+        pc_rocof_t r1 = {0, 4, 884, 50, 0, 0, 0}, r2 = r1;
+        TIME(sink = pc_rocof(&r1, in3[i_].a), cc);
+        TIME(sink = ASM(pc_rocof)(&r2, in3[i_].a), ca);
+    }
+    row("rocof", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);

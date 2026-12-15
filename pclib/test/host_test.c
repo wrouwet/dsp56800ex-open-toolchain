@@ -3853,6 +3853,62 @@ int main(void)
         if (bad || rel[0] < 0 || rel[0] > 0.06 || rel[1] < 0 || rel[1] > 0.06 || c.dcm || tc != 380)
             fail = 1;
     }
+    /* rocof: random states and inputs against the definition; then a
+     * relay at 100 calls/s with f the deviation from 50 Hz (1.0 = 5 Hz),
+     * sh 4 (a ramp of s per call settles at 15 s), thr 0.9 Hz/s, 500 ms
+     * (n 50), +-5 mHz measurement noise: a 1.2 Hz/s ramp trips (within
+     * 0.8 s), a 0.5 Hz/s ramp doesn't, nor a single 0.5 Hz step (its
+     * transient decays before the delay); the steady ramp's d is within
+     * 1 % of 15 s. */
+    {
+        long bad = 0;
+        uint32_t s = 2711;
+#define PLCG() (s = s * 1103515245u + 12345u, (int)(s >> 16))
+        for (int r = 0; r < 3000; r++) {
+            pc_rocof_t c = {(frac32)((uint32_t)PLCG() << 16 ^ (uint32_t)PLCG()), (int16_t)(PLCG() & 15),
+                            (frac16)(PLCG() & 0x7fff), (int16_t)(PLCG() % 60), (int16_t)(PLCG() % 70),
+                            (int16_t)(PLCG() & 1), 0};
+            if ((r & 7) == 3)
+                c.cnt = 32767, c.n = 32767;
+            for (int n = 0; n < 100; n++) {
+                frac16 f = (frac16)PLCG();
+                if ((n & 15) == 9)
+                    f = -32768;
+                double x = (double)f * 65536, fl = c.fl + floor((x - c.fl) / ldexp(1, c.sh));
+                double d = fmin(32767, fmax(-32768, floor((x - fl) / 65536)));
+                int cnt = fabs(d) > c.thr ? (c.cnt < 32767 ? c.cnt + 1 : 32767) : 0;
+                int trip = c.trip | (cnt >= c.n);
+                int y = pc_rocof(&c, f);
+                bad += y != d || c.d != d || c.fl != fl || c.cnt != cnt || c.trip != trip;
+            }
+        }
+        int trips[4], when = -1;
+        double dss = 0;
+        for (int sc = 0; sc < 4; sc++) {
+            /* 0: 1.2 Hz/s ramp, 1: 0.5 Hz/s ramp, 2: 0.5 Hz step, 3: noise only */
+            double hz = 0;
+            pc_rocof_t c = {0, 4, (frac16)(0.9 / 100 / 5 * 32768 * 15), 50, 0, 0, 0};
+            for (int k = 0; k < 300; k++) {
+                if (k >= 20)
+                    hz = sc == 0 ? (k - 20) * 0.012 : sc == 1 ? (k - 20) * 0.005 : sc == 2 ? 0.5 : 0;
+                double meas = hz + 0.005 * (PLCG() / 32768.0 - 1);
+                pc_rocof(&c, (frac16)lrint(fmin(0.9999, meas / 5) * 32768));
+                if (sc == 0 && c.trip && when < 0)
+                    when = k - 20;
+                if (sc == 0 && k == 100)
+                    dss = c.d;
+            }
+            trips[sc] = c.trip;
+        }
+#undef PLCG
+        double want = 0.012 / 5 * 32768 * 15;
+        printf("%-14s %ld mismatches (300k random); 1.2 Hz/s: trip after %.2f s (d %.0f for %.0f); 0.5 Hz/s: %s; "
+               "0.5 Hz step: %s; noise: %s\n", "rocof", bad, when / 100.0, dss, want, trips[1] ? "TRIP" : "no trip",
+               trips[2] ? "TRIP" : "no trip", trips[3] ? "TRIP" : "no trip");
+        if (bad || !trips[0] || when < 0 || when > 80 || trips[1] || trips[2] || trips[3] ||
+            fabs(dss / want - 1) > 0.01)
+            fail = 1;
+    }
     printf("%s\n", fail ? "FAIL" : "ok");
     return fail;
 }
