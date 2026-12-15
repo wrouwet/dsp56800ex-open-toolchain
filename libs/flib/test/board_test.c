@@ -467,6 +467,22 @@ int main(void)
         TIME(sink = pc_avp_f32(&a, xa[i_]), t);
         row("avp", t, t, loop, bad - b0);
     }
+    {
+        /* the current is switched off for 16 of every 32 calls: the
+         * winding crosses tlim and thys both ways */
+        mc_therm_f32_t hc = {0.3f, 0.004f, 0.01f, 3.0f, 0.3f, 0.1f, 0.1f, 0.01f, 25.0f, 40.0f, 35.0f,
+                             25.0f, 25.0f, 0}, ha = hc;
+        static const f32_dq_t off = {0.0f, 0.0f};
+        b0 = bad;
+        for (int16_t i = 0; i < N; i++) {
+            const f32_dq_t *ii = (i & 16) ? &off : &dq[i];
+            cmpf(mc_therm_f32(&hc, ii, xa[i]), mc_therm_f32(&ha, ii, xa[i]));
+            cmpf(hc.tf, ha.tf);
+            cmpf((float)hc.trip, (float)ha.trip);
+        }
+        TIME(sink = mc_therm_f32(&hc, &dq[i_], xa[i_]), t);
+        row("therm", t, t, loop, bad - b0);
+    }
 
     b0 = bad;
     for (int16_t n = 0; n <= N; n += 7)

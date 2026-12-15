@@ -185,3 +185,22 @@ float mc_fid_f32(mc_fid_f32_t *f, float w, float t)
     }
     return e;
 }
+
+float mc_therm_f32(mc_therm_f32_t *t, const f32_dq_t *i, float w)
+{
+    float tw = t->tw, tf = t->tf;
+    float isq = i->q * i->q + i->d * i->d;
+    float g = t->kcu * isq;
+    float p = (t->kfe * w) * w + ((g * t->alpha) * tw + g);
+    float kc = t->kv * __builtin_fabsf(w) + t->kfa;
+    float d = tw - tf;
+    float nw = t->kw * p + tw;
+    t->tw = nw - t->kwf * d;
+    float nf = t->kfw * d + tf;
+    t->tf = nf - kc * (tf - t->ta);
+    if (t->tw >= t->tlim)
+        t->trip = 1;
+    else if (t->tw < t->thys)
+        t->trip = 0;
+    return t->tw;
+}

@@ -215,6 +215,30 @@ typedef struct {
 } mc_fid_f32_t;
 float mc_fid_f32(mc_fid_f32_t *f, float w, float t);
 
+/* Two-node motor thermal model, winding and frame (mclib's mc_therm in
+ * float, physical units): with the temperatures tw, tf of the previous
+ * call (C, or any scale), per call
+ *   isq = iq iq + id id,  g = kcu isq
+ *   p   = (kfe w) w + ((g alpha) tw + g)      copper loss g (1 + alpha tw)
+ *                                             plus iron loss
+ *   kc  = kv |w| + kfa                        cooling, better with the fan
+ *   d   = tw - tf
+ *   tw  = (kw p + tw) - kwf d,   tf = (kfw d + tf) - kc (tf - ta)
+ *   trip: 1 when tw >= tlim, 0 again when tw < thys
+ * With a time step dt: kcu = 1.5 Rs(0 C) (amplitude-invariant dq
+ * currents), alpha the resistance's temperature coefficient at 0 C,
+ * kfe the iron loss per w^2, kw = dt / Cw, kwf = dt / (Rwf Cw),
+ * kfw = dt / (Rwf Cf), kfa and kv: dt / (Rfa Cf) = kfa + kv |w|.
+ * Returns tw. Start tw = tf = ta. C only (the compiler's EFPU code is
+ * the hand-written sequence). */
+typedef struct {
+    float kcu, alpha, kfe, kw, kwf, kfw, kfa, kv;
+    float ta, tlim, thys;
+    float tw, tf;
+    int16_t trip;
+} mc_therm_f32_t;
+float mc_therm_f32(mc_therm_f32_t *t, const f32_dq_t *i, float w);
+
 /* MTPA for an interior PMSM: id = k - sqrt(k^2 + iq^2), k = psi / (2 (Lq - Ld)). */
 float mc_mtpa_f32(float k, float iq);
 float mc_mtpa_f32_asm(float k, float iq);
