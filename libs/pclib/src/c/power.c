@@ -2,7 +2,7 @@
  * pc_qi_ce, pc_qi, pc_brown, pc_rcmu, pc_riso, pc_hiccup, pc_lshare,
  * pc_lvrt, pc_apf, pc_cellbal, pc_vshift, pc_dcir, pc_epulse, pc_jeita,
  * pc_chg, pc_pqref, pc_secres, pc_vuf, pc_scap, pc_arcdet, pc_dcinj, pc_soh,
- * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop, pc_sagdet
+ * pc_sfra, pc_avp, pc_sremu, pc_rocof, pc_sop, pc_sagdet, pc_fan
  * (see pclib.h). */
 #include "dsp_internal.h"
 #include "pclib.h"
@@ -813,4 +813,48 @@ int16_t pc_sagdet(pc_sagdet_t *d, frac16 v, frac16 vexp)
     if (d->cs >= d->ns)
         d->trip |= out;
     return d->trip;
+}
+
+frac16 pc_fan(pc_fan_t *f, frac16 t, frac16 spd)
+{
+    if (!f->on) {
+        if (t >= f->ton) {
+            f->on = 1;
+            f->kc = f->nkick;
+        }
+    } else if (t < f->toff) {
+        f->on = 0;
+        f->kc = 0;
+    }
+    if (!f->on) {
+        f->cnt = 0;
+        f->d = 0;
+        return 0;
+    }
+    frac16 x = (frac16)qi_sat16((int32_t)t - f->tlo);
+    int64_t pv = ((int64_t)f->kp * x * 2 * ((int64_t)1 << f->sh)) >> 16;
+    frac16 v = (frac16)(pv > 32767 ? 32767 : pv < -32768 ? -32768 : pv);
+    int32_t tgt = qi_sat16((int32_t)f->dmin + v);
+    if (tgt < f->dmin)
+        tgt = f->dmin;
+    if (f->kc > 0) {
+        f->kc--;
+        f->cnt = 0;
+        f->d = f->dkick;
+        return f->d;
+    }
+    int32_t e = tgt - f->d;
+    if (e > f->step)
+        e = f->step;
+    else if (e < -(int32_t)f->step)
+        e = -(int32_t)f->step;
+    f->d = (frac16)qi_sat16((int32_t)f->d + e);
+    if (spd < f->smin) {
+        if (f->cnt < 32767)
+            f->cnt++;
+    } else
+        f->cnt = 0;
+    if (f->cnt >= f->nst)
+        f->fault = 1;
+    return f->d;
 }

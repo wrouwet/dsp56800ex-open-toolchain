@@ -1483,4 +1483,34 @@ typedef struct {
 int16_t pc_sagdet(pc_sagdet_t *d, frac16 v, frac16 vexp);
 int16_t pc_sagdet_asm(pc_sagdet_t *d, frac16 v, frac16 vexp);
 
+
+/* Cooling-fan control for a power supply or inverter heatsink (server
+ * PSU and drive fan curves): on / off hysteresis, a linear temperature
+ * curve above a minimum duty, a kick start, a slew-limited ramp and a
+ * latched stall detection from the tachometer. Per call with the
+ * temperature t and the measured fan speed spd:
+ *   off and t >= ton: on = 1, kc = nkick;  on and t < toff: on = 0, kc = 0
+ *   off: cnt = 0, d = 0, return 0
+ *   x = sat16(t - tlo),  v = sat16(kp x 2^sh >> 15)       (floor)
+ *   tgt = max(sat16(dmin + v), dmin)
+ *   kc > 0 (kick start): kc -= 1, cnt = 0, d = dkick, return d
+ *   d = sat16(d + clamp(tgt - d, -step, step))
+ *   spd < smin: cnt += 1 (up to 32767), else cnt = 0;
+ *   cnt >= nst: fault = 1 (latched; clear it to retry)
+ * returns d, the fan PWM duty. sh 0..15, step 0..32767, nkick 0..32767.
+ * Word offsets: 0 ton, 1 toff, 2 tlo, 3 kp, 4 sh, 5 dmin, 6 dkick,
+ * 7 nkick, 8 step, 9 smin, 10 nst, 11 on, 12 kc, 13 cnt, 14 fault,
+ * 15 d. */
+typedef struct {
+    frac16 ton, toff, tlo, kp;
+    int16_t sh;
+    frac16 dmin, dkick;
+    int16_t nkick;
+    frac16 step, smin;
+    int16_t nst, on, kc, cnt, fault;
+    frac16 d;
+} pc_fan_t;
+frac16 pc_fan(pc_fan_t *f, frac16 t, frac16 spd);
+frac16 pc_fan_asm(pc_fan_t *f, frac16 t, frac16 spd);
+
 #endif
