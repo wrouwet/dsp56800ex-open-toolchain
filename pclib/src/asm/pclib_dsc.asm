@@ -3711,3 +3711,77 @@ pc_avp_asm:
         move.w  A1,Y0
         move.w  Y0,X:(R2+6)             ; v
         rts
+
+; int16_t pc_sremu_asm(pc_sremu_t *s, int16_t ton, frac16 vin, frac16 vout)
+; pc_sremu_t, word offsets: 0 mode, 1 period, 2 k, 3 tdt, 4 tsr, 5 dcm.
+; ton in Y0, vin in Y1, vout in A1; tmax in N; then vup in Y1, vdn in X0.
+; The division is ripple_one's DIV recipe: floor(m / d) for m < d 2^15.
+pc_sremu_asm:
+        lsra    R2
+        move.w  A1,X0                   ; vout
+        move.w  X:(R2+1),A
+        sub     Y0,A
+        move.w  X:(R2+3),B
+        sub     B,A                     ; period - ton - tdt
+        tst     A
+        bge     sre_tmax
+        clr     A
+sre_tmax:
+        move.w  A1,N                    ; tmax
+        move.w  X:(R2),B
+        tst.w   B
+        bne     sre_boost
+        move.w  Y1,A
+        sub     X0,A
+        move.w  A,Y1                    ; vup = sat16(vin - vout); vdn = vout
+        bra     sre_v
+sre_boost:
+        move.w  X0,A
+        sub     Y1,A
+        move.w  A,X0                    ; vdn = sat16(vout - vin); vup = vin
+sre_v:
+        cmp.w   #2,X0
+        blt     sre_ccm                 ; vdn < 2
+        tst.w   Y1
+        ble     sre_zero
+        tst.w   Y0
+        ble     sre_zero
+        mpy     Y0,Y1,B
+        asr     B                       ; m = ton vup (exact)
+        clr     A
+        move.w  X0,A1
+        asr     A                       ; vdn 2^15
+        cmp     A,B
+        bge     sre_qsat
+        sxt.l   B,B
+        asl     B
+        bfclr   #1,SR
+        rep     #16
+        div     X0,B
+        move.w  B0,Y1                   ; q = floor(m / vdn)
+        bra     sre_k
+sre_qsat:
+        move.w  #32767,Y1
+sre_k:
+        move.w  X:(R2+2),X0             ; k
+        mpy     X0,Y1,B
+        move.w  B1,A                    ; t = floor(k q / 2^15)
+        bra     sre_cmp
+sre_zero:
+        clr     A
+        bra     sre_cmp
+sre_ccm:
+        move.w  N,A                     ; t = tmax
+sre_cmp:
+        move.w  N,B
+        cmp     B,A
+        blt     sre_dcm
+        move.w  N,Y0
+        move.w  #0,X:(R2+5)             ; CCM
+        bra     sre_out
+sre_dcm:
+        move.w  A1,Y0
+        move.w  #1,X:(R2+5)
+sre_out:
+        move.w  Y0,X:(R2+4)             ; tsr
+        rts

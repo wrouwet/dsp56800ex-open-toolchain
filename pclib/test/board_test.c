@@ -1668,6 +1668,27 @@ int main(void)
         TIME(sink = ASM(pc_avp)(&a2, in3[i_].a), ca);
     }
     row("avp", cc, ca, loop, bad - b0);
+
+    b0 = bad;
+    {
+        for (int16_t r = 0; r < 512; r++) {
+            pc_sremu_t sc_ = {(int16_t)(rnd() & 1), (int16_t)(rnd() & 0x7fff), (frac16)(rnd() & 0x7fff),
+                              (int16_t)((uint16_t)rnd() % 200), 0, 0},
+                       sa;
+            int16_t ton = (int16_t)(rnd() & 0x7fff);
+            frac16 vin = rnd(), vout = rnd();
+            if ((r & 7) == 3)
+                vin = (frac16)(rnd() & 0x7fff), vout = (frac16)(rnd() & 0x7fff),
+                ton = (int16_t)((uint16_t)rnd() % 2000), sc_.period = 2000;
+            sa = sc_;
+            cmp16(pc_sremu(&sc_, ton, vin, vout), ASM(pc_sremu)(&sa, ton, vin, vout));
+            cmp16(sc_.dcm, sa.dcm);
+        }
+        pc_sremu_t s1 = {0, 1000, 31130, 20, 0, 0}, s2 = s1;
+        TIME(sink = pc_sremu(&s1, 300, 26214, 9830), cc);
+        TIME(sink = ASM(pc_sremu)(&s2, 300, 26214, 9830), ca);
+    }
+    row("sremu", cc, ca, loop, bad - b0);
     (void)sink;
 
     printf("total mismatches %ld\n", (long)bad);
