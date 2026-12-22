@@ -19,6 +19,6 @@ static inline float clamp_(float x, float lo, float hi) { return fmin_(fmax_(x, 
 
 /* n a power of two with log2 n odd: the FFT's first stage is radix 2 */
 #define FFT_LOG2_ODD(n) (((n) & 0x2AAA) != 0)
-void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse);
+void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse, int16_t k1);
 
 #endif

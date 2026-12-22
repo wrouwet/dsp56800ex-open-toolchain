@@ -336,3 +336,91 @@ dsp_bitrev_f32_asm:
         move.l  X:(SP),C
         suba    #2,SP
         rts
+
+; void flib_rfft_split_ef(float *x, const float *sp, int16_t n2, int16_t inverse):
+; dsp_rfft_f32's split for the pairs k, N - k, k = 1 .. N/2 - 1 (N = n2 >= 4;
+; flib_rfft_split_f32 does bins 0 and N/2). x in R2, sp in R3, N in Y0,
+; inverse in Y1. R0 = bin k (loads post-increment, stores behind), R1 =
+; bin N - k (down 4 words a pair), R3 the split's cos, sin; F7 = 0.5.
+flib_rfft_split_ef:
+        lsra    R2
+        lsra    R3
+        adda    #4,R2,R0                ; bin 1
+        adda    #4,R3                   ; cos, sin of bin 1
+        moveu.w Y0,N
+        asla    N,N
+        asla    N,N                     ; 4 N words
+        tfra    R2,R1
+        adda    N,R1
+        adda    #-4,R1,R1               ; bin N - 1
+        move.w  #$3F00,A                ; 0.5f
+        fspld   A10,F7
+        move.w  Y0,B
+        asr     B
+        dec.w   B
+        move.w  B1,X0                   ; N/2 - 1 pairs
+        tst.w   Y1
+        bne     .rs_inv
+        do      X0,.rs_fwd
+        fsmld.l X:(R0)+,F0              ; ar
+        fsmld.l X:(R0)+,F1              ; ai
+        fsmld.l X:(R1+0),F2             ; br
+        fsmld.l X:(R1+2),F3             ; bi
+        fsadd   F0,F2,F4                ; er
+        fssub   F0,F2,F0                ; or
+        fssub   F1,F3,F5                ; ei
+        fsadd   F1,F3,F1                ; oi
+        fsmul   F4,F7,F4                ; (all halved)
+        fsmul   F5,F7,F5
+        fsmul   F0,F7,F0
+        fsmul   F1,F7,F1
+        fsmld.l X:(R3)+,F2              ; c
+        fsmld.l X:(R3)+,F3              ; s
+        fsmul   F3,F0,F6
+        fsmsub  F2,F1,F6                ; r = c oi - s or
+        fsmul   F2,F0,F2
+        fsmadd  F3,F1,F2                ; v = s oi + c or
+        fsadd   F4,F6,F0                ; er + r
+        fssub   F4,F6,F4                ; er - r
+        fssub   F5,F2,F1                ; ei - v
+        fsneg   F5,F5
+        fssub   F5,F2,F5                ; -ei - v
+        fsmst.l F0,X:(R0-4)
+        fsmst.l F1,X:(R0-2)
+        fsmst.l F4,X:(R1+0)
+        fsmst.l F5,X:(R1+2)
+        adda    #-4,R1,R1
+.rs_fwd:
+        rts
+.rs_inv:
+        do      X0,.rs_iend
+        fsmld.l X:(R0)+,F0              ; ar
+        fsmld.l X:(R0)+,F1              ; ai
+        fsmld.l X:(R1+0),F2             ; br
+        fsmld.l X:(R1+2),F3             ; bi
+        fsadd   F0,F2,F4                ; er
+        fssub   F0,F2,F0                ; dr
+        fssub   F1,F3,F5                ; ei
+        fsadd   F1,F3,F1                ; di
+        fsmul   F4,F7,F4                ; (all halved)
+        fsmul   F5,F7,F5
+        fsmul   F0,F7,F0
+        fsmul   F1,F7,F1
+        fsmld.l X:(R3)+,F2              ; c
+        fsmld.l X:(R3)+,F3              ; s
+        fsmul   F3,F0,F6
+        fsmadd  F2,F1,F6
+        fsneg   F6,F6                   ; or = -(s dr + c di)
+        fsmul   F3,F1,F1
+        fsmsub  F2,F0,F1                ; oi = c dr - s di
+        fsadd   F4,F6,F0                ; er + or
+        fssub   F4,F6,F4                ; er - or
+        fsadd   F5,F1,F2                ; ei + oi
+        fssub   F1,F5,F5                ; oi - ei
+        fsmst.l F0,X:(R0-4)
+        fsmst.l F2,X:(R0-2)
+        fsmst.l F4,X:(R1+0)
+        fsmst.l F5,X:(R1+2)
+        adda    #-4,R1,R1
+.rs_iend:
+        rts

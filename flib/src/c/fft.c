@@ -138,8 +138,10 @@ void dsp_rfft_init_f32(dsp_rfft_f32_t *f, float *tw, int16_t n)
     f->split = sp;
 }
 
-/* the forward's split after the n/2-point FFT, the inverse's before it */
-void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse)
+/* the forward's split after the n/2-point FFT, the inverse's before it:
+ * bins 0 and N/2, and the pairs k, N - k for k = k1 .. N/2 - 1 (the
+ * assembly does those below k1) */
+void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse, int16_t k1)
 {
     int16_t N = f->n / 2;
     const float *sp = f->split;
@@ -148,7 +150,7 @@ void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse)
         float zr = x[0], zi = x[1];
         x[0] = zr + zi;
         x[1] = zr - zi;
-        for (int16_t k = 1; k <= N / 2; k++) {
+        for (int16_t k = k1; k <= N / 2; k++) {
             float *a = x + 2 * k, *b = x + 2 * (N - k);
             float c, s;
             if (k < N / 2) {
@@ -184,7 +186,7 @@ void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse)
         float zr = x0 + xn, zi = x0 - xn;
         x[0] = 0.5f * zr;
         x[1] = 0.5f * zi;
-        for (int16_t k = 1; k <= N / 2; k++) {
+        for (int16_t k = k1; k <= N / 2; k++) {
             float *a = x + 2 * k, *b = x + 2 * (N - k);
             float c, s;
             if (k < N / 2) {
@@ -204,7 +206,7 @@ void flib_rfft_split_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse)
             di = 0.5f * di;
             float p = s * dr;
             float q = c * di;
-            float or_ = -p - q;
+            float or_ = -(p + q);
             float t = c * dr;
             float u = s * di;
             float oi = t - u;
@@ -222,9 +224,9 @@ void dsp_rfft_f32(const dsp_rfft_f32_t *f, float *x, int16_t inverse)
 {
     if (!inverse) {
         dsp_cfft_f32(&f->half, x, 0);
-        flib_rfft_split_f32(f, x, 0);
+        flib_rfft_split_f32(f, x, 0, 1);
     } else {
-        flib_rfft_split_f32(f, x, 1);
+        flib_rfft_split_f32(f, x, 1, 1);
         /* the half-size inverse (1/N) gives z = x[2m] + j x[2m+1] */
         dsp_cfft_f32(&f->half, x, 1);
     }

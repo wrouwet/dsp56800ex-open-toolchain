@@ -153,7 +153,7 @@ same bits.
 | tanh | fast tanh | 236 |  | 9456 |
 | sigmoid | sigmoid | 263 |  | 10030 |
 | inv | reciprocal | 37 | 37 | 476 |
-| isqrt | inverse square root | 82 |  | 3467 |
+| isqrt | inverse square root | 81 |  | 3467 |
 | tan | fast tan | 243 |  | 9995 |
 | atan | fast atan | 155 |  | 5876 |
 | asin | fast asin | 216 |  | 6860 |
@@ -162,7 +162,7 @@ same bits.
 | vexp / vsin (16) | vector exp / sin, 16 | 3163 / 3440 | | 144640 / 0 |
 | cfft 256 | complex FFT, 256 points (per call) | 96704 | 42816 | 1900608 |
 | bitrev 256 | bit reversal, 256 points (per call) | 16128 | 7104 | 12544 |
-| rfft 256 | real FFT, 256 points (per call) | 54144 | 30848 | 1272384 |
+| rfft 256 | real FFT, 256 points (per call) | 53952 | 26304 | 1272384 |
 | window hann 64 | Hann window, 64 points (per call) | 21376 | | 867904 |
 | mat mult 6x6 | matrix multiply 6 x 6 (per call) | 3968 | 2816 | 173824 |
 | mat inv 6x6 | Gauss-Jordan inverse 6 x 6 (per call) | 11008 | | 292800 |
