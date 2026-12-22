@@ -88,17 +88,23 @@ class TestEFPUCodegen(unittest.TestCase):
         self.assertIn("fscmpgt", ops)
 
     def test_float_select_diamond(self):
-        # a float select is a branch over an FSFLD on the F registers, not
-        # a Tcc of the bit patterns through A and B (which saved them on
-        # the stack when live, as in this loop)
-        src = """float f(const float *x, short n) {
-            float m = x[0];
-            for (short i = 1; i < n; i++) m = x[i] > m ? x[i] : m * 0.5f;
-            return m; }"""
+        # outside a loop of one block, a float select is a branch over an
+        # FSFLD on the F registers, not a Tcc of the bit patterns through A
+        # and B (which saved them on the stack when live)
+        ops = compile_c("float f(float a, float b, float c) { return a > b ? c : a * b; }")
+        self.assertTrue("beq" in ops or "bne" in ops)
+        self.assertNotIn("tgt", ops)
+        self.assertNotIn("tle", ops)
+
+    def test_float_select_in_loop(self):
+        # in a loop of one block it stays a Tcc, so the loop stays one block
+        # and becomes a DO loop
+        src = """void f(const float *x, float *y, short n) {
+            for (short i = 0; i < n; i++) y[i] = x[i] > 2.5f ? x[i] * 3.0f : x[i] * 0.5f; }"""
         ops = compile_c(src)
-        self.assertIn("fsfld", ops)
-        self.assertNotIn("tne", ops)
-        self.assertNotIn("teq", ops)
+        self.assertIn("do", ops)
+        self.assertTrue(any(o.startswith("t") and o in ("tgt", "tle", "tne", "teq", "tlt", "tge")
+                            for o in ops))
 
     def test_argmax_one_branch(self):
         # `if (x[i] > m) { m = x[i]; k = i; }`: SimplifyCFG makes a float and

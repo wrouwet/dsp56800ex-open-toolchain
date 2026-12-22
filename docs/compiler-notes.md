@@ -420,7 +420,9 @@ makes f32 a legal type in the FPR class:
   A lone float select is a branch diamond on the F registers (SelectF32, the
   custom inserter of Select16/32: a Bcc and an FSFLD; 2026-12-21; before,
   the bit patterns went through a Tcc on A and B, which saved and
-  restored both accumulators when they were live), except clamps against
+  restored both accumulators when they were live; in a loop of one block
+  it stays that Tcc, so the loop can still become a DO loop), except
+  clamps against
   a constant other than +-0 (`x > c ? c : x`, and a nested
   `x > hi ? hi : x < lo ? lo : x` with lo <= hi), which become FSMIN /
   FSMAX: equal nonzero values have equal bits, so the result is the

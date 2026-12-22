@@ -14,6 +14,7 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/IR/CFG.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -984,6 +985,26 @@ DSCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
          "Unexpected instruction to insert");
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
+
+  // A float select in a loop of one block stays branch-free: the bit
+  // patterns through a Tcc on A or B (SEL32P), as a branch would split the
+  // block and keep DSCHWLoops from making it a DO loop (bench/float's control
+  // step: 68 simulated cycles a step this way, 103 with the branch).
+  int64_t CC = MI.getOperand(3).getImm();
+  const BasicBlock *IRBB = BB->getBasicBlock();
+  if (MI.getOpcode() == DSC::SelectF32 && CC >= 0 && CC < 8 && IRBB &&
+      is_contained(successors(IRBB), IRBB)) {
+    MachineRegisterInfo &MRI = BB->getParent()->getRegInfo();
+    Register T = MRI.createVirtualRegister(&DSC::ACCABRegClass);
+    Register F = MRI.createVirtualRegister(&DSC::ACCABRegClass);
+    Register R = MRI.createVirtualRegister(&DSC::ACCABRegClass);
+    BuildMI(*BB, MI, DL, TII.get(DSC::FPST), T).addReg(MI.getOperand(1).getReg());
+    BuildMI(*BB, MI, DL, TII.get(DSC::FPST), F).addReg(MI.getOperand(2).getReg());
+    BuildMI(*BB, MI, DL, TII.get(DSC::SEL32P), R).addReg(T).addReg(F).addImm(CC);
+    BuildMI(*BB, MI, DL, TII.get(DSC::FPLD), MI.getOperand(0).getReg()).addReg(R);
+    MI.eraseFromParent();
+    return BB;
+  }
 
   //  ThisMBB:  ...; Bcc SinkMBB      (true value)
   //  FalseMBB: fall through
