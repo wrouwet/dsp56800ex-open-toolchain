@@ -20,7 +20,7 @@
  * is NaN). On the EX (and a host build) it runs in software double:
  * correctly rounded except within about 2^-20 ulp of a halfway point,
  * and slow (bench/float). On the EF it runs in hi + lo float pairs on
- * the EFPU, 26 times faster: within 0.5 + 2^-12 ulp (99.999 % correctly
+ * the EFPU, 25 times faster: within 0.5 + 2^-12 ulp (99.999 % correctly
  * rounded), results below 2^-126 flushed to 0. So powf is the one
  * function whose bits differ between the EX and the EF; both cores are
  * callable by name (__powf_d, __powf_f) and give the same bits on every

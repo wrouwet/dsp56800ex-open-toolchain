@@ -235,45 +235,45 @@ like IEEE single precision.
 second); its CRCs are still checked.
 
 Results, -O2, cycles per unit. The board column is measured; the two
-simulator columns use the simulator's timing model, which is too
-optimistic: it doesn't model the flash wait states (code runs from flash
-here at about 1.5 cycles per instruction word) and gets soft float's
-calls and branches at less than half their cost. Compare the two
-simulator columns with each other, not with the board:
+simulator columns use the simulator's timing model, fitted to the
+board's library kernels (docs/simulator.md). It gets CoreMark and
+Dhrystone within 10 %, hardware loops within about 30 % either way, and
+soft float about a third low (the large compiler-rt code misses the
+flash cache more than any per-instruction cost can say). Compare the two
+simulator columns with each other first:
 
 | | EX board | EX simulated | EF simulated |
 |---|---:|---:|---:|
-| CoreMark/MHz | 1.030 | 1.683 | 1.683 |
-| Dhrystone DMIPS/MHz | 0.363 | 0.586 | 0.586 |
-| fir (Q15, per tap) | 2.16 | 1.88 | 1.88 |
-| dot (Q15, per MAC) | 1.14 | 1.11 | 1.11 |
-| biquad (Q31, per sample) | 103.84 | 68.57 | 68.57 |
-| fft64 (per butterfly) | 128.72 | 87.81 | 87.81 |
-| fdot (per MAC) | 809 | 362 | 6.5 |
-| ffir (per tap) | 782 | 354 | 6.0 |
-| fbiquad (2 sections, per sample) | 6083 | 2737 | 60 |
-| fmatmul (6 x 6, per MAC) | 749 | 338 | 6.2 |
-| fnewton (4 divisions, per sqrt) | 5603 | 2489 | 78 |
-| fsin (degree 9, per sin) | 3756 | 1738 | 27 |
-| fctrl (per step) | 3569 | 1615 | 49 |
-| sinf (runtime/libm.c, per call) | 7239 | 3256 | 138 |
-| expf | 9560 | 4255 | 223 |
-| logf | 11490 | 5151 | 188 |
-| atan2f | 6562 | 3039 | 171 |
-| sqrtf (EF: FSSQRT) | 1729 | 1065 | 20 |
-| powf, double core (the EX's) | 49624 | 23065 | 22839 |
-| powf, float-pair core (the EF's) | 77782 | 35084 | 876 |
+| CoreMark/MHz | 1.030 | 1.046 | 1.046 |
+| Dhrystone DMIPS/MHz | 0.363 | 0.402 | 0.402 |
+| fir (Q15, per tap) | 2.16 | 2.81 | 2.81 |
+| dot (Q15, per MAC) | 1.14 | 1.44 | 1.44 |
+| biquad (Q31, per sample) | 103.84 | 71.53 | 71.53 |
+| fft64 (per butterfly) | 128.72 | 150.14 | 150.14 |
+| fdot (per MAC) | 809 | 516 | 9.5 |
+| ffir (per tap) | 782 | 502 | 8.9 |
+| fbiquad (2 sections, per sample) | 6083 | 3883 | 82.3 |
+| fmatmul (6 x 6, per MAC) | 749 | 479 | 9.4 |
+| fnewton (4 divisions, per sqrt) | 5603 | 3580 | 92.9 |
+| fsin (degree 9, per sin) | 3756 | 2460 | 38.3 |
+| fctrl (per step) | 3569 | 2248 | 67.8 |
+| sinf (runtime/libm.c, per call) | 7239 | 4573 | 228 |
+| expf | 9560 | 5984 | 331 |
+| logf | 11490 | 7240 | 297 |
+| atan2f | 6562 | 4300 | 255 |
+| sqrtf (EF: FSSQRT) | 1729 | 1666 | 23.5 |
+| powf, double core (the EX's) | 49624 | 35065 | 34736 |
+| powf, float-pair core (the EF's) | 77782 | 49162 | 1408 |
 
 The integer side is the same core, so the EX and EF simulator columns
 agree there. On the same timing model the EFPU runs these float kernels
-30 to 65 times faster than soft float (the control step's clamps are
-FSMAX / FSMIN, docs/compiler-notes.md). On EF silicon the absolute
-figures will be higher than the model's: for the integer benchmarks the
-board measured 1.0 to 1.6 times the model's cycles.
+17 to 70 times faster than soft float (the control step's clamps are
+FSMAX / FSMIN, docs/compiler-notes.md); as soft float is underestimated,
+the real ratio is likely higher still.
 
 powf needs more than float precision (float's exp(y log x) loses
 |y ln x| 2^-24 of relative accuracy), so it has two cores. The double
 one is software on every DSC core and correctly rounded; the float-pair
 one (hi + lo pairs, exact products by splitting) is within 0.5 + 2^-12
-ulp and is what powf runs on the EF, 26 times faster there. In soft
+ulp and is what powf runs on the EF, 25 times faster there. In soft
 float the pairs cost more than double, so the EX keeps the double core.

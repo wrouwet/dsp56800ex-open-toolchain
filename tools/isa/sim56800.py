@@ -15,6 +15,7 @@ stay $FFFF).
 Memory: X data space words (24-bit addresses); P program space = the
 image, with program RAM (P:$60000 + a) aliased to X:a as on the chip.
 """
+import os
 import re
 
 import dsc56800ex as isa
@@ -112,8 +113,9 @@ class CPU:
         if r is not None:
             return r
         if a == self.TMR0_CNTR:                 # reading CNTR latches channel 1 into HOLD
-            self._hold = self.cycles >> 16 & M16
-            return self.cycles & M16
+            cyc = int(self.cycles)              # fractional with fitted weights
+            self._hold = cyc >> 16 & M16
+            return cyc & M16
         if a == self.TMR1_HOLD:
             return getattr(self, "_hold", 0)
         return self.x.get(a, 0)
@@ -395,41 +397,84 @@ class CPU:
             raise SimError(f"P:{pc:06x}: can't decode {' '.join(f'{w:04x}' for w in words)}")
         text = insn.text
         mn, _, rest = text.partition(" ")
-        hit = (len(insn), mn.lower(), rest.strip(), insn.entry.mnemonic, self._cost(mn.lower(), len(insn)))
+        hit = (len(insn), mn.lower(), rest.strip(), insn.entry.mnemonic,
+               self._cost(mn.lower(), len(insn), rest))
         self.cache[pc] = hit
         return hit
 
-    # Timing model (an estimate, not measured): one cycle per program word,
-    # EFPU latencies from the EF manual's timing table, and approximate
-    # costs for flow control (extra cycles when a branch is taken).
-    _FLOW = {"jsr": 5, "bsr": 5, "rts": 8, "rti": 8, "rtsd": 5, "bra": 5, "brad": 3,
-             "jmp": 5, "do": 3}
+    # Timing model (an estimate): a weighted sum of features of each
+    # instruction, plus a cost for a taken conditional branch. The weights
+    # were fitted to the EX board (code in flash, docs/simulator.md):
+    # 416 cycle counts of the core / mclib / pclib kernels and the bench
+    # DSP loops. DSC_SIM_TIMING="key=value,..." overrides some of them;
+    # "only:key" counts one feature alone (one cycle each, the rest zero),
+    # which is how a fit measures the features of a timed region.
+    #   insn / multi   instructions, and those of 2 or more words
+    #   linsn / lmulti the same inside a DO loop's body or repeated by REP
+    #                  (insn and multi count only the others): loops run
+    #                  from the flash cache
+    #   words   program words (0: insn and multi describe the length)
+    #   call / ret / jump / do   JSR BSR / RTS RTI / BRA JMP / DO, extra
+    #   fixed   extra cycles: RTSD 3, BRAD 1, an EFPU instruction its
+    #           latency in the EF manual's timing table less one (FSDIV
+    #           12, FSSQRT 14, others 1), CRD* 1
+    #   mem     X memory operands (each X: in the operands)
+    #   taken   a taken conditional branch
+    TIMING = {"insn": 1.8, "multi": 0.9, "linsn": 1.0, "lmulti": 0.9, "words": 0,
+              "call": 0, "ret": 0.9, "jump": 1.4, "do": 0.3, "fixed": 1, "mem": 0.14,
+              "taken": 1.8}
+    _env = os.environ.get("DSC_SIM_TIMING", "")
+    if _env.startswith("only:"):
+        TIMING = {k: 0 for k in TIMING}
+        TIMING[_env[5:]] = 1
+    elif _env:
+        for _kv in _env.split(","):
+            _k, _v = _kv.split("=")
+            TIMING[_k.strip()] = float(_v)
+    _CLASS = {"jsr": "call", "bsr": "call", "rts": "ret", "rti": "ret", "bra": "jump",
+              "jmp": "jump", "do": "do"}
+    _FIXED = {"rtsd": 3, "brad": 1}
+    _FLOW = set(_CLASS) | set(_FIXED)
 
     @classmethod
-    def _cost(cls, mn, words):
+    def features(cls, mn, words, ops=""):
+        f = {"insn": 1, "mem": ops.upper().count("X:"), "multi": int(words >= 2), "words": words}
         if mn.startswith("fs"):
-            return {"fsdiv": 13, "fssqrt": 15}.get(mn, 2)
-        if mn.startswith("crd"):
-            return 2
-        return cls._FLOW.get(mn, words)
+            f["fixed"] = {"fsdiv": 12, "fssqrt": 14}.get(mn, 1)
+        elif mn.startswith("crd"):
+            f["fixed"] = 1
+        elif mn in cls._FIXED:
+            f["fixed"] = cls._FIXED[mn]
+        elif mn in cls._CLASS:
+            f[cls._CLASS[mn]] = 1
+        return f
+
+    @classmethod
+    def _cost(cls, mn, words, ops=""):
+        """(cost outside loops, cost inside a DO body or REP)"""
+        t, f = cls.TIMING, cls.features(mn, words, ops)
+        out = sum(t.get(k, 0) * v for k, v in f.items())
+        f["linsn"], f["lmulti"] = f.pop("insn"), f.pop("multi")
+        return out, sum(t.get(k, 0) * v for k, v in f.items())
 
     def step(self):
         pc = self.pc
-        n, mn, ops, emn, cost = self.fetch(pc)
+        n, mn, ops, emn, (cost, lcost) = self.fetch(pc)
         self.pc = pc + n
         self.steps += 1
-        self.cycles += cost
+        lp = self.loops
+        self.cycles += lcost if lp and lp[-1][0] <= pc < lp[-1][1] else cost
         if self.rep:
             # REP: this instruction runs rep times in all
             count, self.rep = self.rep, 0
-            self.cycles += cost * (count - 1)
+            self.cycles += lcost * (count - 1)
             for _ in range(count):
                 self.exec(mn, ops, pc, n)
             self.pc = pc + n
         else:
             self.exec(mn, ops, pc, n)
             if mn[0] == "b" and self.pc != pc + n and mn not in self._FLOW:
-                self.cycles += 2                # conditional branch taken
+                self.cycles += self.TIMING["taken"]     # conditional branch taken
         self._loop_end(pc, n)
         if self._pit_on and not self.rep:
             self._pit_tick()
@@ -463,7 +508,7 @@ class CPU:
         ctrl = self.x.get(self.INTC_CTRL, 0)
         self.x[self.INTC_CTRL] = ctrl & ~0x1FC0 | vec << 6
         entry = (self.x.get(self.INTC_VBA, 0) << 8) + 2 * vec
-        n, mn, ops, _, cost = self.fetch(entry)
+        n, mn, ops, _, (cost, _l) = self.fetch(entry)
         self.cycles += cost
         self.pc = _num(ops) if mn in ("jsr", "jmp") else entry
 
@@ -1377,7 +1422,7 @@ class CPU:
         end = self.pc + words
         while self.pc < end:
             pc = self.pc
-            n, mn, ops, _, cost = self.fetch(pc)
+            n, mn, ops, _, (cost, _l) = self.fetch(pc)
             self.pc = pc + n
             self.cycles += cost
             self.exec(mn, ops, pc, n)

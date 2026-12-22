@@ -41,13 +41,23 @@ Rules worth knowing when adding instructions:
 - MPY32/MAC32 parallel moves are long moves.
 
 Timing: an estimate behind the board's cycle-counter registers (so
-test programs that time themselves print simulated cycles): one cycle per
-program word, the EFPU latencies of the DSP56800EF manual, approximate
-costs for jumps, calls, returns and taken branches. Checked against the
-board on the core library's 45 assembly kernels, it gives a median 0.79
-of the measured cycles (10-90%: 0.60-0.89): some EX instructions take more
-than a cycle per word. Read simulated cycle counts as low by about a
-fifth.
+test programs that time themselves print simulated cycles). Each
+instruction costs a weighted sum of its features (`TIMING` in
+sim56800.py): 1.8 cycles, 0.9 more with 2 or more words, 0.14 per X
+memory operand, 1.8 more for a taken conditional branch, 1.4 for BRA /
+JMP, 0.9 for RTS / RTI; inside a DO loop's body or a REP, 1.0 and 0.9
+(loops run from the flash cache); EFPU instructions add their latency
+in the EF manual's timing table less one. The weights come from a
+least-squares fit to the EX board (code in flash, 100 MHz core, 25 MHz
+flash) over 416 cycle counts: the C and the assembly of every core,
+mclib and pclib kernel, from their board tests. On those the model's
+cycles are a median 0.97 of the measured ones (10-90 %: 0.79-1.18), on
+held-out libraries the same; the old one-cycle-per-word model gave 0.71
+(0.50-0.83). On the benchmarks, which were not in the fit: CoreMark and
+Dhrystone within 10 %, hardware loops within about 30 % either way, soft
+float about a third low (bench/README.md). The fit used
+DSC_SIM_TIMING=only:FEATURE, which makes the counter count one feature;
+other weights can be tried with DSC_SIM_TIMING="insn=2,taken=3".
 
 Not modelled: interrupts and peripherals (the peripheral space is plain
 memory, except the clock and UART status registers, which read "ready",

@@ -414,7 +414,8 @@ makes f32 a legal type in the FPR class:
   which EFPU arithmetic never produces, gives the constant where the
   select would compare it as a number. Against 0 the select stays,
   since FSMAX may return the other zero. bench/float's control step (three
-  clamps) went from 84 to 49 simulated cycles.
+  clamps) went from 84 to 49 simulated cycles (the timing model of the
+  time; 68 on the present one).
 - **Multiply-add**: `a * b + c` (fmul then fadd, or llvm.fmuladd, which
   the backend splits) becomes FSMADD when the product has no other use;
   FSMADD rounds the product and then the sum, exactly the two C

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmarks on the MC56F83789: build, flash, run, report.
 
-Usage: bench/run.py [timer] [coremark] [dhrystone] [dsp] [float] [--opt=-O2]
+Usage: bench/run.py [timer] [coremark] [dhrystone] [dsp] [float] [libm] [--opt=-O2]
                     [--sim] [--cpu=56800ex|56800ef]
 
 --sim runs the programs on the instruction-set simulator (tools/dsc-sim)
@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(HERE)
 WORK = os.path.dirname(TOP)
 LLVM = os.environ.get("LLVM", os.path.join(WORK, "llvm-build", "bin"))
-BUILD = os.path.join(HERE, "build")
+BUILD = os.environ.get("BENCH_BUILD", os.path.join(HERE, "build"))
 COREMARK = os.environ.get("COREMARK", os.path.join(WORK, "coremark"))
 COREMARK_URL = "https://github.com/eembc/coremark.git"
 COREMARK_REV = "1f483d5"
@@ -334,6 +334,7 @@ def main():
         else:
             rows = {"timer": bench_timer, "dsp": bench_dsp,
                     "float": lambda p, o: bench_dsp(p, o, "float"),
+                    "libm": lambda p, o: bench_dsp(p, o, "libm"),
                     "dhrystone": bench_dhrystone}[w](probe_mod, a.opt)
         summary += rows or []
     if len(a.which) > 1 and summary:

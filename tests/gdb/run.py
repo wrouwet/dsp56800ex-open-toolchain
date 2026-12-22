@@ -475,11 +475,13 @@ SESSION_EF = [
 ]
 
 
-# On the simulator PIT0 interrupts run with its timing model, faster than
-# the board: the interrupt lands in another function than sum().
+# On the simulator PIT0 interrupts follow its timing model, which is
+# close to the board's but not exact: the interrupt may land in another
+# function, or in a later call of sum(), deeper in the stack.
 SIM_PATTERNS = {
     r"taken at P:\w+ in sum\+\d+ at demo.c:3[3-5]\.": r"taken at P:\w+ in \w+\+\d+ at demo.c:\d+\.",
     r"#1\s+P:\w+ in sum \(\)": r"#1\s+P:\w+ in \w+ \(\)",
+    r"#2\s+P:\w+ in main \(\)": r"#\d\s+P:\w+ in main \(\)",
 }
 
 
