@@ -46,7 +46,7 @@ Sources surveyed (function sets, not code):
   NLMS, convolution (asm), correlation, moving average, median 3 / 5,
   IIR1, DC blocker, sliding DFT.
 - 3, transforms (flib_transform.h): complex FFT radix 4 (asm stages and
-  bit reversal),
+  bit reversal), real FFT split in asm,
   real FFT (CMSIS packing), bit reversal, windows (Hann, Hamming,
   Blackman, Blackman-Harris, Nuttall, flat top, Bartlett), power spectrum.
 - 4, matrices (flib_matrix.h): add sub scale transpose multiply (asm)
@@ -81,7 +81,6 @@ Sources surveyed (function sets, not code):
   inverse, least squares, Smith predictor, zero-crossing frequency meter.
 
 ## Still open
-- The real FFT's split in assembly (the complex FFT under it is).
 - One-shunt current reconstruction (needs the PWM sampling scheme),
   DDSRF, Vbus notch, LLC / phase-shifted full bridge helpers.
 - Assembly for more hot loops once the compiler's AGU fix (pointer webs
