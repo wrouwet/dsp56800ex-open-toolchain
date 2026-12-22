@@ -161,7 +161,7 @@ dsp_vmax_f32_asm:
         move.w  #1,X0                   ; i
         dec.w   Y0
         beq     .vmax_out
-        do      Y0,.vmax_end
+.vmax_top:                              ; (a software loop: branches inside)
         fsmld.l X:(R2)+,F1
         fscmpgt F1,F0                   ; a[i] > m
         beq     .vmax_next
@@ -169,7 +169,8 @@ dsp_vmax_f32_asm:
         move.w  X0,A
 .vmax_next:
         inc.w   X0
-.vmax_end:
+        dec.w   Y0
+        bne     .vmax_top
 .vmax_out:
         move.w  A1,X0                   ; k
         move.l  R3,A                    ; idx null?

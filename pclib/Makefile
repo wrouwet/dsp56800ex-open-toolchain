@@ -19,6 +19,8 @@ B       := build/$(CPU)
 CORE    := ../core
 INC     := -I$(CORE)/include -I$(CORE)/src/c -Iinclude -Isrc/c -I../board
 CC      := $(LLVM)/clang --target=dsc -mcpu=$(CPU) -O2 -g -ffreestanding -fno-builtin -I$(TOOLCHAIN)/include $(INC) -Itest
+# a new compiler rebuilds the C
+CLANG   := $(wildcard $(LLVM)/clang)
 AS      := $(PYTHON) $(TOOLCHAIN)/tools/dsc-as --cpu=$(CPU)
 CSRC    := $(wildcard $(CORE)/src/c/*.c) $(wildcard src/c/*.c)
 ASRC    := $(CORE)/src/asm/dsp_dsc.asm src/asm/pclib_dsc.asm
@@ -29,13 +31,13 @@ all: $(B)/board_test.bin
 # one assembly file per C source, named after its library and file
 LIBS    := $(foreach f,$(CSRC),$(B)/lib_$(notdir $(patsubst %/src/c/,%,$(dir $(f))))__$(basename $(notdir $(f))).s)
 
-$(B)/lib_%.s: $(CSRC) $(HDRS) | $(B)
+$(B)/lib_%.s: $(CSRC) $(HDRS) $(CLANG) | $(B)
 	$(CC) -S $(word 1,$(foreach f,$(CSRC),$(if $(filter $*,$(notdir $(patsubst %/src/c/,%,$(dir $(f))))__$(basename $(notdir $(f)))),$(f)))) -o $@
 
-$(B)/board_test.s: test/board_test.c $(HDRS) | $(B)
+$(B)/board_test.s: test/board_test.c $(HDRS) $(CLANG) | $(B)
 	$(CC) -S $< -o $@
 
-$(B)/board.s: ../board/board.c | $(B)
+$(B)/board.s: ../board/board.c $(CLANG) | $(B)
 	$(CC) -S $< -o $@
 
 RUNTIME := $(addprefix $(TOOLCHAIN)/runtime/,$(shell $(MAKE) -s -C $(TOOLCHAIN)/runtime list))

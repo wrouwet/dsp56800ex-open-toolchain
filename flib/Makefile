@@ -16,6 +16,8 @@ HOSTCC  ?= gcc
 CPU     ?= 56800ef
 INC     := -Iinclude -I../board
 CC      := $(LLVM)/clang --target=dsc -mcpu=$(CPU) -O2 -g -ffreestanding -fno-builtin -I$(TOOLCHAIN)/include $(INC)
+# a new compiler rebuilds the C
+CLANG   := $(wildcard $(LLVM)/clang)
 AS      := $(PYTHON) $(TOOLCHAIN)/tools/dsc-as --cpu=$(CPU)
 CSRC    := $(wildcard src/c/*.c)
 HDRS    := $(wildcard include/*.h)
@@ -26,13 +28,13 @@ TFLAGS  := $(if $(ASRC),,-DC_ONLY)
 
 all: $(B)/board_test.bin
 
-$(B)/lib_%.s: src/c/%.c $(HDRS) | $(B)
+$(B)/lib_%.s: src/c/%.c $(HDRS) $(CLANG) | $(B)
 	$(CC) -S $< -o $@
 
-$(B)/board_test.s: test/board_test.c $(HDRS) $(ASRC) | $(B)
+$(B)/board_test.s: test/board_test.c $(HDRS) $(ASRC) $(CLANG) | $(B)
 	$(CC) $(TFLAGS) -S $< -o $@
 
-$(B)/board.s: ../board/board.c | $(B)
+$(B)/board.s: ../board/board.c $(CLANG) | $(B)
 	$(CC) -S $< -o $@
 
 RUNTIME := $(addprefix $(TOOLCHAIN)/runtime/,$(shell $(MAKE) -s -C $(TOOLCHAIN)/runtime list))

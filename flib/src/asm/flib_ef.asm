@@ -9,6 +9,10 @@
 ;
 ; EFPU stores only have the X:(Rn+offset) form; loads also (Rn)+, (Rn)-.
 ;
+; No branches inside DO loops: on the 56800EX chip such loops lost
+; iterations or hung (toolchain docs/hardware-findings.md 14); a loop with
+; branches counts in software (dec.w, bne).
+;
 ; FSMADD Fa,Fb,Fd is Fd = Fa * Fb + Fd with the product rounded first,
 ; which is what C's a * b + c compiles to. c - a * b is a product and a
 ; subtraction here (FSNMSUB would give -0 where C gives +0).
@@ -43,7 +47,7 @@ dsp_fir_f32_asm:
         lsra    N                       ; out
         move.w  X:(R2+4),Y1
         dec.w   Y1                      ; m = taps - 1
-        do      Y0,.fir_end
+.fir_top:                               ; (a software loop: branches inside)
         move.l  X:(R2),R0
         lsra    R0                      ; h
         move.l  X:(R2+2),R1
@@ -73,7 +77,8 @@ dsp_fir_f32_asm:
 .fir_store:
         fsmst.l F0,X:(N+0)
         adda    #2,N
-.fir_end:
+        dec.w   Y0
+        bne     .fir_top
 .fir_done:
         rts
 

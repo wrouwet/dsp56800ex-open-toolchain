@@ -307,7 +307,7 @@ dsp_bitrev_f32_asm:
         move.w  B1,Y1                   ; 2 n words: j's top bit
         dec.w   Y0                      ; n - 1 points
         move.w  #0,A
-        do      Y0,.br_end
+.br_top:                                ; (a software loop: branches inside)
         tfra    R2,R1
         moveu.w A1,N
         adda    N,R1                    ; x + 4 j
@@ -332,7 +332,8 @@ dsp_bitrev_f32_asm:
 .br_add:
         add     B,A
         adda    #4,R0
-.br_end:
+        dec.w   Y0
+        bne     .br_top
         move.l  X:(SP),C
         suba    #2,SP
         rts

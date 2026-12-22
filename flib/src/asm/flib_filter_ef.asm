@@ -14,7 +14,7 @@ dsp_biquad1_f32_asm:
         move.l  A10,N
         lsra    N                       ; out
         move.w  X:(R2+4),Y1             ; sections
-        do      Y0,.bq1_end
+.bq1_top:                               ; (a software loop: branches inside)
         move.l  X:(R2),R0
         lsra    R0                      ; coef
         move.l  X:(R2+2),R1
@@ -49,7 +49,8 @@ dsp_biquad1_f32_asm:
 .bq1_store:
         fsmst.l F0,X:(N+0)
         adda    #2,N
-.bq1_end:
+        dec.w   Y0
+        bne     .bq1_top
 .bq1_done:
         rts
 
@@ -67,7 +68,9 @@ dsp_conv_f32_asm:
         tst.w   B
         ble     .cv_done
         move.w  #0,X0                   ; k
-        do      B1,.cv_end
+        adda    #2,SP
+        move.w  B1,X:(SP)               ; outputs left (a software loop:
+.cv_top:                                ; branches inside)
         ; i0 = max(0, k - nb + 1), i1 = min(k, na - 1); C and D are the
         ; caller's (callee-saved): only A, B, X0 and the R registers here
         move.w  X0,A
@@ -104,6 +107,8 @@ dsp_conv_f32_asm:
         fsmst.l F0,X:(N+0)
         adda    #2,N
         inc.w   X0
-.cv_end:
+        dec.w   X:(SP)
+        bne     .cv_top
+        suba    #2,SP
 .cv_done:
         rts
