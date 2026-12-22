@@ -244,26 +244,26 @@ simulator columns with each other first:
 
 | | EX board | EX simulated | EF simulated |
 |---|---:|---:|---:|
-| CoreMark/MHz | 1.030 | 1.046 | 1.046 |
+| CoreMark/MHz | 1.031 | 1.046 | 1.046 |
 | Dhrystone DMIPS/MHz | 0.363 | 0.402 | 0.402 |
 | fir (Q15, per tap) | 2.16 | 2.81 | 2.81 |
 | dot (Q15, per MAC) | 1.14 | 1.44 | 1.44 |
-| biquad (Q31, per sample) | 103.84 | 71.53 | 71.53 |
+| biquad (Q31, per sample) | 103.84 | 71.54 | 71.54 |
 | fft64 (per butterfly) | 128.72 | 150.14 | 150.14 |
-| fdot (per MAC) | 809 | 516 | 9.5 |
-| ffir (per tap) | 782 | 502 | 8.9 |
-| fbiquad (2 sections, per sample) | 6083 | 3883 | 82.3 |
-| fmatmul (6 x 6, per MAC) | 749 | 479 | 9.4 |
-| fnewton (4 divisions, per sqrt) | 5603 | 3580 | 92.9 |
-| fsin (degree 9, per sin) | 3756 | 2460 | 38.3 |
-| fctrl (per step) | 3569 | 2248 | 67.8 |
-| sinf (runtime/libm.c, per call) | 7239 | 4573 | 228 |
-| expf | 9560 | 5984 | 331 |
-| logf | 11490 | 7240 | 297 |
-| atan2f | 6562 | 4300 | 255 |
-| sqrtf (EF: FSSQRT) | 1729 | 1666 | 23.5 |
-| powf, double core (the EX's) | 49624 | 35065 | 34736 |
-| powf, float-pair core (the EF's) | 77782 | 49162 | 1408 |
+| fdot (per MAC) | 853 | 516 | 9.5 |
+| ffir (per tap) | 830 | 502 | 8.9 |
+| fbiquad (2 sections, per sample) | 6341 | 3883 | 82.3 |
+| fmatmul (6 x 6, per MAC) | 794 | 479 | 9.4 |
+| fnewton (4 divisions, per sqrt) | 5741 | 3580 | 92.9 |
+| fsin (degree 9, per sin) | 3985 | 2460 | 38.3 |
+| fctrl (per step) | 3686 | 2248 | 71.0 |
+| sinf (runtime/libm.c, per call) | 7925 | 4890 | 230 |
+| expf | 9138 | 5567 | 215 |
+| logf | 11620 | 7135 | 243 |
+| atan2f | 7078 | 4436 | 246 |
+| sqrtf (EF: FSSQRT) | 1723 | 1666 | 23.5 |
+| powf, double core (the EX's) | 50780 | 35065 | 34716 |
+| powf, float-pair core (the EF's) | 81645 | 49162 | 1379 |
 
 The integer side is the same core, so the EX and EF simulator columns
 agree there. On the same timing model the EFPU runs these float kernels
@@ -277,3 +277,57 @@ one is software on every DSC core and correctly rounded; the float-pair
 one (hi + lo pairs, exact products by splitting) is within 0.5 + 2^-12
 ulp and is what powf runs on the EF, 25 times faster there. In soft
 float the pairs cost more than double, so the EX keeps the double core.
+
+## The math library
+
+`bench/run.py libm`: every function of runtime/libm.c (include/dsc_math.h),
+cycles per call over 32 arguments in its usual range, call included,
+-O2; the results' hash per function matches a host build on all three.
+Worst errors are over every float in the function's range against glibc
+in double (tests/libm/exhaustive.c); * marks two-argument functions,
+sampled (tests/libm/accuracy.c). "exact" means glibc's bits.
+
+| Function | EX board | EX simulated | EF simulated | worst error (ulp) |
+|---|---:|---:|---:|---:|
+| sinf | 7590 | 4839 | 228 | 1.52 |
+| cosf | 7774 | 4912 | 232 | 1.53 |
+| tanf | 8186 | 5187 | 215 | 2.86 |
+| asinf | 7955 | 5408 | 177 | 2.40 |
+| acosf | 8656 | 5703 | 214 | 1.28 |
+| atanf | 5305 | 3438 | 128 | 2.83 |
+| atan2f | 7251 | 4694 | 254 | 2.8 * |
+| expf | 8846 | 5594 | 217 | 0.99 |
+| exp2f | 6636 | 4216 | 186 | 1.23 |
+| logf | 11658 | 7398 | 247 | 0.83 |
+| log2f | 12108 | 7730 | 248 | 1.47 |
+| log10f | 13520 | 8645 | 270 | 1.98 |
+| tanhf | 10733 | 6831 | 277 | 1.33 |
+| powf | 51242 | 35784 | 1486 | 0.5 + 2^-12 (EF) |
+| sqrtf | 1718 | 1658 | 34.5 | 0.5 |
+| hypotf | 3338 | 2729 | 132 | 2 * |
+| fmodf | 454 | 305 | 257 | exact |
+| floorf | 62.1 | 68.7 | 90.8 | exact |
+| roundf | 55.8 | 57.1 | 66.8 | exact |
+| ldexpf | 47.2 | 51.2 | 64.5 | exact |
+| sincosf | 11780 | 7545 | 324 | as sinf, cosf |
+| expm1f | 10034 | 6367 | 227 | 1.53 |
+| log1pf | 13839 | 8824 | 341 | 2.47 |
+| sinhf | 10760 | 6887 | 288 | 2.18 |
+| coshf | 10274 | 6525 | 244 | 1.43 |
+| asinhf | 18162 | 12131 | 465 | 3.23 |
+| acoshf | 17690 | 11833 | 442 | 3.55 |
+| atanhf | 15719 | 10041 | 426 | 3.55 |
+| cbrtf | 9494 | 6162 | 231 | 2.89 |
+| erff | 23811 | 15088 | 570 | 3.73 |
+| erfcf | 25576 | 16156 | 571 | 7.9 |
+| fmaf | 2031 | 1419 | 1419 | exact |
+| exp10f | 11282 | 7155 | 280 | 1.15 |
+| rintf | 1202 | 751 | 53.9 | exact |
+| remainderf | 3387 | 2211 | 463 | exact |
+| modff | 626 | 387 | 93.8 | exact |
+| nextafterf | 472 | 374 | 134 | exact |
+
+The EF column is the timing model's estimate. Soft float on the EX is
+dominated by the compiler-rt calls: fmodf, floorf, roundf, ldexpf and the
+other bit-level functions cost about the same on both cores, fmaf too
+(its exact product is done in software double everywhere).

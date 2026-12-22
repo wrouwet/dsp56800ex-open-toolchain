@@ -91,8 +91,9 @@ board and its float side against IEEE arithmetic on the host.
   level on the simulator (breakpoints, watchpoints, stepping, the F
   registers).
 - `_Float16` (half precision: FSCFH / FSCTH on the EF, compiler-rt on
-  the EX), `include/dsc_math.h` (sinf, atan2f, expf, logf, sqrtf on
-  FSSQRT...: runtime/libm.c, the same bits on every core),
+  the EX), `include/dsc_math.h` (sinf, atan2f, expf, logf, powf, sqrtf on
+  FSSQRT and the rest of C99's float functions: runtime/libm.c, the same
+  bits on every core; errors and cycles in bench/README.md),
   `include/dsc_efpu.h` (rounding mode, flags, half precision) and
   `include/dsc_cordic.h` (sin/cos, atan2 and magnitude, sinh/cosh, exp,
   atanh, sqrt and ln on the CORDIC, with a bit-identical C version for
