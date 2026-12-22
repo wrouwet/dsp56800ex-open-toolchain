@@ -24,7 +24,8 @@
  * rounded), results below 2^-126 flushed to 0. So powf is the one
  * function whose bits differ between the EX and the EF; both cores are
  * callable by name (__powf_d, __powf_f) and give the same bits on every
- * target.
+ * target. y = 2, 0.5, 1 and -1 skip the cores: x x, sqrtf, x and 1 / x,
+ * correctly rounded, wherever the result is normal.
  *
  * DSC_MATH_NAME lets a host test build the library under other names. */
 #ifndef DSC_MATH_H

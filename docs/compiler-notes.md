@@ -341,8 +341,10 @@ README.md has the cycle counts):
   counter has a computable trip count (a constant, a sign-extended
   16-bit bound with init 0 and step 2^k, or a down-counter from a sign- or
   zero-extended 16-bit n tested for zero after each decrement, the shape
-  loop strength reduction gives `for (i = 0; i < n; i++)`), becomes
-  `DO count,END`. Before
+  loop strength reduction gives `for (i = 0; i < n; i++)`, or a
+  down-counter from n + c tested unsigned >= K after each decrement, the
+  shape of `for (j = m - 1; j > 0; j--)`, whose count max(n + c - K + 1, 1)
+  is computed in the preheader), becomes `DO count,END`. Before
   register allocation the preheader gets DOSETUP (a terminator, so copies
   at the end of the block come before it) and the loop ends with DOEND.
   After block placement the DO goes right before the body, at the end of
@@ -411,7 +413,11 @@ makes f32 a legal type in the FPR class:
   equal for EQ, Z = not greater for GT, N = less for LT), then the usual
   branch or Tcc on EQ/NE/LT/GE. Ordered and unordered predicates are the
   same: EFPU results are never NaN, and NaN patterns compare as numbers.
-  A float select is a branch diamond on the F registers (SelectF32, the
+  A run of selects on one condition that includes a float select (what
+  SimplifyCFG makes of `if (x[i] > m) { m = x[i]; k = i; }`) becomes one
+  branch with PHIs before instruction selection (DSCSelectBranch): one
+  compare instead of one per select, and no Tcc for the integer one.
+  A lone float select is a branch diamond on the F registers (SelectF32, the
   custom inserter of Select16/32: a Bcc and an FSFLD; 2026-12-21; before,
   the bit patterns went through a Tcc on A and B, which saved and
   restored both accumulators when they were live), except clamps against

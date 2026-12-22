@@ -24,6 +24,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeDSCTarget() {
   initializeDSCAsmPrinterPass(PR);
   initializeDSCDAGToDAGISelLegacyPass(PR);
   initializeDSCWordAddrPass(PR);
+  initializeDSCSelectBranchPass(PR);
   initializeDSCAGUOptPass(PR);
   initializeDSCHWLoopsPass(PR);
   initializeDSCHWLoopsFinalPass(PR);
@@ -76,8 +77,10 @@ void DSCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
   // After loop strength reduction (in TargetPassConfig::addIRPasses).
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createDSCWordAddrPass());
+    addPass(createDSCSelectBranchPass());
+  }
 }
 
 // Machine SSA optimisation, before MachineLICM and MachineCSE.

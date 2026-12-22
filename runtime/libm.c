@@ -1072,6 +1072,17 @@ float F(__powf_f)(float x, float y)
 
 float F(powf)(float x, float y)
 {
+    /* the common exponents in one correctly rounded operation, where the
+     * result stays normal (the cores handle the rest) */
+    float ax = F(fabsf)(x);
+    if (y == 2.0f && ax >= 1.0842022e-19f && ax < 1.8446744e19f)
+        return x * x;
+    if (y == 0.5f && x >= 1.1754944e-38f && x <= 3.4028235e38f)
+        return F(sqrtf)(x);
+    if (y == 1.0f)
+        return x;
+    if (y == -1.0f && ax >= 1.1754944e-38f && ax <= 3.4028235e38f)
+        return 1.0f / x;
 #if defined(__DSP56800EF__)
     return F(__powf_f)(x, y);
 #else

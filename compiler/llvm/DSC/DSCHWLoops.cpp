@@ -219,7 +219,8 @@ bool DSCHWLoops::tryLoop(MachineLoop *L) {
   } else {
     return false;
   }
-  if (CC != DSCCC::COND_NE || Exit->isLiveIn(DSC::SR))
+  if ((CC != DSCCC::COND_NE && CC != DSCCC::COND_CC && CC != DSCCC::COND_HI) ||
+      Exit->isLiveIn(DSC::SR))
     return false;
 
   MachineInstr *Cmp = nullptr;
@@ -293,20 +294,57 @@ bool DSCHWLoops::tryLoop(MachineLoop *L) {
   if (LoopR != Inc->getOperand(0).getReg())
     return false;
   int64_t Init = 0;
+  auto ThroughCopies = [&](Register R) -> MachineInstr * {
+    MachineInstr *D = R.isVirtual() ? MRI->getVRegDef(R) : nullptr;
+    while (D && D->isCopy() && D->getOperand(1).getReg().isVirtual())
+      D = MRI->getVRegDef(D->getOperand(1).getReg());
+    return D;
+  };
+  // Unsigned "counter >= KK after each decrement" (HI K is >= K + 1): the
+  // loop of a `for (j = m - 1; j > 0; j--)` that loop strength reduction
+  // gives. From a start x it runs x - KK + 1 times when x >= KK, once
+  // otherwise (a rotated loop's body runs before the first test).
+  int64_t KK = CC == DSCCC::COND_HI ? K + 1 : K;
+  if (CC != DSCCC::COND_NE && (Bound || Step != -1 || !OnNext || KK < 1 || KK > 1024))
+    return false;
   // A down-counter from n (a 16-bit value, sign- or zero-extended), tested
   // for zero after each decrement: the count is n itself (the loop is only
-  // entered with n >= 1, as rotated loops are guarded).
+  // entered with n >= 1, as rotated loops are guarded). Tested unsigned
+  // >= KK from x = n + c, c <= KK - 1: the count is max(x - KK + 1, 1) <= n,
+  // computed in the preheader.
   Register DownCount;
+  bool Clamped = false;
   if (!constantOf(InitR, Init)) {
-    MachineInstr *IDef = InitR.isVirtual() ? MRI->getVRegDef(InitR) : nullptr;
-    while (IDef && IDef->isCopy() && IDef->getOperand(1).getReg().isVirtual())
-      IDef = MRI->getVRegDef(IDef->getOperand(1).getReg());
-    if (Bound || K != 0 || Step != -1 || !OnNext || !IDef ||
-        (IDef->getOpcode() != DSC::SEXT16 && IDef->getOpcode() != DSC::ZEXT16))
-      return false;
-    DownCount = IDef->getOperand(1).getReg();
-    if (!DownCount.isVirtual())
-      return false;
+    MachineInstr *IDef = ThroughCopies(InitR);
+    if (CC == DSCCC::COND_NE) {
+      if (Bound || K != 0 || Step != -1 || !OnNext || !IDef ||
+          (IDef->getOpcode() != DSC::SEXT16 && IDef->getOpcode() != DSC::ZEXT16))
+        return false;
+      DownCount = IDef->getOperand(1).getReg();
+      if (!DownCount.isVirtual())
+        return false;
+    } else {
+      int64_t C = 0;
+      MachineInstr *E = IDef;
+      if (E && (E->getOpcode() == DSC::INC32 || E->getOpcode() == DSC::DEC32 ||
+                (E->getOpcode() == DSC::ADD32ri && E->getOperand(2).isImm()))) {
+        C = E->getOpcode() == DSC::INC32 ? 1
+            : E->getOpcode() == DSC::DEC32 ? -1
+                                            : E->getOperand(2).getImm();
+        E = ThroughCopies(E->getOperand(1).getReg());
+      }
+      if (!E || (E->getOpcode() != DSC::SEXT16 && E->getOpcode() != DSC::ZEXT16) ||
+          C > KK - 1)
+        return false;
+      // the clamp's compare must not meet a conditional branch out of P
+      for (MachineInstr &T : P->terminators())
+        if (T.readsRegister(DSC::SR, nullptr))
+          return false;
+      Clamped = true;
+    }
+  } else if (CC != DSCCC::COND_NE) {
+    // a constant start: the count Init - KK + 1, as a test for KK - 1
+    K = KK - 1;
   }
 
   DebugLoc DL = Cmp->getDebugLoc();
@@ -314,6 +352,23 @@ bool DSCHWLoops::tryLoop(MachineLoop *L) {
   if (DownCount) {
     Count = DownCount;
     MRI->constrainRegClass(Count, &DSC::DR16RegClass);
+  } else if (Clamped) {
+    auto At = P->getFirstTerminator();
+    Register X = InitR;
+    if (KK != 1) {
+      X = MRI->createVirtualRegister(&DSC::ACCRegClass);
+      BuildMI(*P, At, DL, TII->get(DSC::ADD32ri), X).addReg(InitR).addImm(1 - KK);
+    }
+    Register One = MRI->createVirtualRegister(&DSC::ACCRegClass);
+    BuildMI(*P, At, DL, TII->get(DSC::MOV32ri), One).addImm(1);
+    BuildMI(*P, At, DL, TII->get(DSC::CMP32ri)).addReg(X).addImm(1);
+    Register Cl = MRI->createVirtualRegister(&DSC::ACCABRegClass);
+    BuildMI(*P, At, DL, TII->get(DSC::SEL32P), Cl)
+        .addReg(One)
+        .addReg(X)
+        .addImm(DSCCC::COND_LT);
+    Count = MRI->createVirtualRegister(&DSC::DR16RegClass);
+    BuildMI(*P, At, DL, TII->get(DSC::TRUNC32), Count).addReg(Cl);
   } else if (!Bound) {
     if ((K - Init) % Step)
       return false;

@@ -23,6 +23,7 @@ add_llvm_target(DSCCodeGen
   DSCISelLowering.cpp
   DSCMCInstLower.cpp
   DSCRegisterInfo.cpp
+  DSCSelectBranch.cpp
   DSCSelectionDAGInfo.cpp
   DSCSubtarget.cpp
   DSCTargetMachine.cpp

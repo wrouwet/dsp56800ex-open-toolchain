@@ -155,6 +155,27 @@ int main(void)
         if (w > 3)
             fails++;
     }
+    /* powf's shortcuts (y = 2, 0.5, 1, -1): correctly rounded (glibc's powf
+     * is not: it rounds exact halfway squares the odd way), so against x x
+     * in double (exact), sqrtf and 1 / x in double */
+    {
+        long bad = 0;
+        static const float ys[4] = {2.0f, 0.5f, 1.0f, -1.0f};
+        rs = 11;
+        for (int i = 0; i < 400000; i++) {
+            float x = urand(-1e6f, 1e6f);
+            if (i & 1)
+                x = urand(1e-30f, 1e-6f) * (i & 2 ? 1 : -1);
+            float y = ys[i & 3];
+            float a = dsc_powf(x, y);
+            float b = y == 2.0f ? (float)((double)x * x) : y == 0.5f ? sqrtf(x)
+                      : y == 1.0f ? x : (float)(1.0 / (double)x);
+            bad += !(a != a && b != b) && ub(a) != ub(b);       /* any NaN matches */
+        }
+        printf("powf shortcuts (y = 2, 0.5, 1, -1): %ld not correctly rounded%s\n", bad, bad ? "  FAIL" : "");
+        if (bad)
+            fails++;
+    }
     /* powf against powl (80-bit). The double core (the EX's): correctly
      * rounded except within ~2^-20 ulp of a halfway point, so the worst
      * error stays at 0.5 ulp (+ 1e-5). The float-pair core (the EF's):

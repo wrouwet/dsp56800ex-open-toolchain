@@ -48,6 +48,7 @@ class PassRegistry;
 
 FunctionPass *createDSCISelDag(DSCTargetMachine &TM, CodeGenOptLevel OptLevel);
 FunctionPass *createDSCWordAddrPass();
+FunctionPass *createDSCSelectBranchPass();
 FunctionPass *createDSCAGUOptPass();
 FunctionPass *createDSCHWLoopsPass();
 FunctionPass *createDSCHWLoopsFinalPass();
@@ -56,6 +57,7 @@ FunctionPass *createDSCPeepholePass();
 void initializeDSCAsmPrinterPass(PassRegistry &);
 void initializeDSCDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeDSCWordAddrPass(PassRegistry &);
+void initializeDSCSelectBranchPass(PassRegistry &);
 void initializeDSCAGUOptPass(PassRegistry &);
 void initializeDSCHWLoopsPass(PassRegistry &);
 void initializeDSCHWLoopsFinalPass(PassRegistry &);

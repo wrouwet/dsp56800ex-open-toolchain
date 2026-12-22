@@ -100,6 +100,28 @@ class TestEFPUCodegen(unittest.TestCase):
         self.assertNotIn("tne", ops)
         self.assertNotIn("teq", ops)
 
+    def test_argmax_one_branch(self):
+        # `if (x[i] > m) { m = x[i]; k = i; }`: SimplifyCFG makes a float and
+        # an int select on one compare; DSCSelectBranch makes them one
+        # branch again (one FSCMPGT, no Tcc and no stack traffic in the loop)
+        src = """float f(const float *x, short n, short *idx) {
+            float m = x[0]; short k = 0;
+            for (short i = 1; i < n; i++) if (x[i] > m) { m = x[i]; k = i; }
+            *idx = k; return m; }"""
+        ops = compile_c(src)
+        self.assertEqual(ops.count("fscmpgt"), 1)
+        self.assertNotIn("tne", ops)
+        self.assertNotIn("teq", ops)
+
+    def test_delay_line_do_loop(self):
+        # `for (j = m - 1; j > 0; j--) z[j] = z[j - 1]` ends with an unsigned
+        # test against 3 after the decrement: still a DO loop (the count
+        # clamped to >= 1 in the preheader), on both cores
+        for cpu, ty in (("56800ef", "float"), ("56800ex", "short")):
+            ops = compile_c(f"void f({ty} *z, short m) {{ for (short j = m - 1; j > 0; j--) z[j] = z[j - 1]; }}", cpu)
+            self.assertIn("do", ops, cpu)
+            self.assertNotIn("bcc", ops, cpu)
+
     def test_loaded_pointer_post_increment(self):
         # pointers loaded from a struct feed the AGU once (DSCAGUOpt
         # inputs): the dot loop's loads are X:(Rn)+, no accumulator copies
