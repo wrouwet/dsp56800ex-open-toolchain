@@ -10,6 +10,9 @@ TOP     := ..
 LLVM    ?= $(firstword $(wildcard $(abspath $(TOP)/bin)) $(abspath $(TOP)/../llvm-build/bin))
 CRT     ?= $(abspath $(TOP)/../llvm-project/compiler-rt/lib/builtins)
 CC      := $(LLVM)/clang --target=dsc -O2 -ffreestanding -fno-builtin
+# a new compiler rebuilds everything (the soft-float routines once stayed
+# as an early compiler made them, several times slower)
+CLANG   := $(wildcard $(LLVM)/clang)
 
 OURS    := libgcc string printf atomic libm
 CRT_SRC := addsf3 subsf3 mulsf3 divsf3 negsf2 comparesf2 floatsisf floatunsisf \
@@ -21,12 +24,12 @@ ASM     := $(OURS:%=build/%.s) $(CRT_SRC:%=build/crt_%.s)
 
 all: $(ASM)
 
-build/%.s: %.c | build
+build/%.s: %.c $(CLANG) | build
 	$(CC) -S $< -o $@
 
 # compiler-rt sources come with the LLVM tree (compiler/setup.sh); the
-# release tarball ships these files prebuilt.
-build/crt_%.s: | build
+# release tarball ships these files prebuilt (no rebuild without the sources).
+build/crt_%.s: $(if $(wildcard $(CRT)),$(CLANG)) | build
 	$(CC) -I$(CRT) -S $(CRT)/$*.c -o $@
 
 build:
