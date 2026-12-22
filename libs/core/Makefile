@@ -56,11 +56,15 @@ host-test: build/host_test build/board_test_host
 	build/host_test
 	build/board_test_host | tail -1
 
-board-test: $(B)/board_test.bin build/board_test_host
+# the asm's calling convention: frames, callee-saved registers
+asm-check:
+	$(PYTHON) ../tools/asm_abi_check.py $(ASRC)
+
+board-test: asm-check $(B)/board_test.bin build/board_test_host
 	$(PYTHON) ../tools/board_run.py $(TOOLCHAIN) $(B)/board_test.bin $(B)/board_test.lst \
 	    $$(build/board_test_host | sed -n 's/^checksum //p')
 
-sim-test: $(B)/board_test.bin build/board_test_host
+sim-test: asm-check $(B)/board_test.bin build/board_test_host
 	$(PYTHON) ../tools/sim_run.py --cpu=$(CPU) $(TOOLCHAIN) $(B)/board_test.bin $(B)/board_test.lst \
 	    $$(build/board_test_host | sed -n 's/^checksum //p')
 
@@ -70,4 +74,4 @@ build $(B):
 clean:
 	rm -rf build
 
-.PHONY: all host-test board-test sim-test clean
+.PHONY: all host-test board-test sim-test clean asm-check
