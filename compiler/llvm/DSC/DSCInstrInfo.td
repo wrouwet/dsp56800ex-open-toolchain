@@ -926,6 +926,15 @@ let Defs = [FPCSR] in
 def FSSLD : DSCInst<(outs), (ins ACCY:$s), "fssld\t$s,FPCSR", []>;
 }
 
+// Float selects: a branch diamond on FPR (the custom inserter of Select16 /
+// Select32), not the bit patterns through A and B (SEL32P), which have to
+// save the accumulators around the Tcc when they hold live values.
+let usesCustomInserter = 1, Uses = [SR] in
+def SelectF32 : Pseudo<(outs FPR:$dst), (ins FPR:$t, FPR:$f, i16imm:$cc),
+                       "# SelectF32",
+                       [(set FPR:$dst, (f32 (DSCselectcc FPR:$t, FPR:$f,
+                                                         imm:$cc)))]>;
+
 class EFBin<string op, SDPatternOperator node>
     : DSCInst<(outs FPR:$d), (ins FPR:$a, FPR:$b), op#"\t$a,$b,$d",
               [(set FPR:$d, (node FPR:$a, FPR:$b))]>;

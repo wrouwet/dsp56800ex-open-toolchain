@@ -49,11 +49,32 @@ void run_tests(void)
         R32(b(dsc___powf_d(x, 3.0f)) ^ b(dsc___powf_d(x, -7.0f)) ^ b(dsc___powf_d(a, 2.0f)));
         R32(b(dsc___powf_f(a, 11.5f)) ^ b(dsc___powf_f(a, -0.37f)));
         R32(b(dsc___powf_f(x, 3.0f)) ^ b(dsc___powf_f(x, -7.0f)) ^ b(dsc___powf_f(a, 2.0f)));
+        /* the C99 / GNU additions */
+        float sn, cs, ip;
+        dsc_sincosf(x, &sn, &cs);
+        R32(b(sn) ^ b(cs));
+        if (a < 80.0f) {
+            R32(b(dsc_expm1f(x)));
+            R32(b(dsc_sinhf(x)) ^ b(dsc_coshf(x)));
+        }
+        R32(b(dsc_log1pf(a)) ^ b(dsc_asinhf(x)) ^ b(dsc_acoshf(1.0f + a)));
+        if (a < 1.0f)
+            R32(b(dsc_atanhf(x)));
+        R32(b(dsc_cbrtf(x)));
+        R32(b(dsc_erff(x)) ^ b(dsc_erfcf(x)));
+        if (a < 30.0f)
+            R32(b(dsc_exp10f(x)));
+        R32(b(dsc_rintf(x)) ^ b(dsc_modff(x, &ip)) ^ b(ip));
+        R32((uint32_t)dsc_lrintf(x) ^ (uint32_t)dsc_lroundf(x));
+        R16(dsc_ilogbf(x));
+        R32(b(dsc_logbf(x)) ^ b(dsc_scalbnf(x, 3)) ^ b(dsc_nextafterf(x, 0.0f)));
+        R32(b(dsc_fmaf(x, 1.25f, -0.375f)));
         for (unsigned j = 0; j < N_ELEMS(ys); j++) {
             float y = ys[j];
             R32(b(dsc_atan2f(y, x)));
             R32(b(dsc_hypotf(x, y)));
             R32(b(dsc_fmodf(x, y)));
+            R32(b(dsc_remainderf(x, y)) ^ b(dsc_fdimf(x, y)));
         }
     }
 }

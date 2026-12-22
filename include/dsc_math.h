@@ -120,5 +120,40 @@ float DSC_MATH_NAME(logf)(float x);
 float DSC_MATH_NAME(log2f)(float x);
 float DSC_MATH_NAME(log10f)(float x);
 float DSC_MATH_NAME(tanhf)(float x);
+/* C99 / GNU additions (2026-12). sincosf: one reduction, the same results
+ * as sinf and cosf. expm1f: a Taylor polynomial below 0.7, 2^n expm1(r) +
+ * (2^n - 1) above; log1pf: Kahan's log(u) x / (u - 1). Worst errors over
+ * every float in range, against glibc in double (tests/libm/exhaustive.c):
+ * expm1f 1.53, log1pf 2.47, sinhf 2.18, coshf 1.43, asinhf 3.23, acoshf
+ * 3.55, atanhf 3.55, cbrtf 2.89, erff 3.73, erfcf 7.9 ulp (down to 1e-38;
+ * its fit leaves the most), exp10f 1.2 ulp. fmaf rounds once (the exact
+ * product in double): it equals glibc's. rintf, nearbyintf, lrintf: half
+ * to even; remainderf, modff, nextafterf: exact. ilogbf(0) = -32768,
+ * ilogbf(Inf/NaN) = 32767 (int is 16 bits); denormals count as below the
+ * normal range. */
+void DSC_MATH_NAME(sincosf)(float x, float *s, float *c);
+float DSC_MATH_NAME(expm1f)(float x);
+float DSC_MATH_NAME(log1pf)(float x);
+float DSC_MATH_NAME(sinhf)(float x);
+float DSC_MATH_NAME(coshf)(float x);
+float DSC_MATH_NAME(asinhf)(float x);
+float DSC_MATH_NAME(acoshf)(float x);
+float DSC_MATH_NAME(atanhf)(float x);
+float DSC_MATH_NAME(cbrtf)(float x);
+float DSC_MATH_NAME(erff)(float x);
+float DSC_MATH_NAME(erfcf)(float x);
+float DSC_MATH_NAME(fmaf)(float x, float y, float z);
+float DSC_MATH_NAME(exp10f)(float x);
+float DSC_MATH_NAME(rintf)(float x);
+float DSC_MATH_NAME(nearbyintf)(float x);
+long DSC_MATH_NAME(lrintf)(float x);
+long DSC_MATH_NAME(lroundf)(float x);
+float DSC_MATH_NAME(modff)(float x, float *ip);
+float DSC_MATH_NAME(scalbnf)(float x, int n);
+int DSC_MATH_NAME(ilogbf)(float x);
+float DSC_MATH_NAME(logbf)(float x);
+float DSC_MATH_NAME(nextafterf)(float x, float y);
+float DSC_MATH_NAME(fdimf)(float x, float y);
+float DSC_MATH_NAME(remainderf)(float x, float y);
 
 #endif

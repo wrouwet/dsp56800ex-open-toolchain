@@ -601,14 +601,6 @@ SDValue DSCTargetLowering::LowerSELECT_CC(SDValue Op,
 
   SDValue TargetCC;
   SDValue Glue = emitCMP(LHS, RHS, TargetCC, CC, DL, DAG);
-  if (Op.getValueType() == MVT::f32) {
-    // Select the bit patterns (Select32).
-    SDValue T = DAG.getNode(ISD::BITCAST, DL, MVT::i32, TrueV);
-    SDValue F = DAG.getNode(ISD::BITCAST, DL, MVT::i32, FalseV);
-    SDValue R = DAG.getNode(DSCISD::SELECT_CC, DL, MVT::i32, T, F, TargetCC,
-                            Glue);
-    return DAG.getNode(ISD::BITCAST, DL, MVT::f32, R);
-  }
   return DAG.getNode(DSCISD::SELECT_CC, DL, Op.getValueType(), TrueV, FalseV,
                      TargetCC, Glue);
 }
@@ -987,7 +979,8 @@ DSCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 MachineBasicBlock *
 DSCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                MachineBasicBlock *BB) const {
-  assert((MI.getOpcode() == DSC::Select16 || MI.getOpcode() == DSC::Select32) &&
+  assert((MI.getOpcode() == DSC::Select16 || MI.getOpcode() == DSC::Select32 ||
+          MI.getOpcode() == DSC::SelectF32) &&
          "Unexpected instruction to insert");
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();

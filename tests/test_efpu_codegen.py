@@ -87,6 +87,35 @@ class TestEFPUCodegen(unittest.TestCase):
         ops = compile_c("float f(float y) { return y > 0.0f ? 1.5f : -1.5f; }")
         self.assertIn("fscmpgt", ops)
 
+    def test_float_select_diamond(self):
+        # a float select is a branch over an FSFLD on the F registers, not
+        # a Tcc of the bit patterns through A and B (which saved them on
+        # the stack when live, as in this loop)
+        src = """float f(const float *x, short n) {
+            float m = x[0];
+            for (short i = 1; i < n; i++) m = x[i] > m ? x[i] : m * 0.5f;
+            return m; }"""
+        ops = compile_c(src)
+        self.assertIn("fsfld", ops)
+        self.assertNotIn("tne", ops)
+        self.assertNotIn("teq", ops)
+
+    def test_loaded_pointer_post_increment(self):
+        # pointers loaded from a struct feed the AGU once (DSCAGUOpt
+        # inputs): the dot loop's loads are X:(Rn)+, no accumulator copies
+        src = """typedef struct { const float *h; const float *s; short n; } t;
+            float f(const t *p) { float y = 0.0f;
+            for (short i = 0; i < p->n; i++) y = p->h[i] * p->s[i] + y;
+            return y; }"""
+        with tempfile.TemporaryDirectory() as d:
+            c = os.path.join(d, "t.c")
+            with open(c, "w") as fh:
+                fh.write(src)
+            asm = subprocess.run([CLANG, "--target=dsc", "-mcpu=56800ef", "-O2", "-ffreestanding",
+                                  "-S", c, "-o", "-"], check=True, capture_output=True,
+                                 text=True).stdout
+        self.assertEqual(len(re.findall(r"fsmld\.l\tX:\(R\d\)\+", asm)), 2)
+
     def test_multiply_add(self):
         self.assertIn("fsmadd", compile_c("float f(float a, float b, float c) { return a * b + c; }"))
         self.assertIn("fsmsub", compile_c("float f(float a, float b, float c) { return a * b - c; }"))

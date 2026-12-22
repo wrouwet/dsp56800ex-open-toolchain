@@ -3,6 +3,7 @@
  * ulp of the result and the share correctly rounded (to nearest).
  * Build: gcc -O2 -ffp-contract=off -fopenmp exhaustive.c -lm
  * Run:   ./a.out [function ...]     (all by default; a few minutes each) */
+#define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -56,6 +57,19 @@ static const struct fn FNS[] = {
     {"log10f", dsc_log10f, log10, 1.2e-38f, 3.4e38f},
     {"tanhf", dsc_tanhf, tanh, -20.0f, 20.0f},
     {"sqrtf", dsc_sqrtf, sqrt, 1.2e-38f, 3.4e38f},
+    {"expm1f", dsc_expm1f, expm1, -17.0f, 88.0f},
+    {"log1pf", dsc_log1pf, log1p, -0.99999994f, 3.4e38f},
+    {"sinhf", dsc_sinhf, sinh, -88.0f, 88.0f},
+    {"coshf", dsc_coshf, cosh, -88.0f, 88.0f},
+    {"asinhf", dsc_asinhf, asinh, -3.4e38f, 3.4e38f},
+    {"acoshf", dsc_acoshf, acosh, 1.0f, 3.4e38f},
+    {"atanhf", dsc_atanhf, atanh, -0.99999994f, 0.99999994f},
+    {"cbrtf", dsc_cbrtf, cbrt, -3.4e38f, 3.4e38f},
+    {"erff", dsc_erff, erf, -10.0f, 10.0f},
+    {"erfcf", dsc_erfcf, erfc, -10.0f, 9.19f},
+    {"exp10f", dsc_exp10f, exp10, -37.9f, 38.5f},
+    {"floorf", dsc_floorf, floor, -3.4e38f, 3.4e38f},
+    {"rintf", dsc_rintf, nearbyint, -3.4e38f, 3.4e38f},
 };
 
 static void run(const struct fn *s)

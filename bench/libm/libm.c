@@ -65,5 +65,22 @@ int main(void)
     FN("floorf", a[i] = frnd(-1000, 1000), bm_floorf(a[i]));
     FN("roundf", a[i] = frnd(-1000, 1000), bm_roundf(a[i]));
     FN("ldexpf", a[i] = frnd(-10, 10), bm_ldexpf(a[i], (int)(i - 16)));
+    FN("sincosf", a[i] = frnd(-10, 10), (bm_sincosf(a[i], &b[i], &out[i]), b[i] + out[i]));
+    FN("expm1f", a[i] = frnd(-2, 2), bm_expm1f(a[i]));
+    FN("log1pf", a[i] = frnd(-0.9f, 10), bm_log1pf(a[i]));
+    FN("sinhf", a[i] = frnd(-5, 5), bm_sinhf(a[i]));
+    FN("coshf", a[i] = frnd(-5, 5), bm_coshf(a[i]));
+    FN("asinhf", a[i] = frnd(-10, 10), bm_asinhf(a[i]));
+    FN("acoshf", a[i] = frnd(1, 10), bm_acoshf(a[i]));
+    FN("atanhf", a[i] = frnd(-0.99f, 0.99f), bm_atanhf(a[i]));
+    FN("cbrtf", a[i] = frnd(-1000, 1000), bm_cbrtf(a[i]));
+    FN("erff", a[i] = frnd(-3, 3), bm_erff(a[i]));
+    FN("erfcf", a[i] = frnd(-3, 9), bm_erfcf(a[i]));
+    FN("fmaf", (a[i] = frnd(-10, 10), b[i] = frnd(-10, 10)), bm_fmaf(a[i], b[i], 0.37f));
+    FN("exp10f", a[i] = frnd(-10, 10), bm_exp10f(a[i]));
+    FN("rintf", a[i] = frnd(-1000, 1000), bm_rintf(a[i]));
+    FN("remainderf", (a[i] = frnd(-100, 100), b[i] = frnd(0.5f, 10)), bm_remainderf(a[i], b[i]));
+    FN("modff", a[i] = frnd(-1000, 1000), bm_modff(a[i], &b[i]));
+    FN("nextafterf", (a[i] = frnd(-10, 10), b[i] = frnd(-10, 10)), bm_nextafterf(a[i], b[i]));
     return 0;
 }

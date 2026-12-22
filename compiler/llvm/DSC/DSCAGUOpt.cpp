@@ -17,8 +17,13 @@
 //     value (-> ADDA Rm,Rn, the value copied to an address register: a
 //     variable step, which MachineLICM then hoists), LSRR #1 of a
 //     byte address (-> LSRA) and constants (-> MOVE.L #,Rn).
-//   - If every definition in the web converts, its registers become AGU
-//     registers; other users get a copy back to an accumulator.
+//   - A definition that can't be done in the AGU (a pointer loaded from
+//     memory, as f->h in a loop over a struct's array) is an input of the
+//     web: its value is copied to an address register once, after its
+//     definition, and the web uses the copy. (Before, such a web stayed in
+//     the accumulators, and every access paid a copy.)
+//   - If every other definition in the web converts, its registers become
+//     AGU registers; other users get a copy back to an accumulator.
 //
 // Then accesses at offset 0 whose base is only otherwise used by an ADDA of
 // the access size (1 word, 2 for a long) become post-increment accesses,
@@ -77,8 +82,9 @@ private:
   // The constant of a MOV32ri with an immediate, if R is one.
   bool constantOf(Register R, int64_t &Imm) const;
   bool deadSR(const MachineInstr &MI) const;
-  bool collectWeb(Register Seed, SetVector<Register> &Web) const;
-  void convertWeb(const SetVector<Register> &Web);
+  bool collectWeb(Register Seed, SetVector<Register> &Web,
+                  SetVector<Register> &Inputs) const;
+  void convertWeb(const SetVector<Register> &Web, const SetVector<Register> &Inputs);
   bool moveWebs(MachineFunction &MF);
   bool postIncrement(MachineFunction &MF);
   bool hoistCopies(MachineFunction &MF, MachineLoopInfo &MLI);
@@ -112,9 +118,11 @@ bool DSCAGUOpt::deadSR(const MachineInstr &MI) const {
   return true;
 }
 
-// The web of accumulator registers that Seed's value flows from. False if
-// some definition can't be done in the AGU.
-bool DSCAGUOpt::collectWeb(Register Seed, SetVector<Register> &Web) const {
+// The web of accumulator registers that Seed's value flows from, and its
+// inputs: values whose definitions can't be done in the AGU (loads), copied
+// to the AGU once. False if the web can't move.
+bool DSCAGUOpt::collectWeb(Register Seed, SetVector<Register> &Web,
+                           SetVector<Register> &Inputs) const {
   SmallVector<Register, 8> Work{Seed};
   Web.insert(Seed);
   while (!Work.empty()) {
@@ -188,9 +196,17 @@ bool DSCAGUOpt::collectWeb(Register Seed, SetVector<Register> &Web) const {
     case DSC::MOV32ri:
       break;
     default:
-      return false;
+      // An input (not the seed itself: its copy is all there is to save).
+      if (R == Seed || Def->getNumDefs() != 1)
+        return false;
+      Inputs.insert(R);
+      break;
     }
   }
+  for (Register R : Inputs)
+    Web.remove(R);
+  if (Web.empty())
+    return false;
   // PHIs outside the web can't take an AGU value without a copy in the
   // predecessor; keep it simple and give up.
   for (Register R : Web)
@@ -200,7 +216,28 @@ bool DSCAGUOpt::collectWeb(Register Seed, SetVector<Register> &Web) const {
   return true;
 }
 
-void DSCAGUOpt::convertWeb(const SetVector<Register> &Web) {
+void DSCAGUOpt::convertWeb(const SetVector<Register> &Web,
+                           const SetVector<Register> &Inputs) {
+  // Inputs: one copy to the AGU after the definition; the web's
+  // instructions use it.
+  for (Register R : Inputs) {
+    MachineInstr *Def = MRI->getVRegDef(R);
+    MachineBasicBlock &MBB = *Def->getParent();
+    auto At = Def->isPHI() ? MBB.getFirstNonPHI() : std::next(Def->getIterator());
+    Register A = MRI->createVirtualRegister(&DSC::AGURegClass);
+    BuildMI(MBB, At, Def->getDebugLoc(), TII->get(TargetOpcode::COPY), A).addReg(R);
+    SmallVector<MachineOperand *, 4> InWeb;
+    for (MachineOperand &MO : MRI->use_nodbg_operands(R)) {
+      MachineInstr &U = *MO.getParent();
+      if (U.getNumOperands() > 0 && U.getOperand(0).isReg() && U.getOperand(0).isDef() &&
+          Web.count(U.getOperand(0).getReg()))
+        InWeb.push_back(&MO);
+    }
+    for (MachineOperand *MO : InWeb) {
+      MO->setReg(A);
+      MO->setIsKill(false);
+    }
+  }
   // Users outside the web (compares, data arithmetic) get a copy back.
   for (Register R : Web) {
     SmallVector<MachineOperand *, 4> Foreign;
@@ -311,12 +348,12 @@ bool DSCAGUOpt::moveWebs(MachineFunction &MF) {
   for (Register S : Seeds) {
     if (Done.count(S) || !isACC(S))
       continue;
-    SetVector<Register> Web;
-    bool OK = collectWeb(S, Web);
+    SetVector<Register> Web, Inputs;
+    bool OK = collectWeb(S, Web, Inputs);
     Done.insert(Web.begin(), Web.end());
     if (!OK)
       continue;
-    convertWeb(Web);
+    convertWeb(Web, Inputs);
     Changed = true;
   }
   return Changed;

@@ -50,16 +50,45 @@ float F(truncf)(float x)
     return fbits(u & ~(0x007fffffu >> e));
 }
 
+/* floorf, ceilf: the fraction bits cleared, the magnitude first moved up
+ * by them when rounding away from zero (a carry into the exponent is
+ * right) */
 float F(floorf)(float x)
 {
-    float t = F(truncf)(x);
-    return (x < 0.0f && t != x) ? t - 1.0f : t;
+    uint32_t u = bits(x);
+    int16_t e = (int16_t)((u >> 23) & 0xff) - 127;
+    if (e >= 23)
+        return x;                           /* integral, Inf, NaN */
+    if (e < 0) {
+        if ((u & 0x7fffffffu) == 0)
+            return x;                       /* +-0 */
+        return (u >> 31) ? -1.0f : 0.0f;
+    }
+    uint32_t m = 0x007fffffu >> e;
+    if ((u & m) == 0)
+        return x;
+    if (u >> 31)
+        u += m;
+    return fbits(u & ~m);
 }
 
 float F(ceilf)(float x)
 {
-    float t = F(truncf)(x);
-    return (x > 0.0f && t != x) ? t + 1.0f : t;
+    uint32_t u = bits(x);
+    int16_t e = (int16_t)((u >> 23) & 0xff) - 127;
+    if (e >= 23)
+        return x;
+    if (e < 0) {
+        if ((u & 0x7fffffffu) == 0)
+            return x;
+        return (u >> 31) ? -0.0f : 1.0f;
+    }
+    uint32_t m = 0x007fffffu >> e;
+    if ((u & m) == 0)
+        return x;
+    if (!(u >> 31))
+        u += m;
+    return fbits(u & ~m);
 }
 
 /* halfway cases away from zero */
@@ -218,6 +247,13 @@ float F(hypotf)(float x, float y)
     }
     if (b == 0.0f)
         return a;
+    /* No scaling while the squares can't overflow or underflow: scaling by
+     * a power of two is exact, so the bits are the same either way. */
+    if (a <= 1.0e18f && b >= 1.0e-18f) {
+        float s = b * b;
+        s = a * a + s;
+        return F(sqrtf)(s);
+    }
     uint32_t ua = bits(a);
     if ((ua >> 23) == 0xff)
         return a;                           /* Inf (or NaN) */
@@ -230,10 +266,15 @@ float F(hypotf)(float x, float y)
 }
 
 /* ---- sin, cos, tan --------------------------------------------------------- */
-/* Cephes sinf.c: octant j of x / (pi/4), reduced with pi/4 in three parts */
+/* Cephes sinf.c: octant j of x / (pi/4), reduced with pi/4 in four parts:
+ * DP1..DP3 have at most 11 significant bits, so their products with the
+ * octant (below 2^13) are exact; the four add up to pi/4 within 2^-64.
+ * (Cephes' three, the last a full float, lost up to 14 ulp near the zeros
+ * of sin and cos, where x - k pi/4 cancels.) */
 #define DP1 0.78515625f
 #define DP2 2.4187564849853515625e-4f
-#define DP3 3.77489497744594108e-8f
+#define DP3 3.7747668102383613586e-8f
+#define DP4 1.2816720341285448e-12f
 #define FOPI 1.27323954473516f              /* 4 / pi */
 
 static float sin_poly(float x, float z)
@@ -265,11 +306,15 @@ static int32_t reduce(float *xp)
         j += 1;
         y += 1.0f;
     }
+    if (j == 0)
+        return 0;                           /* |x| < pi/4: nothing to take off */
     float t = y * DP1;
     x = x - t;
     t = y * DP2;
     x = x - t;
     t = y * DP3;
+    x = x - t;
+    t = y * DP4;
     x = x - t;
     *xp = x;
     return j;
@@ -419,22 +464,60 @@ float F(atan2f)(float y, float x)
 {
     if (x != x || y != y)
         return x + y;
-    if (x == 0.0f) {
-        if (y == 0.0f)
+    float ax = F(fabsf)(x), ay = F(fabsf)(y), z;
+    if (ax == 0.0f) {
+        if (ay == 0.0f)
             return (bits(x) >> 31) ? F(copysignf)(PIF, y) : y;   /* +-0 or +-pi */
         return y > 0.0f ? PIO2F : -PIO2F;
     }
-    float z = F(atanf)(y / x);
-    if (x < 0.0f) {
-        if (y < 0.0f || (y == 0.0f && (bits(y) >> 31)))
-            z = z - PIF;
-        else
-            z = z + PIF;
+    if (ax > 1.0e38f || ay > 1.0e38f) {
+        if (ax == ay)
+            ax = ay = 1.0f;                 /* both Inf (or equal): pi / 4 */
+        else {
+            ax = 0.25f * ax;                /* ay + ax below can't overflow */
+            ay = 0.25f * ay;
+        }
     }
-    return z;
+    /* atanf's octants chosen on |y| and |x|: one division, not y / x and
+     * then atanf's own */
+    float a, b = 2.414213562373095f * ax, c = 0.4142135623730950f * ax;
+    if (ay > b) {
+        z = PIO2F;
+        a = -ax / ay;
+    } else if (ay > c) {
+        z = PIO4F;
+        float n = ay - ax, d = ay + ax;
+        a = n / d;
+    } else {
+        z = 0.0f;
+        a = ay / ax;
+    }
+    float zz = a * a;
+    float p = 8.05374449538e-2f * zz - 1.38776856032E-1f;
+    p = p * zz + 1.99777106478E-1f;
+    p = p * zz - 3.33329491539E-1f;
+    p = p * zz;
+    p = p * a + a;
+    z = z + p;
+    if (bits(x) >> 31)
+        z = PIF - z;
+    return (bits(y) >> 31) ? -z : z;
 }
 
 /* ---- exponential and logarithm ---------------------------------------------- */
+/* y 2^n for y in 0.5 .. 2, as ldexpf: below 2^-126 +-0 (no denormals,
+ * as the EFPU), overflow Inf */
+static float scale2(float y, int16_t n)
+{
+    uint32_t u = bits(y);
+    int16_t e = (int16_t)(u >> 23 & 0xff) + n;
+    if (e <= 0)
+        return fbits(u & 0x80000000u);
+    if (e >= 0xff)
+        return fbits((u & 0x80000000u) | 0x7f800000u);
+    return fbits(u + ((uint32_t)(int32_t)n << 23));
+}
+
 #define EXP_C1 0.693359375f
 #define EXP_C2 -2.12194440e-4f
 #define MAXLOGF 88.72283905206835f
@@ -442,17 +525,14 @@ float F(atan2f)(float y, float x)
 
 float F(expf)(float x)
 {
-    if (x != x)
-        return x;
-    if (x > MAXLOGF)
-        return fbits(0x7f800000u);          /* overflow: Inf */
+    if (!(x <= MAXLOGF))
+        return x != x ? x : fbits(0x7f800000u);     /* NaN; overflow: Inf */
     if (x < MINLOGF)
         return 0.0f;
-    /* x = n ln 2 + r, |r| <= ln 2 / 2 */
+    /* x = n ln 2 + r, |r| <= ln 2 / 2: n = t rounded, half away from 0 */
     float t = LOG2EF * x;
-    t = t + 0.5f;
-    float z = F(floorf)(t);
-    int16_t n = (int16_t)z;
+    int16_t n = (int16_t)(t + (t < 0.0f ? -0.5f : 0.5f));
+    float z = (float)n;
     t = z * EXP_C1;
     x = x - t;
     t = z * EXP_C2;
@@ -466,22 +546,18 @@ float F(expf)(float x)
     y = y * z;
     y = y + x;
     y = y + 1.0f;
-    return F(ldexpf)(y, n);
+    return scale2(y, n);
 }
 
 float F(exp2f)(float x)
 {
-    if (x != x)
-        return x;
-    if (x > 128.0f)
-        return fbits(0x7f800000u);
+    if (!(x <= 128.0f))
+        return x != x ? x : fbits(0x7f800000u);
     if (x < -126.0f)
         return 0.0f;
-    /* x = n + r, |r| <= 1/2 */
-    float t = x + 0.5f;
-    float z = F(floorf)(t);
-    int16_t n = (int16_t)z;
-    x = x - z;
+    /* x = n + r, |r| <= 1/2: n = x rounded, half away from 0 */
+    int16_t n = (int16_t)(x + (x < 0.0f ? -0.5f : 0.5f));
+    x = x - (float)n;
     float y = 1.535336188319500E-004f * x + 1.339887440266574E-003f;
     y = y * x + 9.618437357674640E-003f;
     y = y * x + 5.550332471162809E-002f;
@@ -489,15 +565,16 @@ float F(exp2f)(float x)
     y = y * x + 6.931472028550421E-001f;
     y = y * x;
     y = y + 1.0f;
-    return F(ldexpf)(y, n);
+    return scale2(y, n);
 }
 
 /* log(x) = e ln 2 + log(1 + f), the Cephes polynomial: f in *fp, the
  * polynomial part f^3 P(f) in *yp, f^2 in *zp; returns e */
 static int16_t log_core(float x, float *fp, float *yp, float *zp)
 {
-    int e;
-    x = F(frexpf)(x, &e);                   /* 0.5 <= x < 1 */
+    uint32_t u = bits(x);
+    int16_t e = (int16_t)(u >> 23) - 126;
+    x = fbits((u & 0x007fffffu) | 0x3f000000u);     /* 0.5 <= x < 1 */
     if (x < SQRTHF) {
         e -= 1;
         x = x + x;
@@ -536,10 +613,13 @@ static float log_special(float x, int16_t *done)
 
 float F(logf)(float x)
 {
-    int16_t done;
-    float s = log_special(x, &done), f, y, z;
-    if (done)
-        return s;
+    float f, y, z;
+    if (bits(x) - 0x00800000u >= 0x7f000000u) {     /* not positive normal finite */
+        int16_t done;
+        float s = log_special(x, &done);
+        if (done)
+            return s;
+    }
     float fe = (float)log_core(x, &f, &y, &z);
     float t = fe * EXP_C2;
     y = y + t;
@@ -552,10 +632,13 @@ float F(logf)(float x)
 
 float F(log2f)(float x)
 {
-    int16_t done;
-    float s = log_special(x, &done), f, y, z;
-    if (done)
-        return s;
+    float f, y, z;
+    if (bits(x) - 0x00800000u >= 0x7f000000u) {     /* not positive normal finite */
+        int16_t done;
+        float s = log_special(x, &done);
+        if (done)
+            return s;
+    }
     float fe = (float)log_core(x, &f, &y, &z);
     float t = 0.5f * z;
     y = y - t;
@@ -570,10 +653,13 @@ float F(log2f)(float x)
 
 float F(log10f)(float x)
 {
-    int16_t done;
-    float s = log_special(x, &done), f, y, z;
-    if (done)
-        return s;
+    float f, y, z;
+    if (bits(x) - 0x00800000u >= 0x7f000000u) {     /* not positive normal finite */
+        int16_t done;
+        float s = log_special(x, &done);
+        if (done)
+            return s;
+    }
     float fe = (float)log_core(x, &f, &y, &z);
     float t = 0.5f * z;
     y = y - t;
@@ -991,4 +1077,412 @@ float F(powf)(float x, float y)
 #else
     return F(__powf_d)(x, y);
 #endif
+}
+
+/* ---- C99 / GNU additions ------------------------------------------------- */
+void F(sincosf)(float x, float *sp, float *cp)
+{
+    int16_t ss = 1, cs = 1;
+    if (x < 0.0f) {
+        x = -x;
+        ss = -1;
+    }
+    int32_t j = reduce(&x);
+    j &= 7;
+    if (j > 3) {
+        ss = -ss;
+        cs = -cs;
+        j -= 4;
+    }
+    if (j > 1)
+        cs = -cs;
+    float z = x * x;
+    float sv = sin_poly(x, z), cv = cos_poly(z);
+    float s = (j == 1 || j == 2) ? cv : sv;
+    float c = (j == 1 || j == 2) ? sv : cv;
+    *sp = ss < 0 ? -s : s;
+    *cp = cs < 0 ? -c : c;
+}
+
+static float expm1_poly(float x)
+{
+    /* Taylor to x^9 (|x| < 0.7: the x^10 term is below 1e-8 relative) */
+    float p = 2.7557319e-6f;
+    p = p * x + 2.4801587e-5f;
+    p = p * x + 1.9841270e-4f;
+    p = p * x + 1.3888889e-3f;
+    p = p * x + 8.3333333e-3f;
+    p = p * x + 4.1666667e-2f;
+    p = p * x + 1.6666667e-1f;
+    p = p * x + 0.5f;
+    float z = x * x;
+    p = p * z;
+    return p + x;
+}
+
+float F(expm1f)(float x)
+{
+    if (!(x < 88.0f))
+        return F(expf)(x);                  /* NaN, overflow */
+    if (x < -17.0f)
+        return -1.0f;
+    if (F(fabsf)(x) < 0.7f)
+        return expm1_poly(x);
+    /* x = n ln 2 + r (n != 0: |x| >= 0.7); e^x - 1 = 2^n expm1(r) + (2^n - 1),
+     * both terms of one sign (r and n have the same sign past 0.7) */
+    float t = LOG2EF * x;
+    int16_t n = (int16_t)(t + (t < 0.0f ? -0.5f : 0.5f));
+    float z = (float)n;
+    t = z * EXP_C1;
+    x = x - t;
+    t = z * EXP_C2;
+    x = x - t;
+    float e = expm1_poly(x);
+    float p = scale2(1.0f, n);
+    float c = p - 1.0f;
+    return p * e + c;
+}
+
+float F(log1pf)(float x)
+{
+    /* Kahan: u = 1 + x rounded; ln u x / (u - 1) */
+    float u = 1.0f + x;
+    if (u == 1.0f)
+        return x;
+    if (!(u > 0.0f) || u > 16777216.0f)
+        return F(logf)(u);                  /* 1 + x rounds by < 2^-24 of the log */
+    float d = u - 1.0f;
+    float t = x / d;                        /* first: log(u) x overflows near 3e38 */
+    return F(logf)(u) * t;
+}
+
+float F(sinhf)(float x)
+{
+    float a = F(fabsf)(x), y;
+    if (a < 1.0f) {
+        float e = F(expm1f)(a);
+        /* (e + e / (e + 1)) / 2 */
+        float d = e + 1.0f;
+        float t = e / d;
+        y = e + t;
+        y = 0.5f * y;
+    } else if (a < 88.0f) {
+        float e = F(expf)(a);
+        float r = 1.0f / e;
+        y = e - r;
+        y = 0.5f * y;
+    } else {
+        /* e^a / 2 as (e^(a/2) / 2) e^(a/2): no overflow below 89.4, and a/2 is
+         * exact (e^(a - ln 2) lost 2^-17 to the subtraction near 88: 23 ulp) */
+        float h = F(expf)(0.5f * a);
+        float t = 0.5f * h;
+        y = t * h;
+    }
+    return x < 0.0f ? -y : y;
+}
+
+float F(coshf)(float x)
+{
+    float a = F(fabsf)(x);
+    if (a < 88.0f) {
+        float e = F(expf)(a);
+        float r = 1.0f / e;
+        float y = e + r;
+        return 0.5f * y;
+    }
+    float h = F(expf)(0.5f * a);            /* as sinhf */
+    float t = 0.5f * h;
+    return t * h;
+}
+
+float F(asinhf)(float x)
+{
+    float a = F(fabsf)(x), y;
+    if (a > 1.0e10f)
+        y = F(logf)(a) + 0.693147180559945f;
+    else {
+        /* log1p(a + a^2 / (1 + sqrt(1 + a^2))) */
+        float a2 = a * a;
+        float t = F(sqrtf)(a2 + 1.0f);
+        t = t + 1.0f;
+        t = a2 / t;
+        y = F(log1pf)(a + t);
+    }
+    return x < 0.0f ? -y : y;
+}
+
+float F(acoshf)(float x)
+{
+    if (x < 1.0f)
+        return fbits(0x7fc00000u);
+    if (x > 1.0e10f)
+        return F(logf)(x) + 0.693147180559945f;
+    /* log1p((x - 1) + sqrt((x - 1)(x + 1))) */
+    float m = x - 1.0f;
+    float p = x + 1.0f;
+    float s = F(sqrtf)(m * p);
+    return F(log1pf)(m + s);
+}
+
+float F(atanhf)(float x)
+{
+    float a = F(fabsf)(x);
+    if (a >= 1.0f)
+        return a == 1.0f ? fbits((bits(x) & 0x80000000u) | 0x7f800000u) : fbits(0x7fc00000u);
+    /* 0.5 log1p(2 a / (1 - a)) */
+    float d = 1.0f - a;
+    float t = a + a;
+    t = t / d;
+    float y = 0.5f * F(log1pf)(t);
+    return x < 0.0f ? -y : y;
+}
+
+float F(cbrtf)(float x)
+{
+    uint32_t u = bits(x);
+    uint32_t s = u & 0x80000000u, a = u & 0x7fffffffu;
+    if (a == 0 || a >= 0x7f800000u)
+        return x;                           /* +-0, Inf, NaN */
+    float c = fbits(a), sc = 1.0f;
+    if (a < 0x00800000u) {
+        c = c * 16777216.0f;                /* a denormal (not on the EF): scaled by 2^24 */
+        sc = 0.00390625f;                   /* and its root by 2^-8 */
+        a = bits(c);
+    }
+    /* an exponent third as the first guess, then Halley's
+     * y (2 c + y^3) / (c + 2 y^3), three steps */
+    float y = fbits(a / 3u + 0x2a514067u);
+    for (int16_t k = 0; k < 3; k++) {
+        float y3 = y * y;
+        y3 = y3 * y;
+        float n = c + c;
+        n = n + y3;
+        float d = y3 + y3;
+        d = d + c;
+        n = n / d;                          /* first: y n underflows near 1e-30 */
+        y = y * n;
+    }
+    y = y * sc;                             /* exact */
+    return fbits(bits(y) | s);
+}
+
+static float erf_series(float x)
+{
+    /* 2 / sqrt(pi) (x - x^3 / 3 + x^5 / 10 - x^7 / 42 + x^9 / 216 - x^11 / 1320), |x| < 0.5 */
+    float z = x * x;
+    float p = -7.5757576e-4f;
+    p = p * z + 4.6296296e-3f;
+    p = p * z - 2.3809524e-2f;
+    p = p * z + 0.1f;
+    p = p * z - 0.33333333f;
+    p = p * z;
+    p = p * x + x;
+    return 1.1283791671f * p;
+}
+
+float F(erfcf)(float x)
+{
+    /* Chebyshev-fitted erfc (fractional error below 1.2e-7):
+     * t = 1 / (1 + z / 2), z = |x|, erfc = t exp(-z^2 - 1.26551223 + t P(t)) */
+    float z = F(fabsf)(x);
+    if (z < 0.5f)
+        return 1.0f - erf_series(x);
+    float t = 0.5f * z;
+    t = t + 1.0f;
+    t = 1.0f / t;
+    float p = 0.17087277f;
+    p = p * t - 0.82215223f;
+    p = p * t + 1.48851587f;
+    p = p * t - 1.13520398f;
+    p = p * t + 0.27886807f;
+    p = p * t - 0.18628806f;
+    p = p * t + 0.09678418f;
+    p = p * t + 0.37409196f;
+    p = p * t + 1.00002368f;
+    p = p * t - 1.26551223f;
+    float r;
+    if (z < 1.5f) {
+        float zz = z * z;
+        p = p - zz;
+        r = t * F(expf)(p);
+    } else {
+        /* e^-z^2 = e^-s^2 e^((s - z)(s + z)), s = z cut to 12 bits: s^2 is
+         * exact (the rounding of z^2, up to 2^-17 absolute near 9, would
+         * cost 100 ulp through the exponential) */
+        float sz = fbits(bits(z) & 0xfffff000u);
+        float dm = sz - z, dp = sz + z;
+        p = dm * dp + p;
+        r = t * F(expf)(p);
+        float s2 = sz * sz;
+        r = r * F(expf)(-s2);
+    }
+    return x >= 0.0f ? r : 2.0f - r;
+}
+
+float F(erff)(float x)
+{
+    float a = F(fabsf)(x);
+    if (a < 0.5f)
+        return erf_series(x);
+    float r = 1.0f - F(erfcf)(a);
+    return x < 0.0f ? -r : r;
+}
+
+float F(fmaf)(float x, float y, float z)
+{
+    /* the product of two floats is exact in double (48 bits); the sum
+     * rounds once in double, then to float */
+    double p = (double)x * (double)y;
+    return (float)(p + (double)z);
+}
+
+#define L10H 2.302734375f               /* ln 10 to 12 bits */
+#define L10L -1.4928200595e-4f
+
+float F(exp10f)(float x)
+{
+    if (!(x <= 38.6f))
+        return x != x ? x : fbits(0x7f800000u);
+    if (x < -45.0f)
+        return 0.0f;
+    /* x ln 10 = yh + yl: x and ln 10 split to 12 bits, xh L10H exact (the
+     * product's rounding, up to 2^-18 at 88, would cost 30 ulp) */
+    float xh = fbits(bits(x) & 0xfffff000u);
+    float xl = x - xh;
+    float yh = xh * L10H;
+    float yl = xl * L10H;
+    yl = x * L10L + yl;
+    float t = LOG2EF * yh;
+    int16_t n = (int16_t)(t + (t < 0.0f ? -0.5f : 0.5f));
+    float z = (float)n;
+    t = z * EXP_C1;
+    x = yh - t;
+    t = z * EXP_C2;
+    x = x - t;
+    x = x + yl;
+    z = x * x;
+    float y = 1.9875691500E-4f * x + 1.3981999507E-3f;
+    y = y * x + 8.3334519073E-3f;
+    y = y * x + 4.1665795894E-2f;
+    y = y * x + 1.6666665459E-1f;
+    y = y * x + 5.0000001201E-1f;
+    y = y * z;
+    y = y + x;
+    y = y + 1.0f;
+    return scale2(y, n);
+}
+
+float F(rintf)(float x)
+{
+    /* half to even: below 2^23 adding and subtracting 2^23 rounds (to
+     * nearest even, as every target's float adds do) */
+    float a = F(fabsf)(x);
+    if (!(a < 8388608.0f))
+        return x;
+    float t = a + 8388608.0f;
+    t = t - 8388608.0f;
+    return fbits(bits(t) | (bits(x) & 0x80000000u));
+}
+
+float F(nearbyintf)(float x)
+{
+    return F(rintf)(x);
+}
+
+long F(lrintf)(float x)
+{
+    return (long)F(rintf)(x);
+}
+
+long F(lroundf)(float x)
+{
+    return (long)F(roundf)(x);
+}
+
+float F(modff)(float x, float *ip)
+{
+    float t = F(truncf)(x);
+    *ip = t;
+    if ((bits(x) & 0x7f800000u) == 0x7f800000u)
+        return (bits(x) & 0x7fffffu) ? x : fbits(bits(x) & 0x80000000u);     /* NaN; Inf: +-0 */
+    float f = x - t;
+    return fbits(bits(f) | (bits(x) & 0x80000000u));      /* the sign of x, also for 0 */
+}
+
+float F(scalbnf)(float x, int n)
+{
+    return F(ldexpf)(x, n);
+}
+
+int F(ilogbf)(float x)
+{
+    uint32_t u = bits(x) & 0x7fffffffu;
+    if (u == 0)
+        return -32768;                      /* FP_ILOGB0 (int is 16 bits here) */
+    if (u >= 0x7f800000u)
+        return 32767;                       /* Inf, NaN */
+    if (u < 0x00800000u)
+        return -127;                        /* denormal: as below the normal range */
+    return (int)(u >> 23) - 127;
+}
+
+float F(logbf)(float x)
+{
+    uint32_t u = bits(x) & 0x7fffffffu;
+    if (u == 0)
+        return fbits(0xff800000u);          /* -Inf */
+    if (u >= 0x7f800000u)
+        return fbits(u);                    /* Inf, NaN */
+    return (float)((int16_t)(u >> 23) - 127);
+}
+
+float F(nextafterf)(float x, float y)
+{
+    if (x != x || y != y)
+        return x + y;
+    if (x == y)
+        return y;
+    uint32_t u = bits(x);
+    if ((u & 0x7fffffffu) == 0)
+        return fbits((bits(y) & 0x80000000u) | 1u);     /* the smallest denormal toward y */
+    if ((x < y) == !(u >> 31))
+        u++;
+    else
+        u--;
+    return fbits(u);
+}
+
+float F(fdimf)(float x, float y)
+{
+    if (x != x || y != y)
+        return x + y;
+    return x > y ? x - y : 0.0f;
+}
+
+float F(remainderf)(float x, float y)
+{
+    /* x - n y, n = x / y rounded to even: r = fmod(|x|, 2|y|) in [0, 2|y|)
+     * gives the parity of the truncated quotient; the subtractions are
+     * exact (Sterbenz) */
+    if (x != x || y != y)
+        return x + y;
+    float ay = F(fabsf)(y);
+    if (ay == 0.0f || (bits(x) & 0x7f800000u) == 0x7f800000u)
+        return fbits(0x7fc00000u);
+    float ax = F(fabsf)(x), r;
+    int16_t odd = 0;
+    if (ay < 1.0e38f)
+        r = F(fmodf)(ax, ay + ay);
+    else
+        r = ax;                             /* |x| < 2|y| already */
+    if (r >= ay) {
+        r = r - ay;
+        odd = 1;
+    }
+    float h = 0.5f * ay;
+    if (r > h || (r == h && odd))
+        r = r - ay;
+    if (r == 0.0f)
+        r = 0.0f;
+    return x < 0.0f ? -r : r;
 }

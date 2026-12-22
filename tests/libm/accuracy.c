@@ -3,6 +3,7 @@
  * ulp of the exact value (glibc in double) over their main ranges.
  * Prints the worst error per function; exits 1 if a bound is exceeded.
  * Build: gcc -O2 -ffp-contract=off accuracy.c -lm (tests/test_libm.py). */
+#define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -82,10 +83,10 @@ int main(void)
     if (bad)
         fails++;
 
-    CHECK1("sinf", dsc_sinf, sin, -100.0f, 100.0f, 2.5);
-    CHECK1("sinf", dsc_sinf, sin, -1000.0f, 1000.0f, 3.5);
-    CHECK1("sinf", dsc_sinf, sin, -4096.0f, 4096.0f, 5.0);
-    CHECK1("cosf", dsc_cosf, cos, -1000.0f, 1000.0f, 3.5);
+    CHECK1("sinf", dsc_sinf, sin, -100.0f, 100.0f, 2.0);
+    CHECK1("sinf", dsc_sinf, sin, -1000.0f, 1000.0f, 2.0);
+    CHECK1("sinf", dsc_sinf, sin, -4096.0f, 4096.0f, 2.0);
+    CHECK1("cosf", dsc_cosf, cos, -1000.0f, 1000.0f, 2.0);
     CHECK1("sinf", dsc_sinf, sin, -3.2f, 3.2f, 2.5);
     CHECK1("tanf", dsc_tanf, tan, -1.5f, 1.5f, 3.0);
     CHECK1("asinf", dsc_asinf, asin, -1.0f, 1.0f, 2.5);
@@ -98,6 +99,49 @@ int main(void)
     CHECK1("log2f", dsc_log2f, log2, 1e-30f, 1e30f, 2.5);
     CHECK1("log10f", dsc_log10f, log10, 1e-30f, 1e30f, 2.5);
     CHECK1("tanhf", dsc_tanhf, tanh, -10.0f, 10.0f, 3.0);
+    /* the C99 / GNU additions (bounds as in include/dsc_math.h) */
+    CHECK1("expm1f", dsc_expm1f, expm1, -17.0f, 88.0f, 2.0);
+    CHECK1("expm1f", dsc_expm1f, expm1, -1.0f, 1.0f, 2.0);
+    CHECK1("log1pf", dsc_log1pf, log1p, -0.999f, 1e6f, 2.5);
+    CHECK1("log1pf", dsc_log1pf, log1p, -0.01f, 0.01f, 2.5);
+    CHECK1("sinhf", dsc_sinhf, sinh, -88.0f, 88.0f, 2.5);
+    CHECK1("sinhf", dsc_sinhf, sinh, -1.0f, 1.0f, 2.5);
+    CHECK1("coshf", dsc_coshf, cosh, -88.0f, 88.0f, 2.0);
+    CHECK1("asinhf", dsc_asinhf, asinh, -1e6f, 1e6f, 3.5);
+    CHECK1("asinhf", dsc_asinhf, asinh, -1.0f, 1.0f, 3.5);
+    CHECK1("acoshf", dsc_acoshf, acosh, 1.0f, 1e6f, 3.5);
+    CHECK1("acoshf", dsc_acoshf, acosh, 1.0f, 2.0f, 3.6);
+    CHECK1("atanhf", dsc_atanhf, atanh, -0.999f, 0.999f, 3.6);
+    CHECK1("cbrtf", dsc_cbrtf, cbrt, -1e30f, 1e30f, 3.0);
+    CHECK1("cbrtf", dsc_cbrtf, cbrt, -2.0f, 2.0f, 3.0);
+    CHECK1("erff", dsc_erff, erf, -4.0f, 4.0f, 4.0);
+    CHECK1("erfcf", dsc_erfcf, erfc, -4.0f, 9.0f, 8.0);
+    CHECK1("exp10f", dsc_exp10f, exp10, -37.0f, 38.0f, 1.5);
+    {
+        /* exact ones: glibc's bits (fmaf: one rounding, as glibc's) */
+        long bad2 = 0;
+        rs = 7;
+        for (int i = 0; i < 400000; i++) {
+            float x = urand(-1e4f, 1e4f), y = urand(-50.0f, 50.0f), z = urand(-1e5f, 1e5f), ip, ip2;
+            if (i & 1)
+                x = (float)(int)x + 0.5f;       /* halfway cases */
+            float s, c;
+            dsc_sincosf(x, &s, &c);
+            bad2 += ub(dsc_rintf(x)) != ub(rintf(x)) || dsc_lrintf(x) != lrintf(x) ||
+                    dsc_lroundf(x) != lroundf(x) || ub(dsc_fmaf(x, y, z)) != ub(fmaf(x, y, z)) ||
+                    ub(dsc_modff(x, &ip)) != ub(modff(x, &ip2)) || ub(ip) != ub(ip2) ||
+                    ub(dsc_nextafterf(x, y)) != ub(nextafterf(x, y)) ||
+                    ub(dsc_fdimf(x, y)) != ub(fdimf(x, y)) || ub(dsc_logbf(x)) != ub(logbf(x)) ||
+                    (x != 0 && dsc_ilogbf(x) != ilogbf(x)) || ub(dsc_scalbnf(x, i % 30 - 15)) != ub(scalbnf(x, i % 30 - 15)) ||
+                    ub(s) != ub(dsc_sinf(x)) || ub(c) != ub(dsc_cosf(x));
+            if (y != 0)
+                bad2 += ub(dsc_remainderf(x, y)) != ub(remainderf(x, y));
+        }
+        printf("exact additions (rint lrint lround fma modf nextafter fdim logb ilogb scalbn remainder, "
+               "sincos = sin, cos): %ld differences\n", bad2);
+        if (bad2)
+            fails++;
+    }
     {
         double w = 0;
         for (int i = 0; i < 200000; i++) {

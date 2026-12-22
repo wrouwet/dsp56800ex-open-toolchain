@@ -327,8 +327,13 @@ README.md has the cycle counts):
 - **DSCAGUOpt** (machine SSA): webs of pointer values (PHIs, copies,
   additions of a constant, LSRR #1, constants) that end up in address
   registers move to the AGU class, so the arithmetic becomes ADDA and the
-  copies go. Then an access at offset 0 whose base is otherwise only
-  incremented by the access size becomes `X:(Rn)+`.
+  copies go. A definition that can't be done in the AGU (a pointer loaded
+  from memory, as `f->h` for a loop over a struct's array) is an input:
+  copied to an address register once, after its definition (2026-12-21;
+  before, the whole web stayed in accumulators and every access paid a
+  copy: an EF FIR's inner loop went from 7 instructions to 3). Then an
+  access at offset 0 whose base is otherwise only incremented by the
+  access size becomes `X:(Rn)+`.
 - **IMPY.L / IMAC.L**: `mul (sext i16), (sext i16)` and its sum into an
   accumulator are single instructions. Every pair of FF1 registers encodes
   (manual, table A-8).
@@ -406,7 +411,10 @@ makes f32 a legal type in the FPR class:
   equal for EQ, Z = not greater for GT, N = less for LT), then the usual
   branch or Tcc on EQ/NE/LT/GE. Ordered and unordered predicates are the
   same: EFPU results are never NaN, and NaN patterns compare as numbers.
-  A float select is a select of the bit patterns, except clamps against
+  A float select is a branch diamond on the F registers (SelectF32, the
+  custom inserter of Select16/32: a Bcc and an FSFLD; 2026-12-21; before,
+  the bit patterns went through a Tcc on A and B, which saved and
+  restored both accumulators when they were live), except clamps against
   a constant other than +-0 (`x > c ? c : x`, and a nested
   `x > hi ? hi : x < lo ? lo : x` with lo <= hi), which become FSMIN /
   FSMAX: equal nonzero values have equal bits, so the result is the
