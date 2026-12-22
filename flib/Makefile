@@ -18,10 +18,10 @@ INC     := -Iinclude -I../board
 CC      := $(LLVM)/clang --target=dsc -mcpu=$(CPU) -O2 -g -ffreestanding -fno-builtin -I$(TOOLCHAIN)/include $(INC)
 AS      := $(PYTHON) $(TOOLCHAIN)/tools/dsc-as --cpu=$(CPU)
 CSRC    := $(wildcard src/c/*.c)
-HDRS    := include/flib.h
+HDRS    := $(wildcard include/*.h)
 B       := build/$(CPU)
 # the EFPU assembly exists for the 56800EF only
-ASRC    := $(if $(filter 56800ef,$(CPU)),src/asm/flib_ef.asm)
+ASRC    := $(if $(filter 56800ef,$(CPU)),$(wildcard src/asm/*_ef.asm))
 TFLAGS  := $(if $(ASRC),,-DC_ONLY)
 
 all: $(B)/board_test.bin
@@ -56,11 +56,15 @@ host-test: build/host_test build/board_test_host
 	build/host_test
 	build/board_test_host | tail -1
 
-sim-test: $(B)/board_test.bin build/board_test_host
+# the asm's calling convention: frames, callee-saved registers
+asm-check:
+	$(PYTHON) ../tools/asm_abi_check.py $(ASRC)
+
+sim-test: asm-check $(B)/board_test.bin build/board_test_host
 	$(PYTHON) ../tools/sim_run.py $(TOOLCHAIN) $(B)/board_test.bin $(B)/board_test.lst \
 	    $$(build/board_test_host | sed -n 's/^checksum //p') --cpu=$(CPU)
 
-board-test: $(B)/board_test.bin build/board_test_host
+board-test: asm-check $(B)/board_test.bin build/board_test_host
 	@test $(CPU) = 56800ex || { echo "board-test: the board is a 56800EX (make CPU=56800ex board-test)"; exit 1; }
 	$(PYTHON) ../tools/board_run.py $(TOOLCHAIN) $(B)/board_test.bin $(B)/board_test.lst \
 	    $$(build/board_test_host | sed -n 's/^checksum //p')
@@ -71,4 +75,4 @@ build $(B):
 clean:
 	rm -rf build
 
-.PHONY: all host-test sim-test board-test clean
+.PHONY: all host-test sim-test board-test clean asm-check

@@ -329,4 +329,15 @@ typedef struct {
 } pc_avp_f32_t;
 float pc_avp_f32(pc_avp_f32_t *a, float io);
 
+#include "flib_vector.h"
+#include "flib_filter.h"
+#include "flib_fastmath.h"
+#include "flib_transform.h"
+#include "flib_matrix.h"
+#include "flib_util.h"
+#include "flib_ctrl.h"
+#include "flib_motor.h"
+#include "flib_power.h"
+#include "flib_misc.h"
+#include "flib_design.h"
 #endif
