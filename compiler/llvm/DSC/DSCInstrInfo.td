@@ -773,7 +773,7 @@ def IMACL : DSCInst<(outs ACCf:$d), (ins ACCf:$acc, DR16:$a, DR16:$b),
 }
 
 // Hardware loops (DSCHWLoops). DOSETUP at the end of the preheader holds
-// the trip count; DOEND ends the single-block loop body in place of the
+// the trip count; DOEND ends the loop body (its latch) in place of the
 // counter's compare and branch. After block placement, DSCHWLoops emits
 // DO count,END right before the body and removes both pseudos. DO loads LC
 // itself, so an interrupt can't come between loading LC and starting the
@@ -787,6 +787,10 @@ def DOr : DSCInst<(outs), (ins DR16:$cnt, brtarget:$end), "do\t$cnt,$end", []>;
 let isBranch = 1, isTerminator = 1, hasSideEffects = 1, isNotDuplicable = 1,
     isPseudo = 1 in
 def DOEND : DSCInst<(outs), (ins brtarget:$top), "#DOEND", []>;
+// The first block of a hardware loop of several blocks: keeps the block
+// from being tail-duplicated (a second entry); DSCHWLoopsFinal removes it.
+let hasSideEffects = 1, isNotDuplicable = 1, isPseudo = 1 in
+def DOTOP : DSCInst<(outs), (ins), "#DOTOP", []>;
 
 // Reduction loops as REP + fractional MAC with a dual parallel read (one
 // cycle per product), formed by DSCHWLoopsFinal after register allocation:

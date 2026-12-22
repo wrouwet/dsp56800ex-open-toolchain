@@ -128,6 +128,24 @@ class TestEFPUCodegen(unittest.TestCase):
             self.assertIn("do", ops, cpu)
             self.assertNotIn("bcc", ops, cpu)
 
+    def test_counted_from_one_do_loop(self):
+        # `for (i = 1; i < n; i++)`: a down-counter from n - 1, still a DO
+        # loop on both cores
+        for cpu, ty in (("56800ef", "float"), ("56800ex", "short")):
+            ops = compile_c(f"void f({ty} *z, const {ty} *x, short n) {{ for (short i = 1; i < n; i++) z[i] = x[i - 1]; }}", cpu)
+            self.assertIn("do", ops, cpu)
+
+    def test_select_from_data_register(self):
+        # EX argmax: the integer selects save nothing on the stack (Tcc
+        # X0,A takes the loaded value; a free accumulator for the index)
+        src = """short f(const short *x, short n, short *idx) { short m = x[0]; short k = 0;
+            for (short i = 1; i < n; i++) if (x[i] > m) { m = x[i]; k = i; }
+            *idx = k; return m; }"""
+        ops = compile_c(src, "56800ex")
+        body = ops[ops.index("do"):ops.index("add.w")]
+        self.assertEqual(body.count("tgt"), 2)
+        self.assertNotIn("move.l", body)
+
     def test_loaded_pointer_post_increment(self):
         # pointers loaded from a struct feed the AGU once (DSCAGUOpt
         # inputs): the dot loop's loads are X:(Rn)+, no accumulator copies

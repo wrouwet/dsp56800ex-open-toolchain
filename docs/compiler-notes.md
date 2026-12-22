@@ -340,7 +340,8 @@ README.md has the cycle counts):
 - **DSCHWLoops**: an innermost single-block loop without calls, whose
   counter has a computable trip count (a constant, a sign-extended
   16-bit bound with init 0 and step 2^k, or a down-counter from a sign- or
-  zero-extended 16-bit n tested for zero after each decrement, the shape
+  zero-extended 16-bit n, or n - c for `for (i = c; i < n; i++)`, tested
+  for zero after each decrement, the shape
   loop strength reduction gives `for (i = 0; i < n; i++)`, or a
   down-counter from n + c tested unsigned >= K after each decrement, the
   shape of `for (j = m - 1; j > 0; j--)`, whose count max(n + c - K + 1, 1)
@@ -353,6 +354,12 @@ README.md has the cycle counts):
   between loading the count and starting the loop. Only innermost loops
   without calls: DO loops nest two deep in hardware, so a function never
   has more than one active and an interrupt handler adds at most one more.
+  Loops of several blocks (branches inside the body) can become DO loops
+  too with `-mllvm -dsc-hwloop-multiblock`: a DOTOP marker keeps the
+  header from being tail-duplicated, and the final pass lays the body out
+  header first and latch last with at least two instructions in the
+  latch. Off by default: on the chip such loops lost iterations or hung
+  (docs/hardware-findings.md 14), though the simulator runs them right.
 
 A loop of exactly two post-increment word loads and an IMAC.L of the two
 values goes one step further, after register allocation: a preload, then

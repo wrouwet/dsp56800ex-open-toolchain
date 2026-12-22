@@ -214,12 +214,18 @@ void DSCInstrInfo::expandSelect(MachineInstr &MI) const {
   Live.addLiveOuts(MBB);
   for (auto I = MBB.rbegin(); &*I != &MI; ++I)
     Live.stepBackward(*I);
-  // The scratch accumulators: SD takes the false value, ST the true one.
-  Register SD = DA ? DA : (TA == DSC::A10 ? DSC::B10 : DSC::A10);
-  Register ST = TA && TA != SD ? TA : (SD == DSC::A10 ? DSC::B10 : DSC::A10);
+  // The scratch accumulators: SD takes the false value, ST the true one
+  // (none for a 16-bit true value in X0, Y0 or Y1: Tcc DD,F). A free one
+  // first (no save around the select).
+  auto Free = [&](Register R) { return R != TA && Live.available(MRI, R); };
+  Register SD = DA ? DA
+                : TA ? (TA == DSC::A10 ? DSC::B10 : DSC::A10)
+                : Free(DSC::A10) || !Free(DSC::B10) ? DSC::A10 : DSC::B10;
+  Register ST = TIsDD ? Register()
+                : TA && TA != SD ? TA : (SD == DSC::A10 ? DSC::B10 : DSC::A10);
   SmallVector<Register, 2> Saved;
   for (Register S : {SD, ST})
-    if (S != DA && S != TA && !Live.available(MRI, S))
+    if (S && S != DA && S != TA && !Live.available(MRI, S))
       Saved.push_back(S);
   if (!Saved.empty()) {
     BuildMI(MBB, MI, DL, get(DSC::ADDSPi)).addImm(2 * Saved.size());
@@ -234,9 +240,15 @@ void DSCInstrInfo::expandSelect(MachineInstr &MI) const {
     else
       copyPhysReg(MBB, MI, DL, Dst == DSC::A10 ? DSC::A1 : DSC::B1, Src, false);
   };
-  Move(ST, T);
-  Move(SD, D);
-  BuildMI(MBB, MI, DL, get(DSC::TCC32), SD).addReg(ST).addReg(SD).addImm(CC);
+  if (TIsDD) {
+    Move(SD, D);
+    Register SD16 = SD == DSC::A10 ? DSC::A1 : DSC::B1;
+    BuildMI(MBB, MI, DL, get(DSC::TCC16), SD16).addReg(T).addReg(SD16).addImm(CC);
+  } else {
+    Move(ST, T);
+    Move(SD, D);
+    BuildMI(MBB, MI, DL, get(DSC::TCC32), SD).addReg(ST).addReg(SD).addImm(CC);
+  }
   if (AccOf(D) != SD)
     copyPhysReg(MBB, MI, DL, D, Wide ? SD : (SD == DSC::A10 ? DSC::A1 : DSC::B1), false);
   if (!Saved.empty()) {

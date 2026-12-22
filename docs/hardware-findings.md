@@ -246,3 +246,41 @@ simulator; at -O2 the same code happened to work at a different address).
 The manual says nothing about it. `dsc-as` keeps two instructions between
 a conditional branch and a DO (`tools/isa/hazards.py`: 2 NOPs right
 after, 1 with one instruction between).
+
+## 14. Branches inside a DO loop: lost iterations and hangs
+
+DO loops whose body contains a **taken branch** misbehave on the
+MC56F83789, though the core manual allows branches inside a DO body (it
+only forbids BRA / BRAD at LA and LA - 1) and the simulator runs them
+right. Found when DSCHWLoops made DO loops of loops with an `if` inside
+(`-mllvm -dsc-hwloop-multiblock`): tests/c/t_hwmulti.c lost iterations in
+a clamp loop (its branches landed at LA - 3 and LA - 1) and t_huffman hung.
+
+tools/experiments/dobranch (t_dobranch.c / .asm, run with tests/c/run.py
+from that directory's files copied into tests/c) counts the iterations of
+one-word-instruction loops whose conditional branch skips three NOPs to a
+target at LA - k, taken every iteration or every other one. In one image
+(counts 5, 3, 8):
+
+| Target | Taken every iteration | Taken every other iteration |
+|---|---|---|
+| LA | 3, 2, 4 | 2, 2, 2 |
+| LA - 1 | right | 4, 2, 6 |
+| LA - 2 .. LA - 4 | right | right (LA - 2) |
+
+With more variants in the image, or the same variant alone at other
+addresses (other functions before it replaced by `rts`), runs ended in an
+unexpected interrupt (the core at `unexpected_irq`, presumably a hardware
+stack error after loop state went wrong), at points that moved with the
+addresses: a variant that passed alone once failed in a later image with
+only the padding before it changed. No safe rule came out of it, so:
+
+- the compiler makes DO loops of single-block loops only (multi-block is
+  behind `-dsc-hwloop-multiblock`, off);
+- hand-written assembly keeps branches out of DO bodies: a loop with
+  branches counts in software (`dec.w`, `bne`); flib's EFPU assembly was
+  changed so (the 56800EF has the same looping hardware, presumably).
+
+Loops without branches inside, nested DO and REP, and DO loops left by
+their natural end are not affected (the C suite, the libraries and the
+benchmarks use thousands of them).
