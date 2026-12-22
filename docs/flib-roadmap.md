@@ -45,7 +45,8 @@ Sources surveyed (function sets, not code):
   cascade (asm), RBJ biquad designs (LPF HPF BPF notch peak shelves APF),
   NLMS, convolution (asm), correlation, moving average, median 3 / 5,
   IIR1, DC blocker, sliding DFT.
-- 3, transforms (flib_transform.h): complex FFT radix 2 (asm stages),
+- 3, transforms (flib_transform.h): complex FFT radix 4 (asm stages and
+  bit reversal),
   real FFT (CMSIS packing), bit reversal, windows (Hann, Hamming,
   Blackman, Blackman-Harris, Nuttall, flat top, Bartlett), power spectrum.
 - 4, matrices (flib_matrix.h): add sub scale transpose multiply (asm)
@@ -80,8 +81,7 @@ Sources surveyed (function sets, not code):
   inverse, least squares, Smith predictor, zero-crossing frequency meter.
 
 ## Still open
-- Radix-4 FFT stages and a split-radix real FFT in assembly; FFT sizes
-  above 1024.
+- The real FFT's split in assembly (the complex FFT under it is).
 - One-shunt current reconstruction (needs the PWM sampling scheme),
   DDSRF, Vbus notch, LLC / phase-shifted full bridge helpers.
 - Assembly for more hot loops once the compiler's AGU fix (pointer webs

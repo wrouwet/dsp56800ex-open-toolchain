@@ -745,8 +745,8 @@ int main(void)
 
     {
         /* FFTs against a double DFT; round trips */
-        static float x[2 * 1024], x0[2 * 1024], tw[1024];
-        static const int ns[] = {2, 8, 64, 1024};
+        static float x[2 * 4096], x0[2 * 4096], tw[DSP_CFFT_TW_LEN(4096)];
+        static const int ns[] = {2, 4, 8, 32, 64, 1024, 4096};
         for (unsigned t = 0; t < sizeof ns / sizeof ns[0]; t++) {
             int n = ns[t];
             for (int i = 0; i < 2 * n; i++) x[i] = x0[i] = (float)urand(-1, 1);
@@ -754,7 +754,7 @@ int main(void)
             dsp_cfft_init_f32(&f, tw, (int16_t)n);
             dsp_cfft_f32(&f, x, 0);
             double worst = 0;
-            for (int k = 0; k < n; k += (n > 64 ? 7 : 1)) {
+            for (int k = 0; k < n; k += (n > 1024 ? 61 : n > 64 ? 7 : 1)) {
                 double complex X = 0;
                 for (int m = 0; m < n; m++)
                     X += (x0[2 * m] + I * x0[2 * m + 1]) * cexp(-I * 2 * M_PI * (double)k * m / n);
@@ -768,7 +768,7 @@ int main(void)
             check("cfft round trip", rt, 0, 4e-7 * log2(n) + 1e-6);
             printf("cfft %4d: worst |error| %.3g (DFT), round trip %.3g\n", n, worst, rt);
         }
-        static const int rn[] = {4, 16, 256, 1024};
+        static const int rn[] = {4, 8, 16, 256, 1024, 4096};
         for (unsigned t = 0; t < sizeof rn / sizeof rn[0]; t++) {
             int n = rn[t];
             for (int i = 0; i < n; i++) x[i] = x0[i] = (float)urand(-1, 1);
@@ -785,7 +785,7 @@ int main(void)
                 if (e > worst) worst = e;
             }
             check("rfft", worst, 0, 3e-7 * sqrt(n) * log2(n) + 1e-6);
-            float pw[513];
+            float pw[2049];
             dsp_rfft_power_f32(x, pw, (int16_t)n);
             check("rfft power dc", pw[0], (double)x[0] * x[0], 1e-6 * pw[0] + 1e-12);
             dsp_rfft_f32(&f, x, 1);
@@ -1420,9 +1420,12 @@ int main(void)
             check("firsparse", dsp_firsparse_f32(&sp, a[i]), want, 1e-6);
         }
         /* Kalman */
+        /* (it tracks the mean of the noisy input, not 2.5) */
         dsp_kf1_f32_t k1 = {1e-6f, 0.01f, 0, 1};
+        double am = 0;
+        for (int i = 0; i < 100; i++) am += a[i] / 100.0;
         for (int i = 0; i < 2000; i++) dsp_kf1_f32(&k1, 2.5f + 0.1f * a[i % 100]);
-        check("kf1", k1.x, 2.5, 0.01);
+        check("kf1", k1.x, 2.5 + 0.1 * am, 0.01);
         dsp_kfcv_f32_t kc = {0.01f, 1.0f, 1e-4f, 0, 0, 1, 0, 1};
         for (int i = 0; i < 3000; i++) dsp_kfcv_f32(&kc, 0.5f * 0.01f * i + 0.01f * a[i % 100]);
         check("kfcv v", kc.v, 0.5, 0.02);

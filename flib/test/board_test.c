@@ -770,11 +770,11 @@ int main(void)
 
     /* ---- transforms (flib_transform.h) ---- */
     {
-        static float tw[256], fc[512], fa[512];
-        static const int16_t ns[3] = {8, 64, 256};
+        static float tw[DSP_CFFT_TW_LEN(256)], fc[512], fa[512];  /* > DSP_RFFT_TW_LEN(256) */
+        static const int16_t ns[] = {2, 4, 8, 32, 64, 256};
         dsp_cfft_f32_t f;
         b0 = bad;
-        for (int16_t k = 0; k < 3; k++) {
+        for (int16_t k = 0; k < (int16_t)(sizeof ns / sizeof ns[0]); k++) {
             int16_t n = ns[k];
             dsp_cfft_init_f32(&f, tw, n);
             for (int16_t i = 0; i < 2 * n; i++) fc[i] = fa[i] = xa[i & (N - 1)] + 0.25f * xb[(i * 7) & (N - 1)];
@@ -792,19 +792,40 @@ int main(void)
         ASM(dsp_cfft_f32)(&f, fa, 0);
         ta = cycles() - ta;
         row("cfft 256", t, ta, 0, bad - b0);
+        for (int16_t i = 0; i < 512; i++) fc[i] = fa[i] = xa[(i * 5) & (N - 1)];
+        t = cycles();
+        dsp_bitrev_f32(fc, 256);
+        t = cycles() - t;
+        ta = cycles();
+        ASM(dsp_bitrev_f32)(fa, 256);
+        ta = cycles() - ta;
+        for (int16_t i = 0; i < 512; i++) cmpf(fc[i], fa[i]);
+        row("bitrev 256", t, ta, 0, bad - b0);
         dsp_rfft_f32_t r;
-        dsp_rfft_init_f32(&r, tw, 256);
-        for (int16_t i = 0; i < 256; i++) fc[i] = xa[i & (N - 1)] * xb[(i * 3) & (N - 1)];
-        dsp_rfft_f32(&r, fc, 0);
-        for (int16_t i = 0; i < 256; i++) hf(fc[i]);
-        dsp_rfft_power_f32(fc, fa, 256);
-        for (int16_t i = 0; i <= 128; i++) hf(fa[i]);
-        dsp_rfft_f32(&r, fc, 1);
-        for (int16_t i = 0; i < 256; i++) hf(fc[i]);
+        static const int16_t rn[] = {4, 8, 32, 256};
+        for (int16_t k = 0; k < (int16_t)(sizeof rn / sizeof rn[0]); k++) {
+            int16_t n = rn[k];
+            dsp_rfft_init_f32(&r, tw, n);
+            for (int16_t i = 0; i < n; i++) fc[i] = fa[i] = xa[i & (N - 1)] * xb[(i * 3) & (N - 1)];
+            dsp_rfft_f32(&r, fc, 0);
+            ASM(dsp_rfft_f32)(&r, fa, 0);
+            for (int16_t i = 0; i < n; i++) { cmpf(fc[i], fa[i]); hf(fc[i]); }
+            if (n == 256) {
+                dsp_rfft_power_f32(fc, fa, 256);
+                for (int16_t i = 0; i <= 128; i++) hf(fa[i]);
+                for (int16_t i = 0; i < n; i++) fa[i] = fc[i];
+            }
+            dsp_rfft_f32(&r, fc, 1);
+            ASM(dsp_rfft_f32)(&r, fa, 1);
+            for (int16_t i = 0; i < n; i++) { cmpf(fc[i], fa[i]); hf(fc[i]); }
+        }
         t = cycles();
         dsp_rfft_f32(&r, fc, 0);
         t = cycles() - t;
-        row("rfft 256", t, t, 0, bad - b0);
+        ta = cycles();
+        ASM(dsp_rfft_f32)(&r, fa, 0);
+        ta = cycles() - ta;
+        row("rfft 256", t, ta, 0, bad - b0);
         for (int16_t ty = WIN_HANN; ty <= WIN_BARTLETT; ty++) {
             dsp_window_f32(ty, fa, 33);
             for (int16_t i = 0; i < 33; i++) hf(fa[i]);
